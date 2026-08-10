@@ -1,0 +1,10 @@
+.env
+.env.local
+*.db
+*.sqlite
+data/raw/*.csv
+!data/raw/.gitkeep
+__pycache__/
+.venv/
+node_modules/
+.DS_Store
