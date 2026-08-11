@@ -1,0 +1,160 @@
+@import "tailwindcss";
+
+/* v3 Contrast tokens — docs/UI_V3.md */
+:root,
+html[data-theme="light"] {
+  --bg-page: #f3f3f1;
+  --bg-surface: #ffffff;
+  --bg-hover: #ecece8;
+  /* Soft wash only — never put lime text on this */
+  --bg-selected: #eef5c8;
+  --border: #e6e6e2;
+  --border-strong: #d0d0cc;
+  --text-primary: #121212;
+  --text-secondary: #4a4a46;
+  --text-muted: #5c5c58;
+  --accent: #d6ff00;
+  --accent-ink: #121212;
+  --charcoal: #1a1a1a;
+  --up: #0f8a4b;
+  --down: #c9143a;
+  --track: #e0e0dc;
+  --header-h: 64px;
+  color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  --bg-page: #0a0a0a;
+  --bg-surface: #161616;
+  --bg-hover: #1e1e1e;
+  --bg-selected: #2a2a18;
+  --border: #2a2a2a;
+  --border-strong: #3a3a3a;
+  --text-primary: #f5f5f2;
+  --text-secondary: #9a9a96;
+  --text-muted: #7a7a76;
+  --accent: #d6ff00;
+  --accent-ink: #121212;
+  --charcoal: #000000;
+  --up: #3dd68c;
+  --down: #ff5a6a;
+  --track: #222222;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-page: var(--bg-page);
+  --color-surface: var(--bg-surface);
+  --color-hover: var(--bg-hover);
+  --color-selected: var(--bg-selected);
+  --color-border: var(--border);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-charcoal: var(--charcoal);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-track: var(--track);
+  --font-body: var(--font-outfit);
+  --font-data: var(--font-ibm-plex-mono);
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-body), system-ui, sans-serif;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-data {
+  font-family: var(--font-data), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dense desk table (alias: data-table for older pages) */
+.data-table,
+.desk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.data-table th,
+.desk-table th {
+  text-align: left;
+  padding: 6px 8px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-page);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  white-space: nowrap;
+}
+
+.data-table th.num,
+.desk-table th.num,
+.data-table td.num,
+.desk-table td.num {
+  text-align: right;
+}
+
+.data-table td,
+.desk-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.data-table tbody tr,
+.desk-table tbody tr {
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.data-table tbody tr:hover,
+.desk-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+/* Selection = solid accent slab + dark ink (readable in light + dark) */
+.data-table tbody tr.selected,
+.desk-table tbody tr.selected {
+  background: var(--accent) !important;
+  color: var(--accent-ink);
+}
+
+.data-table tbody tr.selected td,
+.desk-table tbody tr.selected td,
+.data-table tbody tr.selected .text-primary,
+.desk-table tbody tr.selected .text-primary,
+.data-table tbody tr.selected .text-secondary,
+.desk-table tbody tr.selected .text-secondary,
+.data-table tbody tr.selected .text-muted,
+.desk-table tbody tr.selected .text-muted,
+.data-table tbody tr.selected .text-accent,
+.desk-table tbody tr.selected .text-accent,
+.data-table tbody tr.selected .text-up,
+.desk-table tbody tr.selected .text-up,
+.data-table tbody tr.selected .text-down,
+.desk-table tbody tr.selected .text-down {
+  color: var(--accent-ink) !important;
+}
+
+/* Chips / crumbs that use solid accent slab */
+.is-selected-slab {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.is-selected-slab * {
+  color: inherit;
+}

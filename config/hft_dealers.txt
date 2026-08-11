@@ -1,0 +1,21 @@
+# Substrings matched against NSE bulk/block client_name (case-insensitive).
+# Published exclusion — not an AI score. Edit freely.
+GRAVITON
+JANE STREET
+HRT
+TOWER RESEARCH
+QUAD EYE
+NK SECURITIES
+ALPHAGREP
+ESTEBE
+QE SECURITIES
+CITADEL
+IMC TRADING
+OPTIVER
+JUMP TRADING
+VELOX
+FASTTICK
+CLOCKSPEED
+EDGEX
+NUVAMA WEALTH
+OPEN FUTURES

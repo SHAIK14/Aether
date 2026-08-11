@@ -1,0 +1,918 @@
+"""Custom scan: groups of clauses (ALL/ANY), AND across groups. No mystery scores."""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.infrastructure.persistence.models import (
+    DailyMetricsModel,
+    DailyPriceModel,
+    FundamentalsPeriodModel,
+    SymbolMetaModel,
+    SymbolModel,
+)
+
+CLAUSE_IDS = frozenset(
+    {
+        "rs_min",
+        "rs_max",
+        "above_sma50",
+        "above_sma200",
+        "ma_stack",
+        "vs_sma50_min",
+        "vs_sma200_min",
+        "near_52w",
+        "near_52w_low",
+        "mcap_min",
+        "mcap_max",
+        "pe_max",
+        "pb_max",
+        "yield_min",
+        "price_min",
+        "price_max",
+        "chg_1d_min",
+        "chg_1d_max",
+        "chg_1w_min",
+        "chg_1w_max",
+        "chg_1m_min",
+        "chg_1m_max",
+        "chg_3m_min",
+        "chg_6m_min",
+        "vol_min",
+        "rvol_min",
+        "tv_min",
+        "adr_min",
+        "above_ema20",
+        "new_52w",
+        "beta_max",
+        "peer_rank_max",
+        "sector_has",
+        "industry_has",
+        "sector_eq",
+        "industry_eq",
+        "sales_yoy_min",
+        "sales_qoq_min",
+        "pat_yoy_min",
+        "pat_qoq_min",
+        "eps_yoy_min",
+        "opm_min",
+        "roe_min",
+        "roce_min",
+        "de_max",
+        "pat_pos_n",
+        "sales_up_n",
+        "fcf_pos",
+        "ret",
+        "band",
+        "growth",
+        "streak",
+        "gap_min",
+        "tv20_min",
+        "above_ema50",
+        "no_circuit",
+        "peg_max",
+        "latest_q",
+        "turnaround",
+        "accel_sales",
+        "accel_eps",
+        "accel_opm",
+        "year_eps_up",
+        "sales_cagr_min",
+        "opm_ttm_min",
+    }
+)
+
+
+def _d(v) -> Decimal | None:
+    if v is None:
+        return None
+    return Decimal(str(v))
+
+
+def _yoy(now: Decimal | None, then: Decimal | None) -> Decimal | None:
+    if now is None or then is None or then == 0:
+        return None
+    return (now / then) - Decimal(1)
+
+
+def _opm(sales: Decimal | None, op: Decimal | None) -> Decimal | None:
+    if sales is None or op is None or sales == 0:
+        return None
+    return (op / sales) * Decimal("100")
+
+
+def _roe(pat: Decimal | None, eq: Decimal | None) -> Decimal | None:
+    if pat is None or eq is None or eq == 0:
+        return None
+    return (pat / eq) * Decimal("100")
+
+
+def _roce(ebit: Decimal | None, eq: Decimal | None, debt: Decimal | None, cash: Decimal | None) -> Decimal | None:
+    if ebit is None:
+        return None
+    cap = (eq or Decimal(0)) + (debt or Decimal(0)) - (cash or Decimal(0))
+    if cap <= 0:
+        return None
+    return (ebit / cap) * Decimal("100")
+
+
+def _de(debt: Decimal | None, eq: Decimal | None) -> Decimal | None:
+    if debt is None or eq is None or eq == 0:
+        return None
+    return debt / eq
+
+
+def _ret(now: Decimal | None, then: Decimal | None) -> Decimal | None:
+    if now is None or then is None or then == 0:
+        return None
+    return ((now / then) - Decimal(1)) * Decimal("100")
+
+
+@dataclass(slots=True)
+class ScanClause:
+    id: str
+    value: float | int | bool | str | None = None
+
+
+@dataclass(slots=True)
+class ScanGroup:
+    mode: str  # all | any
+    clauses: list[ScanClause] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class ScanHit:
+    symbol: str
+    name: str
+    sector: str | None
+    industry: str | None
+    close: Decimal | None
+    change_pct: Decimal | None
+    chg_1w: Decimal | None
+    chg_1m: Decimal | None
+    chg_3m: Decimal | None
+    chg_6m: Decimal | None
+    rs_rating: int | None
+    pct_from_52w: Decimal | None
+    market_cap_cr: Decimal | None
+    trailing_pe: Decimal | None
+    volume: int | None
+    rvol: Decimal | None
+    tv_cr: Decimal | None
+    adr: Decimal | None
+    beta: Decimal | None
+    peer_rank: int | None
+    above_sma50: bool | None
+    above_sma200: bool | None
+    above_ema20: bool | None
+    sales_yoy: Decimal | None
+    pat_yoy: Decimal | None
+    opm_pct: Decimal | None
+    roe: Decimal | None
+    roce: Decimal | None
+    de: Decimal | None
+
+
+@dataclass(slots=True)
+class ScanSlice:
+    name: str
+    count: int
+    sector: str | None = None
+
+
+@dataclass(slots=True)
+class ScanResult:
+    asof: date | None
+    universe: int
+    hit_count: int
+    shown: int
+    windows: dict[str, date | None] = field(default_factory=dict)
+    sectors: list[ScanSlice] = field(default_factory=list)
+    industries: list[ScanSlice] = field(default_factory=list)
+    rows: list[ScanHit] = field(default_factory=list)
+
+
+class ScannerService:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def taxonomy(self) -> tuple[list[str], list[tuple[str, str]]]:
+        rows = (
+            await self._session.execute(
+                select(SymbolMetaModel.sector, SymbolMetaModel.industry).where(
+                    (SymbolMetaModel.sector.is_not(None)) | (SymbolMetaModel.industry.is_not(None))
+                )
+            )
+        ).all()
+        sectors = sorted({r.sector for r in rows if r.sector})
+        pairs = sorted({(r.industry, r.sector or "") for r in rows if r.industry})
+        return sectors, list(pairs)
+
+    async def run(self, groups: list[ScanGroup], *, limit: int = 200, index: str | None = None) -> ScanResult:
+        flat = [c for g in groups for c in g.clauses]
+        bad = [c.id for c in flat if c.id not in CLAUSE_IDS]
+        if bad:
+            raise ValueError(f"unknown clause: {', '.join(bad)}")
+        asof = (
+            await self._session.execute(select(func.max(DailyMetricsModel.asof_date)))
+        ).scalar_one_or_none()
+        if asof is None:
+            return ScanResult(asof=None, universe=0, hit_count=0, shown=0, windows={})
+
+        base, windows = await self._universe(asof)
+        if index:
+            from app.infrastructure.persistence.models import IndexMemberModel
+
+            ids = set(
+                (
+                    await self._session.execute(
+                        select(IndexMemberModel.symbol_id).where(IndexMemberModel.code == index.upper())
+                    )
+                ).scalars().all()
+            )
+            if not ids:
+                raise ValueError(f"unknown index universe: {index}")
+            base = [(sid, row) for sid, row in base if sid in ids]
+        prints = await self._prints({sid for sid, _ in base})
+        hits: list[ScanHit] = []
+        for sid, row in base:
+            feat = prints.get(sid, {})
+            if not groups_match(groups, row, feat):
+                continue
+            hits.append(_hit(row, feat))
+
+        hits.sort(key=lambda h: (-(h.rs_rating or -1), h.symbol))
+        sec = Counter(h.sector or "Unmapped" for h in hits)
+        ind = Counter((h.industry or "Unmapped", h.sector or "Unmapped") for h in hits)
+        return ScanResult(
+            asof=asof,
+            universe=len(base),
+            hit_count=len(hits),
+            shown=min(len(hits), limit),
+            windows=windows,
+            sectors=[ScanSlice(name=k, count=n) for k, n in sec.most_common(16)],
+            industries=[ScanSlice(name=k[0], sector=k[1], count=n) for k, n in ind.most_common(16)],
+            rows=hits[:limit],
+        )
+
+    async def _on_or_before(self, target: date) -> date | None:
+        return (
+            await self._session.execute(
+                select(func.max(DailyPriceModel.trading_date)).where(DailyPriceModel.trading_date <= target)
+            )
+        ).scalar_one_or_none()
+
+    async def _close_map(self, day: date | None) -> dict[UUID, Decimal]:
+        if day is None:
+            return {}
+        rows = (
+            await self._session.execute(
+                select(DailyPriceModel.symbol_id, DailyPriceModel.close).where(
+                    DailyPriceModel.trading_date == day
+                )
+            )
+        ).all()
+        return {sid: _d(px) for sid, px in rows if _d(px) is not None}  # type: ignore[misc]
+
+    async def _session_back(self, asof: date, n: int) -> date | None:
+        rows = (
+            await self._session.execute(
+                select(DailyPriceModel.trading_date)
+                .where(DailyPriceModel.trading_date <= asof)
+                .distinct()
+                .order_by(DailyPriceModel.trading_date.desc())
+                .limit(n + 1)
+            )
+        ).scalars().all()
+        return rows[n] if len(rows) > n else None
+
+    async def _universe(self, asof: date) -> tuple[list[tuple[UUID, dict]], dict[str, date | None]]:
+        start = asof - timedelta(days=365)
+        w_day = await self._session_back(asof, 5)
+        m_day = await self._session_back(asof, 21)
+        m3_day = await self._session_back(asof, 63)
+        m6_day = await self._session_back(asof, 126)
+        y_day = await self._session_back(asof, 252)
+        close_w = await self._close_map(w_day)
+        close_m = await self._close_map(m_day)
+        close_3 = await self._close_map(m3_day)
+        close_6 = await self._close_map(m6_day)
+        close_y = await self._close_map(y_day)
+        windows = {"1w": w_day, "1m": m_day, "3m": m3_day, "6m": m6_day, "1y": y_day}
+        hilo = (
+            select(
+                DailyPriceModel.symbol_id.label("sid"),
+                func.max(DailyPriceModel.high).label("h52"),
+                func.min(DailyPriceModel.low).label("l52"),
+            )
+            .where(DailyPriceModel.trading_date >= start)
+            .where(DailyPriceModel.trading_date <= asof)
+            .group_by(DailyPriceModel.symbol_id)
+        ).subquery()
+        vol20 = (
+            select(
+                DailyPriceModel.symbol_id.label("sid"),
+                func.avg(DailyPriceModel.volume).label("v20"),
+                func.avg(
+                    (DailyPriceModel.high - DailyPriceModel.low)
+                    / func.nullif(DailyPriceModel.close, 0)
+                    * 100
+                ).label("adr"),
+                func.avg(DailyPriceModel.close * DailyPriceModel.volume / 10_000_000).label("tv20"),
+            )
+            .where(DailyPriceModel.trading_date >= asof - timedelta(days=40))
+            .where(DailyPriceModel.trading_date <= asof)
+            .group_by(DailyPriceModel.symbol_id)
+        ).subquery()
+        stmt = (
+            select(
+                SymbolModel.id,
+                SymbolModel.symbol,
+                SymbolModel.name,
+                SymbolMetaModel.sector,
+                SymbolMetaModel.industry,
+                SymbolMetaModel.market_cap_cr,
+                SymbolMetaModel.trailing_pe,
+                SymbolMetaModel.price_to_book,
+                SymbolMetaModel.dividend_yield,
+                SymbolMetaModel.beta,
+                SymbolMetaModel.float_shares,
+                SymbolMetaModel.shares_outstanding,
+                DailyMetricsModel.close,
+                DailyMetricsModel.rs_rating,
+                DailyMetricsModel.peer_rank,
+                DailyMetricsModel.ema_20,
+                DailyMetricsModel.ema_50,
+                DailyMetricsModel.sma_50,
+                DailyMetricsModel.sma_200,
+                DailyPriceModel.change_pct,
+                DailyPriceModel.volume,
+                DailyPriceModel.open,
+                DailyPriceModel.prev_close,
+                hilo.c.h52,
+                hilo.c.l52,
+                vol20.c.v20,
+                vol20.c.adr,
+                vol20.c.tv20,
+            )
+            .join(DailyMetricsModel, DailyMetricsModel.symbol_id == SymbolModel.id)
+            .outerjoin(SymbolMetaModel, SymbolMetaModel.symbol_id == SymbolModel.id)
+            .outerjoin(
+                DailyPriceModel,
+                (DailyPriceModel.symbol_id == SymbolModel.id)
+                & (DailyPriceModel.trading_date == asof),
+            )
+            .outerjoin(hilo, hilo.c.sid == SymbolModel.id)
+            .outerjoin(vol20, vol20.c.sid == SymbolModel.id)
+            .where(DailyMetricsModel.asof_date == asof)
+            .where(SymbolModel.is_active.is_(True))
+        )
+        out: list[tuple[UUID, dict]] = []
+        for r in (await self._session.execute(stmt)).all():
+            close = _d(r.close)
+            h52 = _d(r.h52)
+            l52 = _d(r.l52)
+            sma50 = _d(r.sma_50)
+            sma200 = _d(r.sma_200)
+            ema20 = _d(r.ema_20)
+            ema50 = _d(r.ema_50)
+            vol = int(r.volume) if r.volume is not None else None
+            v20 = _d(r.v20)
+            rvol = None
+            if vol is not None and v20 not in (None, Decimal(0)):
+                rvol = Decimal(vol) / v20
+            tv = (close * Decimal(vol) / Decimal("10000000")) if close is not None and vol is not None else None
+            opx, prev = _d(r.open), _d(r.prev_close)
+            gap = _ret(opx, prev)
+            flt, so = r.float_shares, r.shares_outstanding
+            float_pct = None
+            if flt is not None and so not in (None, 0):
+                float_pct = Decimal(flt) / Decimal(so) * Decimal("100")
+            pct52 = (close / h52 - Decimal(1)) * Decimal("100") if close and h52 else None
+            pct52l = (close / l52 - Decimal(1)) * Decimal("100") if close and l52 else None
+            vs50 = ((close / sma50) - Decimal(1)) * Decimal("100") if close and sma50 else None
+            vs200 = ((close / sma200) - Decimal(1)) * Decimal("100") if close and sma200 else None
+            out.append(
+                (
+                    r.id,
+                    {
+                        "asof": asof,
+                        "symbol": r.symbol,
+                        "name": r.name,
+                        "sector": r.sector,
+                        "industry": r.industry,
+                        "mcap": _d(r.market_cap_cr),
+                        "pe": _d(r.trailing_pe),
+                        "pb": _d(r.price_to_book),
+                        "yield": _d(r.dividend_yield),
+                        "beta": _d(r.beta),
+                        "peer": r.peer_rank,
+                        "close": close,
+                        "rs": r.rs_rating,
+                        "chg": _d(r.change_pct),
+                        "chg_w": _ret(close, close_w.get(r.id)),
+                        "chg_m": _ret(close, close_m.get(r.id)),
+                        "chg_3": _ret(close, close_3.get(r.id)),
+                        "chg_6": _ret(close, close_6.get(r.id)),
+                        "chg_y": _ret(close, close_y.get(r.id)),
+                        "pct52": pct52,
+                        "pct52l": pct52l,
+                        "vs50": vs50,
+                        "vs200": vs200,
+                        "vol": vol,
+                        "rvol": rvol,
+                        "tv": tv,
+                        "tv20": _d(r.tv20),
+                        "adr": _d(r.adr),
+                        "gap": gap,
+                        "float_pct": float_pct,
+                        "above20": close is not None and ema20 is not None and close > ema20,
+                        "above_ema50": close is not None and ema50 is not None and close > ema50,
+                        "above50": close is not None and sma50 is not None and close > sma50,
+                        "above200": close is not None and sma200 is not None and close > sma200,
+                        "new52": close is not None and h52 is not None and close >= h52,
+                        "stack": (
+                            ema20 is not None
+                            and ema50 is not None
+                            and sma200 is not None
+                            and ema20 >= ema50 >= sma200
+                        ),
+                    },
+                )
+            )
+        return out, windows
+
+    async def _prints(self, ids: set[UUID]) -> dict[UUID, dict]:
+        if not ids:
+            return {}
+        rows = (
+            await self._session.execute(
+                select(FundamentalsPeriodModel).where(FundamentalsPeriodModel.symbol_id.in_(ids))
+            )
+        ).scalars().all()
+        by: dict[UUID, list[FundamentalsPeriodModel]] = {}
+        for row in rows:
+            by.setdefault(row.symbol_id, []).append(row)
+        return {sid: _print_feat(plist) for sid, plist in by.items()}
+
+
+def _best(rows: list[FundamentalsPeriodModel], ptype: str) -> list[FundamentalsPeriodModel]:
+    picked: dict[date, FundamentalsPeriodModel] = {}
+    for r in rows:
+        if r.period_type != ptype:
+            continue
+        cur = picked.get(r.period_end)
+        usable = r.sales_cr is not None or r.pat_cr is not None
+        if cur is None:
+            picked[r.period_end] = r
+        elif r.source == "nse" and usable:
+            picked[r.period_end] = r
+        elif cur.sales_cr is None and cur.pat_cr is None and usable:
+            picked[r.period_end] = r
+    return sorted(picked.values(), key=lambda x: x.period_end)
+
+
+def _prior_year(qs: list[FundamentalsPeriodModel], end: date) -> FundamentalsPeriodModel | None:
+    target = date(end.year - 1, end.month, end.day)
+    lo, hi = target - timedelta(days=20), target + timedelta(days=20)
+    near = [q for q in qs if lo <= q.period_end <= hi]
+    return near[-1] if near else None
+
+
+def _print_feat(rows: list[FundamentalsPeriodModel]) -> dict:
+    qs = _best(rows, "Q")
+    ys = _best(rows, "Y")
+    last_q = qs[-1] if qs else None
+    prev_q = qs[-2] if len(qs) >= 2 else None
+    prior = _prior_year(qs, last_q.period_end) if last_q else None
+    last_y = ys[-1] if ys else None
+    prev_y = ys[-2] if len(ys) >= 2 else None
+    sales = _d(last_q.sales_cr) if last_q else None
+    op = _d(last_q.operating_profit_cr) if last_q else None
+    pat = _d(last_q.pat_cr) if last_q else None
+    eps = _d(last_q.eps_basic) if last_q else None
+    prev_sales = _d(prev_q.sales_cr) if prev_q else None
+    prev_op = _d(prev_q.operating_profit_cr) if prev_q else None
+    prev_pat = _d(prev_q.pat_cr) if prev_q else None
+    prev_eps = _d(prev_q.eps_basic) if prev_q else None
+    prior_sales = _d(prior.sales_cr) if prior else None
+    prior_op = _d(prior.operating_profit_cr) if prior else None
+    prior_pat = _d(prior.pat_cr) if prior else None
+    prior_eps = _d(prior.eps_basic) if prior else None
+    opm = _opm(sales, op)
+    prev_opm = _opm(prev_sales, prev_op)
+    prior_opm = _opm(prior_sales, prior_op)
+    cfo = _d(last_y.cfo_cr) if last_y else None
+    capex = _d(last_y.capex_cr) if last_y else None
+    fcf = None
+    if cfo is not None:
+        fcf = cfo - abs(capex) if capex is not None else cfo
+    sales_yoy = _yoy(sales, prior_sales)
+    prev_prior = _prior_year(qs, prev_q.period_end) if prev_q else None
+    prev_sales_yoy = _yoy(prev_sales, _d(prev_prior.sales_cr) if prev_prior else None)
+    eps_yoy = _yoy(eps, prior_eps)
+    prev_eps_yoy = _yoy(prev_eps, _d(prev_prior.eps_basic) if prev_prior else None)
+    opm_yoy = _yoy(opm, prior_opm) if opm is not None and prior_opm not in (None, Decimal(0)) else None
+    prev_opm_yoy = None
+    if prev_opm is not None and prev_prior is not None:
+        prev_opm_yoy = _yoy(prev_opm, _opm(_d(prev_prior.sales_cr), _d(prev_prior.operating_profit_cr)))
+    last4 = qs[-4:] if len(qs) >= 4 else []
+    ttm_s = sum((_d(q.sales_cr) or Decimal(0)) for q in last4)
+    ttm_op = sum((_d(q.operating_profit_cr) or Decimal(0)) for q in last4)
+    opm_ttm = (ttm_op / ttm_s * Decimal("100")) if last4 and ttm_s else None
+    y_sales = [s for y in ys if (s := _d(y.sales_cr)) is not None]
+    cagr = None
+    if len(y_sales) >= 3 and y_sales[0] > 0:
+        years = len(y_sales) - 1
+        cagr = Decimal(str((float(y_sales[-1] / y_sales[0]) ** (1 / years) - 1) * 100))
+    return {
+        "sales_yoy": sales_yoy,
+        "sales_qoq": _yoy(sales, prev_sales),
+        "pat_yoy": _yoy(pat, prior_pat),
+        "pat_qoq": _yoy(pat, prev_pat),
+        "eps_yoy": eps_yoy,
+        "eps_qoq": _yoy(eps, prev_eps),
+        "opm": opm,
+        "opm_yoy": opm_yoy,
+        "opm_qoq": _yoy(opm, prev_opm) if opm is not None else None,
+        "opm_ttm": opm_ttm,
+        "roe": _roe(_d(last_y.pat_cr) if last_y else None, _d(last_y.equity_cr) if last_y else None),
+        "roce": _roce(
+            _d(last_y.ebit_cr or last_y.operating_profit_cr) if last_y else None,
+            _d(last_y.equity_cr) if last_y else None,
+            _d(last_y.total_debt_cr) if last_y else None,
+            _d(last_y.cash_cr) if last_y else None,
+        ),
+        "de": _de(_d(last_y.total_debt_cr) if last_y else None, _d(last_y.equity_cr) if last_y else None),
+        "fcf": fcf,
+        "pats": [_d(q.pat_cr) for q in qs],
+        "sales_s": [_d(q.sales_cr) for q in qs],
+        "eps_s": [_d(q.eps_basic) for q in qs],
+        "opm_s": [_opm(_d(q.sales_cr), _d(q.operating_profit_cr)) for q in qs],
+        "last_q_end": last_q.period_end if last_q else None,
+        "turnaround": prev_pat is not None and pat is not None and prev_pat < 0 < pat,
+        "accel_sales": sales_yoy is not None and prev_sales_yoy is not None and sales_yoy > prev_sales_yoy,
+        "accel_eps": eps_yoy is not None and prev_eps_yoy is not None and eps_yoy > prev_eps_yoy,
+        "accel_opm": opm_yoy is not None and prev_opm_yoy is not None and opm_yoy > prev_opm_yoy,
+        "year_eps_up": (
+            last_y is not None
+            and prev_y is not None
+            and _d(last_y.eps_basic) is not None
+            and _d(prev_y.eps_basic) is not None
+            and _d(last_y.eps_basic) > _d(prev_y.eps_basic)
+        ),
+        "sales_cagr": cagr,
+    }
+
+
+def groups_match(groups: list[ScanGroup], row: dict, feat: dict) -> bool:
+    """AND across groups. Empty / blank-value groups are skipped (pass)."""
+    live: list[ScanGroup] = []
+    for g in groups:
+        cls = [c for c in g.clauses if not (isinstance(c.value, str) and not str(c.value).strip())]
+        if cls:
+            live.append(ScanGroup(mode=g.mode, clauses=cls))
+    if not live:
+        return True
+    return all(_group_ok(g, row, feat) for g in live)
+
+
+def _group_ok(group: ScanGroup, row: dict, feat: dict) -> bool:
+    if not group.clauses:
+        return True
+    checks = [_one(c, row, feat) for c in group.clauses]
+    return any(checks) if group.mode == "any" else all(checks)
+
+
+def _pct_clause(got: Decimal | None, v, *, as_frac: bool = False, op: str = "ge") -> bool:
+    if got is None or v is None or isinstance(v, bool) or isinstance(v, str):
+        return False
+    need = Decimal(str(v))
+    if as_frac:
+        need = need / Decimal("100")
+    return got <= need if op == "le" else got >= need
+
+
+def _has(hay: str | None, needle) -> bool:
+    q = str(needle or "").strip().lower()
+    if not hay or not q:
+        return False
+    return q in hay.lower()
+
+
+def _eq(hay: str | None, needle) -> bool:
+    q = str(needle or "").strip().lower()
+    if not hay or not q:
+        return False
+    return hay.strip().lower() == q
+
+
+def _one(c: ScanClause, row: dict, feat: dict) -> bool:
+    v = c.value
+    match c.id:
+        case "rs_min":
+            return row["rs"] is not None and row["rs"] >= int(v or 0)
+        case "rs_max":
+            return row["rs"] is not None and row["rs"] <= int(v or 99)
+        case "above_sma50":
+            return bool(row["above50"])
+        case "above_sma200":
+            return bool(row["above200"])
+        case "ma_stack":
+            return bool(row["stack"])
+        case "vs_sma50_min":
+            return _pct_clause(row.get("vs50"), v)
+        case "vs_sma200_min":
+            return _pct_clause(row.get("vs200"), v)
+        case "near_52w":
+            return row["pct52"] is not None and row["pct52"] >= Decimal(str(-(v or 0)))
+        case "near_52w_low":
+            return row.get("pct52l") is not None and row["pct52l"] <= Decimal(str(v or 0))
+        case "mcap_min":
+            return row["mcap"] is not None and row["mcap"] >= Decimal(str(v or 0))
+        case "mcap_max":
+            return row["mcap"] is not None and row["mcap"] <= Decimal(str(v or 0))
+        case "pe_max":
+            return row["pe"] is not None and row["pe"] > 0 and row["pe"] <= Decimal(str(v or 0))
+        case "pb_max":
+            return row.get("pb") is not None and row["pb"] > 0 and row["pb"] <= Decimal(str(v or 0))
+        case "yield_min":
+            y = row.get("yield")
+            if y is None:
+                return False
+            need = Decimal(str(v or 0))
+            # stored as 0.02 or 2 — treat >1 as already %
+            got = y * Decimal("100") if y <= 1 else y
+            return got >= need
+        case "price_min":
+            return row["close"] is not None and row["close"] >= Decimal(str(v or 0))
+        case "price_max":
+            return row["close"] is not None and row["close"] <= Decimal(str(v or 0))
+        case "chg_1d_min":
+            return _pct_clause(row.get("chg"), v)
+        case "chg_1d_max":
+            return _pct_clause(row.get("chg"), v, op="le")
+        case "chg_1w_min":
+            return _pct_clause(row.get("chg_w"), v)
+        case "chg_1w_max":
+            return _pct_clause(row.get("chg_w"), v, op="le")
+        case "chg_1m_min":
+            return _pct_clause(row.get("chg_m"), v)
+        case "chg_1m_max":
+            return _pct_clause(row.get("chg_m"), v, op="le")
+        case "chg_3m_min":
+            return _pct_clause(row.get("chg_3"), v)
+        case "chg_6m_min":
+            return _pct_clause(row.get("chg_6"), v)
+        case "vol_min":
+            return row.get("vol") is not None and row["vol"] >= int(v or 0)
+        case "rvol_min":
+            return row.get("rvol") is not None and row["rvol"] >= Decimal(str(v or 0))
+        case "tv_min":
+            return row.get("tv") is not None and row["tv"] >= Decimal(str(v or 0))
+        case "adr_min":
+            return row.get("adr") is not None and row["adr"] >= Decimal(str(v or 0))
+        case "above_ema20":
+            return bool(row.get("above20"))
+        case "new_52w":
+            return bool(row.get("new52"))
+        case "beta_max":
+            return row.get("beta") is not None and row["beta"] <= Decimal(str(v or 0))
+        case "peer_rank_max":
+            return row.get("peer") is not None and row["peer"] <= int(v or 0)
+        case "sector_has":
+            return _has(row.get("sector"), v)
+        case "industry_has":
+            return _has(row.get("industry"), v)
+        case "sector_eq":
+            return _eq(row.get("sector"), v)
+        case "industry_eq":
+            return _eq(row.get("industry"), v)
+        case "sales_yoy_min":
+            return _pct_clause(feat.get("sales_yoy"), v, as_frac=True)
+        case "sales_qoq_min":
+            return _pct_clause(feat.get("sales_qoq"), v, as_frac=True)
+        case "pat_yoy_min":
+            return _pct_clause(feat.get("pat_yoy"), v, as_frac=True)
+        case "pat_qoq_min":
+            return _pct_clause(feat.get("pat_qoq"), v, as_frac=True)
+        case "eps_yoy_min":
+            return _pct_clause(feat.get("eps_yoy"), v, as_frac=True)
+        case "opm_min":
+            return feat.get("opm") is not None and feat["opm"] >= Decimal(str(v or 0))
+        case "roe_min":
+            return feat.get("roe") is not None and feat["roe"] >= Decimal(str(v or 0))
+        case "roce_min":
+            return feat.get("roce") is not None and feat["roce"] >= Decimal(str(v or 0))
+        case "de_max":
+            return feat.get("de") is not None and feat["de"] <= Decimal(str(v or 0))
+        case "pat_pos_n":
+            n = int(v or 4)
+            tail = [p for p in (feat.get("pats") or []) if p is not None][-n:]
+            return len(tail) >= n and all(p > 0 for p in tail)
+        case "sales_up_n":
+            n = int(v or 3)
+            tail = [s for s in (feat.get("sales_s") or []) if s is not None][-n:]
+            return len(tail) >= n and all(tail[i] > tail[i - 1] for i in range(1, n))
+        case "fcf_pos":
+            f = feat.get("fcf")
+            return f is not None and f > 0
+        case "ret":
+            return _ret_ok(row, v)
+        case "band":
+            return _band_ok(row, v)
+        case "growth":
+            return _growth_ok(feat, v)
+        case "streak":
+            return _streak_ok(feat, v)
+        case "gap_min":
+            return _pct_clause(row.get("gap"), v)
+        case "tv20_min":
+            return row.get("tv20") is not None and row["tv20"] >= Decimal(str(v or 0))
+        case "above_ema50":
+            return bool(row.get("above_ema50"))
+        case "no_circuit":
+            chg = row.get("chg")
+            if chg is None:
+                return False
+            lim = Decimal(str(v or 5))
+            return abs(chg) < lim - Decimal("0.15")
+        case "peg_max":
+            pe, gy = row.get("pe"), feat.get("eps_yoy")
+            if pe is None or gy is None or gy <= 0 or pe <= 0:
+                return False
+            peg = pe / (gy * Decimal("100"))
+            return peg <= Decimal(str(v or 1))
+        case "latest_q":
+            end = feat.get("last_q_end")
+            asof = row.get("asof")
+            return end is not None and asof is not None and (asof - end).days <= 140
+        case "turnaround":
+            return bool(feat.get("turnaround"))
+        case "accel_sales":
+            return bool(feat.get("accel_sales"))
+        case "accel_eps":
+            return bool(feat.get("accel_eps"))
+        case "accel_opm":
+            return bool(feat.get("accel_opm"))
+        case "year_eps_up":
+            return bool(feat.get("year_eps_up"))
+        case "sales_cagr_min":
+            return feat.get("sales_cagr") is not None and feat["sales_cagr"] >= Decimal(str(v or 0))
+        case "opm_ttm_min":
+            return feat.get("opm_ttm") is not None and feat["opm_ttm"] >= Decimal(str(v or 0))
+        case _:
+            return False
+
+
+RET_KEYS = {"1d": "chg", "1w": "chg_w", "1m": "chg_m", "3m": "chg_3", "6m": "chg_6", "1y": "chg_y"}
+BAND_KEYS = {
+    "rs": "rs",
+    "price": "close",
+    "mcap": "mcap",
+    "pe": "pe",
+    "rvol": "rvol",
+    "from_high": "pct52",
+    "from_low": "pct52l",
+    "float_pct": "float_pct",
+    "adr": "adr",
+}
+GROWTH_KEYS = {
+    ("sales", "yoy"): ("sales_yoy", True),
+    ("sales", "qoq"): ("sales_qoq", True),
+    ("pat", "yoy"): ("pat_yoy", True),
+    ("pat", "qoq"): ("pat_qoq", True),
+    ("eps", "yoy"): ("eps_yoy", True),
+    ("eps", "qoq"): ("eps_qoq", True),
+    ("opm", "yoy"): ("opm_yoy", True),
+    ("opm", "qoq"): ("opm_qoq", True),
+}
+STREAK_KEYS = {"sales": "sales_s", "pat": "pats", "eps": "eps_s", "opm": "opm_s"}
+
+
+def _parts(v) -> list[str]:
+    return [p.strip() for p in str(v or "").split("|")]
+
+
+def _num(s: str) -> Decimal | None:
+    try:
+        return Decimal(s)
+    except Exception:
+        return None
+
+
+def _cmp(got: Decimal | None, op: str, a: Decimal | None, b: Decimal | None = None) -> bool:
+    if got is None or a is None:
+        return False
+    if op == "ge":
+        return got >= a
+    if op == "le":
+        return got <= a
+    if op == "between" and b is not None:
+        lo, hi = (a, b) if a <= b else (b, a)
+        return lo <= got <= hi
+    return False
+
+
+def _ret_ok(row: dict, v) -> bool:
+    p = _parts(v)
+    if len(p) < 3:
+        return False
+    got = row.get(RET_KEYS.get(p[0], ""))
+    a = _num(p[2])
+    b = _num(p[3]) if len(p) > 3 else None
+    return _cmp(got if isinstance(got, Decimal) or got is None else _d(got), p[1], a, b)
+
+
+def _band_ok(row: dict, v) -> bool:
+    p = _parts(v)
+    if len(p) < 3:
+        return False
+    field = p[0]
+    lo, hi = _num(p[1]), _num(p[2])
+    if field == "from_high":
+        got = row.get("pct52")
+        if got is None or lo is None or hi is None:
+            return False
+        # 0–8 from high → within 8% (includes prints at/through the high)
+        if lo == 0:
+            return got >= -hi
+        return -hi <= got <= -lo
+    got = row.get(BAND_KEYS.get(field, ""))
+    if isinstance(got, int):
+        got = Decimal(got)
+    return _cmp(got if isinstance(got, Decimal) or got is None else _d(got), "between", lo, hi)
+
+
+def _growth_ok(feat: dict, v) -> bool:
+    p = _parts(v)
+    if len(p) < 4:
+        return False
+    spec = GROWTH_KEYS.get((p[0], p[1]))
+    if not spec:
+        return False
+    key, as_frac = spec
+    a = _num(p[3])
+    b = _num(p[4]) if len(p) > 4 else None
+    got = feat.get(key)
+    if as_frac and got is not None:
+        got = got * Decimal("100")
+    return _cmp(got, p[2], a, b)
+
+
+def _streak_ok(feat: dict, v) -> bool:
+    p = _parts(v)
+    if len(p) < 2:
+        return False
+    kind, n_s = p[0], p[1]
+    try:
+        n = int(n_s)
+    except ValueError:
+        return False
+    if kind == "pat_pos":
+        tail = [x for x in (feat.get("pats") or []) if x is not None][-n:]
+        return len(tail) >= n and all(x > 0 for x in tail)
+    series = feat.get(STREAK_KEYS.get(kind, ""), []) or []
+    tail = [x for x in series if x is not None][-n:]
+    return len(tail) >= n and all(tail[i] > tail[i - 1] for i in range(1, n))
+
+
+def _hit(row: dict, feat: dict) -> ScanHit:
+    return ScanHit(
+        symbol=row["symbol"],
+        name=row["name"],
+        sector=row["sector"],
+        industry=row["industry"],
+        close=row["close"],
+        change_pct=row["chg"],
+        chg_1w=row.get("chg_w"),
+        chg_1m=row.get("chg_m"),
+        chg_3m=row.get("chg_3"),
+        chg_6m=row.get("chg_6"),
+        rs_rating=row["rs"],
+        pct_from_52w=row["pct52"],
+        market_cap_cr=row["mcap"],
+        trailing_pe=row["pe"],
+        volume=row.get("vol"),
+        rvol=row.get("rvol"),
+        tv_cr=row.get("tv"),
+        adr=row.get("adr"),
+        beta=row.get("beta"),
+        peer_rank=row.get("peer"),
+        above_sma50=row["above50"],
+        above_sma200=row["above200"],
+        above_ema20=row.get("above20"),
+        sales_yoy=feat.get("sales_yoy"),
+        pat_yoy=feat.get("pat_yoy"),
+        opm_pct=feat.get("opm"),
+        roe=feat.get("roe"),
+        roce=feat.get("roce"),
+        de=feat.get("de"),
+    )

@@ -1,0 +1,949 @@
+/** Same-origin in browser (via next.config rewrites). Direct URL on server. */
+function apiBase(): string {
+  if (typeof window !== "undefined") return "";
+  return process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8001";
+}
+
+export type ExploreView = "nse" | "screener";
+
+function withParams(path: string, params: Record<string, string | undefined>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== "") qs.set(k, v);
+  }
+  const s = qs.toString();
+  return s ? `${path}?${s}` : path;
+}
+
+async function fetchApi<T>(path: string, init?: RequestInit): Promise<T> {
+  const isServer = typeof window === "undefined";
+  const res = await fetch(`${apiBase()}${path}`, {
+    ...(isServer ? { next: { revalidate: 60 } } : { cache: "no-store" }),
+    ...init,
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+  return res.json();
+}
+
+export type SectorSummary = {
+  sector: string;
+  avg_change_pct: string;
+  advancers: number;
+  decliners: number;
+  total: number;
+  industry_count: number;
+};
+
+export type IndustrySummary = {
+  industry: string;
+  sector: string;
+  avg_change_pct: string;
+  stock_count: number;
+  advancers: number;
+  decliners: number;
+};
+
+export type StockRow = {
+  symbol: string;
+  name: string;
+  change_pct: string | null;
+  close: string | null;
+  volume: number | null;
+  pct_from_52w_high?: string | null;
+};
+
+export type DatesResponse = {
+  dates: string[];
+  latest: string | null;
+};
+
+export type BrowseResponse = {
+  trading_date: string | null;
+  source?: string;
+  view?: ExploreView;
+  sectors: SectorSummary[];
+  industries: IndustrySummary[];
+};
+
+export type Near52wSector = {
+  sector: string;
+  near_pct: string;
+  near_count: number;
+  total: number;
+  industry_count: number;
+};
+
+export type Near52wIndustry = {
+  industry: string;
+  sector: string;
+  near_pct: string;
+  near_count: number;
+  stock_count: number;
+};
+
+export type Near52wStock = {
+  symbol: string;
+  name: string;
+  sector: string;
+  industry: string;
+  close: string | null;
+  change_pct: string | null;
+  pct_from_52w_high: string | null;
+  high_52w: string | null;
+};
+
+export type StructureLens = "near52w" | "rs" | "ma";
+
+export type StructureSector = {
+  sector: string;
+  score_pct: string;
+  hit_count: number;
+  total: number;
+  industry_count: number;
+  median_rs: number | null;
+};
+
+export type StructureIndustry = {
+  industry: string;
+  sector: string;
+  score_pct: string;
+  hit_count: number;
+  stock_count: number;
+  median_rs: number | null;
+};
+
+export type StructureStock = {
+  symbol: string;
+  name: string;
+  sector: string;
+  industry: string;
+  close: string | null;
+  change_pct_1d: string | null;
+  change_pct_1w: string | null;
+  change_pct_1m: string | null;
+  pct_from_52w_high: string | null;
+  high_52w: string | null;
+  rs_rating: number | null;
+  peer_rank: number | null;
+  peer_count: number | null;
+  sma_50: string | null;
+  sma_200: string | null;
+  above_sma50: boolean | null;
+  above_sma200: boolean | null;
+  pct_vs_sma50: string | null;
+  pct_vs_sma200: string | null;
+};
+
+export type Mover = {
+  rank: number;
+  symbol: string;
+  name: string;
+  sector: string | null;
+  industry?: string | null;
+  change_pct: string;
+  volume: number;
+  close: string;
+  circuit?: boolean;
+};
+
+export type PulseResponse = {
+  trading_date: string;
+  formula?: string;
+  source?: string;
+  min_volume?: number;
+  breadth: {
+    advancers: number;
+    decliners: number;
+    unchanged: number;
+    avg_change_pct: string;
+  };
+  gainers: Mover[];
+  losers: Mover[];
+};
+
+export type IndustryDayStock = {
+  symbol: string;
+  name: string;
+  change_pct: string;
+  volume?: number | null;
+  close?: string | null;
+  circuit?: boolean;
+  rs_rating?: number | null;
+};
+
+export type IndustryDay = {
+  rank: number;
+  industry: string;
+  sector: string | null;
+  median_change_pct: string;
+  avg_change_pct: string;
+  hot_pct: string;
+  hot_count: number;
+  advancers: number;
+  decliners: number;
+  stock_count: number;
+  max_return_pct: string;
+  top_gainers: IndustryDayStock[];
+  top_losers: IndustryDayStock[];
+  qualifiers: IndustryDayStock[];
+};
+
+export type IndustryDayResponse = {
+  trading_date: string;
+  window?: string;
+  lookback_sessions?: number;
+  min_pct?: number;
+  rank_by?: string;
+  formula: string;
+  source: string;
+  note?: string;
+  min_stocks: number;
+  min_volume: number;
+  min_traded_value_cr?: number;
+  min_market_cap_cr?: number;
+  industries: IndustryDay[];
+  overall_gainers?: IndustryDayStock[];
+  overall_losers?: IndustryDayStock[];
+};
+
+export type GroupRankRow = {
+  rank: number;
+  industry: string;
+  sector: string | null;
+  median_return_pct: string;
+  stock_count: number;
+  group_count: number;
+  leaders: IndustryDayStock[];
+};
+
+export type GroupRankResponse = {
+  trading_date: string;
+  lookback_sessions: number;
+  window: string;
+  min_stocks: number;
+  formula: string;
+  source: string;
+  note?: string;
+  groups: GroupRankRow[];
+};
+
+export const api = {
+  dates: () => fetchApi<DatesResponse>("/api/v1/dates"),
+
+  sectors: (opts?: { date?: string; view?: ExploreView }) =>
+    fetchApi<{ trading_date: string | null; source?: string; view?: ExploreView; sectors: SectorSummary[] }>(
+      withParams("/api/v1/explore/sectors", { date: opts?.date, view: opts?.view ?? "nse" })
+    ),
+
+  industries: (sector: string, opts?: { date?: string; view?: ExploreView }) =>
+    fetchApi<{
+      trading_date: string | null;
+      source?: string;
+      view?: ExploreView;
+      sector: string;
+      industries: IndustrySummary[];
+    }>(withParams("/api/v1/explore/industries", { sector, date: opts?.date, view: opts?.view ?? "nse" })),
+
+  stocks: (sector: string, industry: string, opts?: { date?: string; view?: ExploreView }) =>
+    fetchApi<{
+      trading_date: string | null;
+      source?: string;
+      view?: ExploreView;
+      sector: string;
+      industry: string;
+      stocks: StockRow[];
+    }>(
+      withParams("/api/v1/explore/stocks", {
+        sector,
+        industry,
+        date: opts?.date,
+        view: opts?.view ?? "nse",
+      })
+    ),
+
+  browse: (opts?: { date?: string; view?: ExploreView }) =>
+    fetchApi<BrowseResponse>(withParams("/api/v1/browse", { date: opts?.date, view: opts?.view ?? "nse" })),
+
+  taxonomy: () => fetchApi<TaxonomyResponse>("/api/v1/explore/taxonomy"),
+
+  near52wSectors: (opts?: { threshold?: number; view?: ExploreView; date?: string }) =>
+    fetchApi<{ trading_date: string; threshold: number; view: ExploreView; sectors: Near52wSector[] }>(
+      withParams("/api/v1/analytics/near-52w/sectors", {
+        threshold: opts?.threshold != null ? String(opts.threshold) : "5",
+        view: opts?.view ?? "nse",
+        date: opts?.date,
+      })
+    ),
+
+  near52wIndustries: (sector: string, opts?: { threshold?: number; view?: ExploreView; date?: string }) =>
+    fetchApi<{
+      trading_date: string;
+      threshold: number;
+      view: ExploreView;
+      sector: string;
+      industries: Near52wIndustry[];
+    }>(
+      withParams("/api/v1/analytics/near-52w/industries", {
+        sector,
+        threshold: opts?.threshold != null ? String(opts.threshold) : "5",
+        view: opts?.view ?? "nse",
+        date: opts?.date,
+      })
+    ),
+
+  near52wStocks: (
+    sector: string,
+    opts?: { industry?: string; threshold?: number; view?: ExploreView; date?: string; nearOnly?: boolean }
+  ) =>
+    fetchApi<{
+      trading_date: string;
+      threshold: number;
+      view: ExploreView;
+      sector: string;
+      industry: string | null;
+      stocks: Near52wStock[];
+    }>(
+      withParams("/api/v1/analytics/near-52w/stocks", {
+        sector,
+        industry: opts?.industry,
+        threshold: opts?.threshold != null ? String(opts.threshold) : "5",
+        view: opts?.view ?? "nse",
+        date: opts?.date,
+        near_only: opts?.nearOnly === false ? "false" : "true",
+      })
+    ),
+
+  structureSectors: (opts?: {
+    lens?: StructureLens;
+    threshold?: number;
+    rsMin?: number;
+    maPeriod?: 50 | 200;
+    view?: ExploreView;
+    date?: string;
+  }) =>
+    fetchApi<{
+      trading_date: string;
+      lens: StructureLens;
+      threshold: number;
+      rs_min: number;
+      ma_period: number;
+      view: ExploreView;
+      formula: string;
+      sectors: StructureSector[];
+    }>(
+      withParams("/api/v1/analytics/structure/sectors", {
+        lens: opts?.lens ?? "near52w",
+        threshold: opts?.threshold != null ? String(opts.threshold) : "5",
+        rs_min: opts?.rsMin != null ? String(opts.rsMin) : "70",
+        ma_period: opts?.maPeriod != null ? String(opts.maPeriod) : "200",
+        view: opts?.view ?? "nse",
+        date: opts?.date,
+      })
+    ),
+
+  structureIndustries: (
+    sector: string,
+    opts?: {
+      lens?: StructureLens;
+      threshold?: number;
+      rsMin?: number;
+      maPeriod?: 50 | 200;
+      view?: ExploreView;
+      date?: string;
+    }
+  ) =>
+    fetchApi<{
+      trading_date: string;
+      lens: StructureLens;
+      threshold: number;
+      rs_min: number;
+      ma_period: number;
+      view: ExploreView;
+      sector: string;
+      formula: string;
+      industries: StructureIndustry[];
+    }>(
+      withParams("/api/v1/analytics/structure/industries", {
+        sector,
+        lens: opts?.lens ?? "near52w",
+        threshold: opts?.threshold != null ? String(opts.threshold) : "5",
+        rs_min: opts?.rsMin != null ? String(opts.rsMin) : "70",
+        ma_period: opts?.maPeriod != null ? String(opts.maPeriod) : "200",
+        view: opts?.view ?? "nse",
+        date: opts?.date,
+      })
+    ),
+
+  structureStocks: (
+    sector: string,
+    opts?: {
+      industry?: string;
+      lens?: StructureLens;
+      threshold?: number;
+      rsMin?: number;
+      maPeriod?: 50 | 200;
+      view?: ExploreView;
+      date?: string;
+      hitsOnly?: boolean;
+    }
+  ) =>
+    fetchApi<{
+      trading_date: string;
+      lens: StructureLens;
+      threshold: number;
+      rs_min: number;
+      ma_period: number;
+      view: ExploreView;
+      sector: string;
+      industry: string | null;
+      hits_only: boolean;
+      formula: string;
+      stocks: StructureStock[];
+    }>(
+      withParams("/api/v1/analytics/structure/stocks", {
+        sector,
+        industry: opts?.industry,
+        lens: opts?.lens ?? "near52w",
+        threshold: opts?.threshold != null ? String(opts.threshold) : "5",
+        rs_min: opts?.rsMin != null ? String(opts.rsMin) : "70",
+        ma_period: opts?.maPeriod != null ? String(opts.maPeriod) : "200",
+        view: opts?.view ?? "nse",
+        date: opts?.date,
+        hits_only: opts?.hitsOnly === false ? "false" : "true",
+      })
+    ),
+
+  movers: (opts?: { date?: string; limit?: number; minVolume?: number }) =>
+    fetchApi<PulseResponse>(
+      withParams("/api/v1/movers", {
+        date: opts?.date,
+        limit: opts?.limit != null ? String(opts.limit) : "25",
+        min_volume: opts?.minVolume != null ? String(opts.minVolume) : "0",
+      })
+    ),
+
+  industryDay: (opts?: {
+    date?: string;
+    window?: "1d" | "1w" | "1m";
+    minPct?: number;
+    rankBy?: "hot" | "median";
+    minStocks?: number;
+    limit?: number;
+    top?: number;
+    minVolume?: number;
+    minTradedValueCr?: number;
+    minMarketCapCr?: number;
+  }) =>
+    fetchApi<IndustryDayResponse>(
+      withParams("/api/v1/analytics/industry-day", {
+        date: opts?.date,
+        window: opts?.window ?? "1d",
+        min_pct: opts?.minPct != null ? String(opts.minPct) : "5",
+        rank_by: opts?.rankBy ?? "hot",
+        min_stocks: opts?.minStocks != null ? String(opts.minStocks) : "3",
+        limit: opts?.limit != null ? String(opts.limit) : "30",
+        top: opts?.top != null ? String(opts.top) : "8",
+        min_volume: opts?.minVolume != null ? String(opts.minVolume) : "0",
+        min_traded_value_cr:
+          opts?.minTradedValueCr != null ? String(opts.minTradedValueCr) : "0",
+        min_market_cap_cr:
+          opts?.minMarketCapCr != null ? String(opts.minMarketCapCr) : "0",
+      })
+    ),
+
+  groupRank: (opts?: {
+    date?: string;
+    minStocks?: number;
+    limit?: number;
+    leaders?: number;
+    minMarketCapCr?: number;
+  }) =>
+    fetchApi<GroupRankResponse>(
+      withParams("/api/v1/analytics/group-rank", {
+        date: opts?.date,
+        min_stocks: opts?.minStocks != null ? String(opts.minStocks) : "5",
+        limit: opts?.limit != null ? String(opts.limit) : "80",
+        leaders: opts?.leaders != null ? String(opts.leaders) : "8",
+        min_market_cap_cr:
+          opts?.minMarketCapCr != null ? String(opts.minMarketCapCr) : "0",
+      })
+    ),
+
+  syncJobs: () => fetchApi<SyncJobsResponse>("/api/v1/meta/jobs"),
+
+  earningsCalendar: (opts?: { from?: string; to?: string }) =>
+    fetchApi<EarningsCalendarResponse>(
+      withParams("/api/v1/earnings/calendar", {
+        date_from: opts?.from,
+        date_to: opts?.to,
+      })
+    ),
+
+  earningsIngest: (opts?: { days?: number; limit?: number }) =>
+    fetchApi<EarningsIngestResponse>(
+      withParams("/api/v1/earnings/ingest", {
+        days: opts?.days != null ? String(opts.days) : "14",
+        limit: opts?.limit != null ? String(opts.limit) : undefined,
+      }),
+      { method: "POST" }
+    ),
+
+  stock: (symbol: string) => fetchApi<StockDossier>(`/api/v1/stocks/${encodeURIComponent(symbol)}`),
+
+  stockSearch: (q: string) =>
+    fetchApi<StockSearchResponse>(withParams("/api/v1/stocks/search", { q })),
+
+  scanTaxonomy: () => fetchApi<ScanTaxonomy>("/api/v1/scanner/taxonomy"),
+
+  scanRun: (body: {
+    groups: { mode: "all" | "any"; clauses: { id: string; value: number | boolean | string | null }[] }[];
+    limit?: number;
+    index?: string | null;
+  }) =>
+    fetchApi<ScanRunResponse>("/api/v1/scanner/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  maBreadth: (universe: "nifty500" | "all" = "nifty500") =>
+    fetchApi<MaBreadthResponse>(withParams("/api/v1/analytics/ma-breadth", { universe })),
+
+  internals: (opts?: { universe?: string; sessions?: number }) =>
+    fetchApi<InternalsResponse>(
+      withParams("/api/v1/analytics/internals", {
+        universe: opts?.universe,
+        sessions: opts?.sessions != null ? String(opts.sessions) : undefined,
+      })
+    ),
+
+  indices: (opts?: { kind?: string; window?: string }) =>
+    fetchApi<IndexTapeResponse>(
+      withParams("/api/v1/indices", { kind: opts?.kind, window: opts?.window })
+    ),
+
+  indexUniverses: () => fetchApi<IndexUniversesResponse>("/api/v1/indices/universes"),
+
+  indexMembers: (code: string) =>
+    fetchApi<IndexMembersResponse>(`/api/v1/indices/${encodeURIComponent(code)}/members`),
+
+  indicesIngest: (opts?: { days?: number }) =>
+    fetchApi<IndexIngestResponse>(
+      withParams("/api/v1/indices/ingest", {
+        days: opts?.days != null ? String(opts.days) : "21",
+      }),
+      { method: "POST" }
+    ),
+
+  deals: (opts?: { date?: string; kind?: string; symbol?: string; hideHft?: boolean }) =>
+    fetchApi<DealsResponse>(
+      withParams("/api/v1/deals", {
+        trade_date: opts?.date,
+        kind: opts?.kind,
+        symbol: opts?.symbol,
+        hide_hft: opts?.hideHft ? "true" : undefined,
+      })
+    ),
+
+  dealsIngest: () => fetchApi<DealsIngestResponse>("/api/v1/deals/ingest", { method: "POST" }),
+
+  documents: (opts?: { from?: string; to?: string; kind?: string; symbol?: string }) =>
+    fetchApi<DocumentsResponse>(
+      withParams("/api/v1/documents", {
+        date_from: opts?.from,
+        date_to: opts?.to,
+        kind: opts?.kind,
+        symbol: opts?.symbol,
+      })
+    ),
+
+  documentsIngest: (opts?: { days?: number }) =>
+    fetchApi<DocumentsIngestResponse>(
+      withParams("/api/v1/documents/ingest", {
+        days: opts?.days != null ? String(opts.days) : "7",
+      }),
+      { method: "POST" }
+    ),
+
+  flows: (sessions?: number) =>
+    fetchApi<FlowsResponse>(
+      withParams("/api/v1/flows", {
+        sessions: sessions != null ? String(sessions) : undefined,
+      })
+    ),
+
+  flowsIngest: () => fetchApi<FlowsIngestResponse>("/api/v1/flows/ingest", { method: "POST" }),
+};
+
+export type EarningsEvent = {
+  symbol: string;
+  name: string;
+  broadcast_date: string;
+  broadcast_at: string | null;
+  period_end: string;
+  fiscal_quarter: string | null;
+  sector: string | null;
+  industry: string | null;
+  market_cap_cr: string | null;
+  sales_cr: string | null;
+  operating_profit_cr: string | null;
+  pat_cr: string | null;
+  eps_basic: string | null;
+  sales_yoy: string | null;
+  opm_yoy_pp: string | null;
+  quality: string | null;
+  source: string;
+  status: string;
+};
+
+export type EarningsCalendarResponse = {
+  date_from: string;
+  date_to: string;
+  formula: string;
+  counts: Record<string, number>;
+  events: EarningsEvent[];
+};
+
+export type SyncJob = {
+  job_type: string;
+  label: string;
+  status: string;
+  last_sync_at: string | null;
+  records_processed: number;
+};
+
+export type SyncJobsResponse = {
+  scheduler_enabled: boolean;
+  jobs: SyncJob[];
+};
+
+export type EarningsIngestResponse = {
+  listed: number;
+  new_filings: number;
+  upserted: number;
+  skipped_unknown: number;
+  failed: number;
+};
+
+export type StatementPeriod = {
+  period_end: string;
+  period_type: string;
+  fiscal_quarter: string | null;
+  source: string;
+  sales_cr: string | null;
+  operating_profit_cr: string | null;
+  opm_pct: string | null;
+  ebit_cr: string | null;
+  ebitda_cr: string | null;
+  pat_cr: string | null;
+  eps_basic: string | null;
+  equity_cr: string | null;
+  total_debt_cr: string | null;
+  total_assets_cr: string | null;
+  cash_cr: string | null;
+  cfo_cr: string | null;
+  capex_cr: string | null;
+  fcf_cr: string | null;
+};
+
+export type GrowthBox = {
+  label: string;
+  y1: string | null;
+  y3: string | null;
+  y5: string | null;
+};
+
+export type StockDossier = {
+  symbol: string;
+  name: string;
+  isin: string | null;
+  sector: string | null;
+  industry: string | null;
+  trading_date: string | null;
+  close: string | null;
+  change_pct: string | null;
+  volume: number | null;
+  high_52w: string | null;
+  low_52w: string | null;
+  pct_from_52w_high: string | null;
+  market_cap_cr: string | null;
+  trailing_pe: string | null;
+  price_to_book: string | null;
+  dividend_yield: string | null;
+  beta: string | null;
+  book_value: string | null;
+  rs_rating: number | null;
+  sma_50: string | null;
+  sma_200: string | null;
+  above_sma50: boolean | null;
+  above_sma200: boolean | null;
+  peer_rank: number | null;
+  peer_count: number | null;
+  quarters: StatementPeriod[];
+  annuals: StatementPeriod[];
+  ttm: StatementPeriod | null;
+  sales_growth: GrowthBox | null;
+  profit_growth: GrowthBox | null;
+  price_cagr: GrowthBox | null;
+  roce_last: string | null;
+  roe_last: string | null;
+  de_last: string | null;
+  note: string;
+};
+
+export type ScanHit = {
+  symbol: string;
+  name: string;
+  sector: string | null;
+  industry: string | null;
+  close: string | null;
+  change_pct: string | null;
+  chg_1w: string | null;
+  chg_1m: string | null;
+  chg_3m: string | null;
+  chg_6m: string | null;
+  rs_rating: number | null;
+  pct_from_52w: string | null;
+  market_cap_cr: string | null;
+  trailing_pe: string | null;
+  volume: number | null;
+  rvol: string | null;
+  tv_cr: string | null;
+  adr: string | null;
+  beta: string | null;
+  peer_rank: number | null;
+  above_sma50: boolean | null;
+  above_sma200: boolean | null;
+  above_ema20: boolean | null;
+  sales_yoy: string | null;
+  pat_yoy: string | null;
+  opm_pct: string | null;
+  roe: string | null;
+  roce: string | null;
+  de: string | null;
+};
+
+export type ScanTaxonomy = {
+  sectors: string[];
+  industries: { industry: string; sector: string }[];
+};
+
+export type ScanSlice = {
+  name: string;
+  count: number;
+  sector?: string | null;
+};
+
+export type ScanRunResponse = {
+  asof: string | null;
+  universe: number;
+  hit_count: number;
+  shown: number;
+  windows: Record<string, string | null>;
+  sectors: ScanSlice[];
+  industries: ScanSlice[];
+  rows: ScanHit[];
+};
+
+export type StockSearchResponse = {
+  q: string;
+  hits: { symbol: string; name: string; sector: string | null }[];
+};
+
+export type TaxonomyBasic = {
+  code: string;
+  name: string;
+  basics: string[];
+};
+
+export type TaxonomySector = {
+  code: string;
+  name: string;
+  industries: TaxonomyBasic[];
+  basic_count: number;
+};
+
+export type TaxonomyMacro = {
+  code: string;
+  name: string;
+  sectors: TaxonomySector[];
+};
+
+export type TaxonomyResponse = {
+  source: string;
+  macros: number;
+  sectors: number;
+  industries: number;
+  basics: number;
+  tree: TaxonomyMacro[];
+};
+
+export type IndexTapeRow = {
+  code: string;
+  name: string;
+  kind: string;
+  close: string;
+  change_pct: string | null;
+  chg_1w: string | null;
+  chg_1m: string | null;
+  volume: number | null;
+  turnover_cr: string | null;
+  pe: string | null;
+  members: number;
+};
+
+export type IndexTapeResponse = {
+  asof: string | null;
+  window: string;
+  kind: string;
+  rows: IndexTapeRow[];
+};
+
+export type IndexMember = {
+  symbol: string;
+  name: string;
+  sector: string | null;
+  industry: string | null;
+  change_pct: string | null;
+  rs_rating: number | null;
+};
+
+export type IndexMembersResponse = {
+  code: string;
+  asof: string | null;
+  members: IndexMember[];
+};
+
+export type IndexUniversesResponse = {
+  universes: { code: string; name: string; members: number }[];
+};
+
+export type InternalsToday = {
+  adv: number;
+  dec: number;
+  unc: number;
+  net: number;
+  ratio: string | null;
+  nh: number;
+  nl: number;
+};
+
+export type InternalsDay = {
+  date: string;
+  adv: number;
+  dec: number;
+  unc: number;
+  net: number;
+  ad_line: number;
+  nh: number;
+  nl: number;
+  index_close: string | null;
+  mcclellan: string | null;
+};
+
+export type InternalsResponse = {
+  asof: string | null;
+  universe: string;
+  universe_n: number;
+  formula: string;
+  today: InternalsToday | null;
+  ma_read: string;
+  ma_lines: MaBreadthLine[];
+  series: InternalsDay[];
+};
+
+export type MaBreadthLine = {
+  id: string;
+  label: string;
+  above: number;
+  total: number;
+  pct: string | null;
+};
+
+export type MaBreadthSector = {
+  sector: string;
+  names: number;
+  sma200_pct: string | null;
+  sma50_pct: string | null;
+};
+
+export type MaBreadthResponse = {
+  asof: string | null;
+  universe: string;
+  universe_n: number;
+  read: string;
+  formula: string;
+  lines: MaBreadthLine[];
+  sectors: MaBreadthSector[];
+};
+
+export type IndexIngestResponse = {
+  from_date: string;
+  to_date: string;
+  sessions: number;
+  closes: number;
+  members: number;
+  unmatched: number;
+};
+
+export type DealRow = {
+  trade_date: string;
+  kind: string;
+  symbol: string;
+  client_name: string;
+  side: string;
+  qty: number;
+  price: string;
+  value_cr: string;
+  hft: boolean;
+  in_universe: boolean;
+};
+
+export type DealsResponse = {
+  asof: string | null;
+  formula: string;
+  buy_cr: string;
+  sell_cr: string;
+  net_cr: string;
+  rows: DealRow[];
+};
+
+export type DealsIngestResponse = { upserted: number; asof: string | null };
+
+export type CorpDoc = {
+  symbol: string;
+  broadcast_at: string | null;
+  kind: string;
+  title: string;
+  nse_url: string;
+  join_url: string | null;
+  in_universe: boolean;
+};
+
+export type DocumentsResponse = {
+  date_from: string | null;
+  date_to: string | null;
+  rows: CorpDoc[];
+};
+
+export type DocumentsIngestResponse = { listed: number; upserted: number; joins: number };
+
+export type FiiDay = {
+  trade_date: string;
+  fii_buy_cr: string | null;
+  fii_sell_cr: string | null;
+  fii_net_cr: string | null;
+  dii_buy_cr: string | null;
+  dii_sell_cr: string | null;
+  dii_net_cr: string | null;
+  provisional: boolean;
+};
+
+export type FlowsResponse = {
+  asof: string | null;
+  formula: string;
+  today: FiiDay | null;
+  series: FiiDay[];
+};
+
+export type FlowsIngestResponse = { asof: string | null; upserted: number };

@@ -1,0 +1,1220 @@
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.api.v1.schemas import (
+    BrowseResponse,
+    DatesResponse,
+    IndustryDayResponse,
+    IndustryDaySchema,
+    GroupRankResponse,
+    GroupRankRowSchema,
+    IndustryGroupSchema,
+    IndustryResponse,
+    IndustryStockSchema,
+    IndustrySummarySchema,
+    InternalsDaySchema,
+    InternalsResponse,
+    InternalsTodaySchema,
+    MaBreadthLineSchema,
+    MaBreadthResponse,
+    MaBreadthSectorSchema,
+    MarketBreadthSchema,
+    MoverSchema,
+    Near52wIndustriesResponse,
+    Near52wIndustrySchema,
+    Near52wSectorSchema,
+    Near52wSectorsResponse,
+    Near52wStockSchema,
+    Near52wStocksResponse,
+    PulseResponse,
+    ScreenerResponse,
+    ScreenerRowSchema,
+    SectorRowSchema,
+    SectorsListResponse,
+    SectorsResponse,
+    SectorSummarySchema,
+    IndustriesListResponse,
+    StocksListResponse,
+    StockRowSchema,
+    StructureIndustriesResponse,
+    StructureIndustrySchema,
+    StructureSectorSchema,
+    StructureSectorsResponse,
+    StructureStockSchema,
+    StructureStocksResponse,
+    SymbolMetricsResponse,
+    SyncJobsResponse,
+    SyncJobSchema,
+    SyncMetaResponse,
+    EarningsCalendarResponse,
+    EarningsEventSchema,
+    EarningsIngestResponse,
+    StockDossierResponse,
+    StockHitSchema,
+    StockSearchResponse,
+    StatementPeriodSchema,
+    GrowthBoxSchema,
+    ScanClauseSchema,
+    ScanGroupSchema,
+    ScanHitSchema,
+    ScanRunRequest,
+    ScanRunResponse,
+    ScanSliceSchema,
+    ScanTaxonomyResponse,
+    IndexIngestResponse,
+    IndexMemberSchema,
+    IndexMembersResponse,
+    IndexTapeResponse,
+    IndexTapeRowSchema,
+    IndexUniverseSchema,
+    IndexUniversesResponse,
+    DealRowSchema,
+    DealsResponse,
+    DealsIngestResponse,
+    CorpDocSchema,
+    DocumentsResponse,
+    DocumentsIngestResponse,
+    FiiDaySchema,
+    FlowsResponse,
+    FlowsIngestResponse,
+    TaxonomyMacroSchema,
+    TaxonomyResponse,
+    TaxonomySectorSchema,
+    TaxonomyBasicIndustrySchema,
+)
+from app.infrastructure.nse.taxonomy import get_nse_taxonomy
+from app.application.services.market_data_service import (
+    EXPLORE_VIEW_NSE,
+    EXPLORE_VIEW_SCREENER,
+    STRUCTURE_LENS_MA,
+    STRUCTURE_LENS_NEAR52W,
+    STRUCTURE_LENS_RS,
+    STRUCTURE_LENSES,
+    MarketDataService,
+)
+from app.core.dependencies import get_market_data_service
+from app.core.database import get_db_session
+from app.domain.exceptions import NoMarketDataError
+
+router = APIRouter(prefix="/api/v1", tags=["market"])
+
+
+@router.get("/dates", response_model=DatesResponse)
+async def get_dates(
+    service: MarketDataService = Depends(get_market_data_service),
+) -> DatesResponse:
+    dates = await service.get_available_dates()
+    return DatesResponse(dates=dates, latest=dates[0] if dates else None)
+
+
+def _normalize_explore_view(view: str) -> str:
+    v = view.strip().lower()
+    if v in (EXPLORE_VIEW_NSE, EXPLORE_VIEW_SCREENER):
+        return v
+    raise HTTPException(
+        status_code=400,
+        detail=f"Invalid view '{view}'. Use '{EXPLORE_VIEW_NSE}' or '{EXPLORE_VIEW_SCREENER}'.",
+    )
+
+
+@router.get("/explore/sectors", response_model=SectorsListResponse)
+async def list_sectors(
+    date: date | None = Query(None),
+    view: str = Query(
+        EXPLORE_VIEW_NSE,
+        description="nse = ~22 NSE sectors; screener = ~58 mid-industries",
+    ),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> SectorsListResponse:
+    explore_view = _normalize_explore_view(view)
+    try:
+        trading_date, sectors = await service.get_sector_summaries(date, view=explore_view)
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return SectorsListResponse(
+        trading_date=trading_date,
+        source=explore_view,
+        view=explore_view,
+        sectors=[SectorSummarySchema.model_validate(s) for s in sectors],
+    )
+
+
+@router.get("/explore/industries", response_model=IndustriesListResponse)
+async def list_industries(
+    sector: str = Query(..., min_length=1),
+    date: date | None = Query(None),
+    view: str = Query(EXPLORE_VIEW_NSE),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> IndustriesListResponse:
+    """Industries in a sector — query params avoid `/` & `&` path breakage."""
+    explore_view = _normalize_explore_view(view)
+    try:
+        trading_date, industries = await service.get_industries_in_sector(
+            date, sector, view=explore_view
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return IndustriesListResponse(
+        trading_date=trading_date,
+        source=explore_view,
+        view=explore_view,
+        sector=sector,
+        industries=[IndustrySummarySchema.model_validate(i) for i in industries],
+    )
+
+
+@router.get("/explore/stocks", response_model=StocksListResponse)
+async def list_stocks(
+    sector: str = Query(..., min_length=1),
+    industry: str = Query(..., min_length=1),
+    date: date | None = Query(None),
+    view: str = Query(EXPLORE_VIEW_NSE),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> StocksListResponse:
+    """Stocks in sector+industry — query params (handles `2/3 Wheelers`, etc.)."""
+    explore_view = _normalize_explore_view(view)
+    try:
+        trading_date, stocks = await service.get_stocks_in_industry(
+            date, sector, industry, view=explore_view
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return StocksListResponse(
+        trading_date=trading_date,
+        source=explore_view,
+        view=explore_view,
+        sector=sector,
+        industry=industry,
+        stocks=[StockRowSchema.model_validate(s) for s in stocks],
+    )
+
+
+@router.get("/explore/taxonomy", response_model=TaxonomyResponse)
+async def get_taxonomy() -> TaxonomyResponse:
+    """Full NSE Indices hierarchy for the sector–industry map UI."""
+    tax = get_nse_taxonomy()
+    raw = tax.as_tree()
+    tree = [
+        TaxonomyMacroSchema(
+            code=m["code"],
+            name=m["name"],
+            sectors=[
+                TaxonomySectorSchema(
+                    code=s["code"],
+                    name=s["name"],
+                    basic_count=s["basic_count"],
+                    industries=[
+                        TaxonomyBasicIndustrySchema(
+                            code=i["code"],
+                            name=i["name"],
+                            basics=i["basics"],
+                        )
+                        for i in s["industries"]
+                    ],
+                )
+                for s in m["sectors"]
+            ],
+        )
+        for m in raw
+    ]
+    sectors = sum(len(m.sectors) for m in tree)
+    industries = sum(len(s.industries) for m in tree for s in m.sectors)
+    basics = sum(s.basic_count for m in tree for s in m.sectors)
+    return TaxonomyResponse(
+        macros=len(tree),
+        sectors=sectors,
+        industries=industries,
+        basics=basics,
+        tree=tree,
+    )
+
+
+@router.get("/analytics/near-52w/sectors", response_model=Near52wSectorsResponse)
+async def near_52w_sectors(
+    threshold: float = Query(5.0, ge=0.5, le=50),
+    date: date | None = Query(None),
+    view: str = Query(EXPLORE_VIEW_NSE),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> Near52wSectorsResponse:
+    explore_view = _normalize_explore_view(view)
+    try:
+        trading_date, sectors = await service.get_near_52w_sectors(
+            date, threshold=threshold, view=explore_view
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Near52wSectorsResponse(
+        trading_date=trading_date,
+        threshold=threshold,
+        view=explore_view,
+        sectors=[Near52wSectorSchema.model_validate(s) for s in sectors],
+    )
+
+
+@router.get("/analytics/near-52w/industries", response_model=Near52wIndustriesResponse)
+async def near_52w_industries(
+    sector: str = Query(..., min_length=1),
+    threshold: float = Query(5.0, ge=0.5, le=50),
+    date: date | None = Query(None),
+    view: str = Query(EXPLORE_VIEW_NSE),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> Near52wIndustriesResponse:
+    explore_view = _normalize_explore_view(view)
+    try:
+        trading_date, industries = await service.get_near_52w_industries(
+            sector, date, threshold=threshold, view=explore_view
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Near52wIndustriesResponse(
+        trading_date=trading_date,
+        threshold=threshold,
+        view=explore_view,
+        sector=sector,
+        industries=[Near52wIndustrySchema.model_validate(i) for i in industries],
+    )
+
+
+@router.get("/analytics/near-52w/stocks", response_model=Near52wStocksResponse)
+async def near_52w_stocks(
+    sector: str = Query(..., min_length=1),
+    industry: str | None = Query(None),
+    threshold: float = Query(5.0, ge=0.5, le=50),
+    near_only: bool = Query(True),
+    date: date | None = Query(None),
+    view: str = Query(EXPLORE_VIEW_NSE),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> Near52wStocksResponse:
+    explore_view = _normalize_explore_view(view)
+    try:
+        trading_date, stocks = await service.get_near_52w_stocks(
+            sector,
+            date,
+            threshold=threshold,
+            view=explore_view,
+            industry=industry,
+            near_only=near_only,
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Near52wStocksResponse(
+        trading_date=trading_date,
+        threshold=threshold,
+        view=explore_view,
+        sector=sector,
+        industry=industry,
+        stocks=[Near52wStockSchema.model_validate(s) for s in stocks],
+    )
+
+
+def _normalize_structure_lens(lens: str) -> str:
+    key = (lens or STRUCTURE_LENS_NEAR52W).lower().strip()
+    if key in {"near-52w", "near_52w", "52w"}:
+        key = STRUCTURE_LENS_NEAR52W
+    if key not in STRUCTURE_LENSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"lens must be one of: {', '.join(sorted(STRUCTURE_LENSES))}",
+        )
+    return key
+
+
+def _structure_formula(lens: str, *, threshold: float, rs_min: int, ma_period: int) -> str:
+    if lens == STRUCTURE_LENS_NEAR52W:
+        return (
+            f"near_pct = % of names with (close/52w_high - 1)*100 >= -{threshold:g} "
+            "(52w high = max high over ~365 calendar days)"
+        )
+    if lens == STRUCTURE_LENS_RS:
+        return (
+            f"strong_pct = % of names with IBD-style RS ≥ {rs_min} "
+            "(RS = percentile 1–99 of weighted 63/126/189/252 session returns; recent quarter 40%)"
+        )
+    return (
+        f"above_pct = % of names with close > SMA{ma_period} "
+        f"(SMA from daily_metrics on our EOD closes)"
+    )
+
+
+@router.get("/analytics/structure/sectors", response_model=StructureSectorsResponse)
+async def structure_sectors(
+    lens: str = Query(STRUCTURE_LENS_NEAR52W, description="near52w | rs | ma"),
+    threshold: float = Query(5.0, ge=0.5, le=50),
+    rs_min: int = Query(70, ge=1, le=99),
+    ma_period: int = Query(200, description="50 or 200"),
+    date: date | None = Query(None),
+    view: str = Query(EXPLORE_VIEW_NSE),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> StructureSectorsResponse:
+    explore_view = _normalize_explore_view(view)
+    structure_lens = _normalize_structure_lens(lens)
+    ma = 50 if ma_period <= 50 else 200
+    try:
+        trading_date, sectors = await service.get_structure_sectors(
+            date,
+            lens=structure_lens,
+            threshold=threshold,
+            rs_min=rs_min,
+            ma_period=ma,
+            view=explore_view,
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return StructureSectorsResponse(
+        trading_date=trading_date,
+        lens=structure_lens,
+        threshold=threshold,
+        rs_min=rs_min,
+        ma_period=ma,
+        view=explore_view,
+        formula=_structure_formula(
+            structure_lens, threshold=threshold, rs_min=rs_min, ma_period=ma
+        ),
+        sectors=[StructureSectorSchema.model_validate(s) for s in sectors],
+    )
+
+
+@router.get("/analytics/structure/industries", response_model=StructureIndustriesResponse)
+async def structure_industries(
+    sector: str = Query(..., min_length=1),
+    lens: str = Query(STRUCTURE_LENS_NEAR52W),
+    threshold: float = Query(5.0, ge=0.5, le=50),
+    rs_min: int = Query(70, ge=1, le=99),
+    ma_period: int = Query(200),
+    date: date | None = Query(None),
+    view: str = Query(EXPLORE_VIEW_NSE),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> StructureIndustriesResponse:
+    explore_view = _normalize_explore_view(view)
+    structure_lens = _normalize_structure_lens(lens)
+    ma = 50 if ma_period <= 50 else 200
+    try:
+        trading_date, industries = await service.get_structure_industries(
+            sector,
+            date,
+            lens=structure_lens,
+            threshold=threshold,
+            rs_min=rs_min,
+            ma_period=ma,
+            view=explore_view,
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return StructureIndustriesResponse(
+        trading_date=trading_date,
+        lens=structure_lens,
+        threshold=threshold,
+        rs_min=rs_min,
+        ma_period=ma,
+        view=explore_view,
+        sector=sector,
+        formula=_structure_formula(
+            structure_lens, threshold=threshold, rs_min=rs_min, ma_period=ma
+        ),
+        industries=[StructureIndustrySchema.model_validate(i) for i in industries],
+    )
+
+
+@router.get("/analytics/structure/stocks", response_model=StructureStocksResponse)
+async def structure_stocks(
+    sector: str = Query(..., min_length=1),
+    industry: str | None = Query(None),
+    lens: str = Query(STRUCTURE_LENS_NEAR52W),
+    threshold: float = Query(5.0, ge=0.5, le=50),
+    rs_min: int = Query(70, ge=1, le=99),
+    ma_period: int = Query(200),
+    hits_only: bool = Query(True),
+    date: date | None = Query(None),
+    view: str = Query(EXPLORE_VIEW_NSE),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> StructureStocksResponse:
+    explore_view = _normalize_explore_view(view)
+    structure_lens = _normalize_structure_lens(lens)
+    ma = 50 if ma_period <= 50 else 200
+    try:
+        trading_date, stocks = await service.get_structure_stocks(
+            sector,
+            date,
+            lens=structure_lens,
+            threshold=threshold,
+            rs_min=rs_min,
+            ma_period=ma,
+            view=explore_view,
+            industry=industry,
+            hits_only=hits_only,
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return StructureStocksResponse(
+        trading_date=trading_date,
+        lens=structure_lens,
+        threshold=threshold,
+        rs_min=rs_min,
+        ma_period=ma,
+        view=explore_view,
+        sector=sector,
+        industry=industry,
+        hits_only=hits_only,
+        formula=_structure_formula(
+            structure_lens, threshold=threshold, rs_min=rs_min, ma_period=ma
+        ),
+        stocks=[StructureStockSchema.model_validate(s) for s in stocks],
+    )
+
+
+@router.get("/screener", response_model=ScreenerResponse)
+async def screener(
+    rs_min: int | None = Query(None, ge=1, le=99),
+    above_sma50: bool | None = Query(None),
+    above_sma200: bool | None = Query(None),
+    industry: str | None = Query(None),
+    sector: str | None = Query(None),
+    asof: date | None = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> ScreenerResponse:
+    try:
+        asof_date, rows = await service.get_screener(
+            asof=asof,
+            rs_min=rs_min,
+            above_sma50=above_sma50,
+            above_sma200=above_sma200,
+            industry=industry,
+            sector=sector,
+            limit=limit,
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ScreenerResponse(
+        asof_date=asof_date,
+        count=len(rows),
+        rows=[ScreenerRowSchema.model_validate(r) for r in rows],
+    )
+
+
+@router.get("/rs/{symbol}", response_model=SymbolMetricsResponse)
+async def symbol_rs(
+    symbol: str,
+    asof: date | None = Query(None),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> SymbolMetricsResponse:
+    try:
+        asof_date, row = await service.get_symbol_rs(symbol, asof)
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return SymbolMetricsResponse(
+        asof_date=asof_date,
+        row=ScreenerRowSchema.model_validate(row),
+    )
+
+
+@router.get("/browse", response_model=BrowseResponse)
+async def browse_all(
+    date: date | None = Query(None),
+    view: str = Query(EXPLORE_VIEW_NSE),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> BrowseResponse:
+    explore_view = _normalize_explore_view(view)
+    try:
+        trading_date, sectors = await service.get_sector_summaries(date, view=explore_view)
+        _, industries = await service.get_all_industries(date)
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return BrowseResponse(
+        trading_date=trading_date,
+        source=explore_view,
+        view=explore_view,
+        sectors=[SectorSummarySchema.model_validate(s) for s in sectors],
+        industries=[IndustrySummarySchema.model_validate(i) for i in industries],
+    )
+
+
+@router.get("/movers", response_model=PulseResponse)
+async def get_movers(
+    limit: int = Query(50, ge=1, le=200),
+    min_volume: int = Query(0, ge=0, description="Min traded volume filter"),
+    date: date | None = Query(None, description="Trading date YYYY-MM-DD"),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> PulseResponse:
+    try:
+        trading_date, breadth, gainers, losers = await service.get_pulse(
+            date, limit, min_volume=min_volume
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return PulseResponse(
+        trading_date=trading_date,
+        min_volume=min_volume,
+        breadth=MarketBreadthSchema(
+            advancers=breadth.advancers,
+            decliners=breadth.decliners,
+            unchanged=breadth.unchanged,
+            avg_change_pct=breadth.avg_change_pct,
+        ),
+        gainers=[MoverSchema.model_validate(m) for m in gainers],
+        losers=[MoverSchema.model_validate(m) for m in losers],
+    )
+
+
+@router.get("/analytics/internals", response_model=InternalsResponse)
+async def market_internals(
+    universe: str = Query("nifty500", description="nifty50 · nifty500 · niftybank · all"),
+    sessions: int = Query(126, ge=21, le=252),
+    session=Depends(get_db_session),
+) -> InternalsResponse:
+    """A/D line, net bars, 52W highs/lows. MA% is confirmation only."""
+    from app.application.services.market_breadth_service import MarketBreadthService
+
+    snap = await MarketBreadthService(session).snapshot(universe, sessions=sessions)
+    return InternalsResponse(
+        asof=snap.asof,
+        universe=snap.universe,
+        universe_n=snap.universe_n,
+        formula=snap.formula,
+        today=InternalsTodaySchema.model_validate(snap.today, from_attributes=True) if snap.today else None,
+        ma_read=snap.ma_read,
+        ma_lines=[MaBreadthLineSchema.model_validate(ln, from_attributes=True) for ln in snap.ma_lines],
+        series=[InternalsDaySchema.model_validate(d, from_attributes=True) for d in snap.series],
+    )
+
+
+@router.get("/analytics/ma-breadth", response_model=MaBreadthResponse)
+async def ma_breadth(
+    universe: str = Query("nifty500", description="nifty500 · all"),
+    session=Depends(get_db_session),
+) -> MaBreadthResponse:
+    """% of names above their own EMA20/50 and SMA50/200. Not session Adv/Dec."""
+    from app.application.services.ma_breadth_service import MaBreadthService
+
+    snap = await MaBreadthService(session).snapshot(universe)
+    return MaBreadthResponse(
+        asof=snap.asof,
+        universe=snap.universe,
+        universe_n=snap.universe_n,
+        read=snap.read,
+        formula=snap.formula,
+        lines=[MaBreadthLineSchema.model_validate(ln, from_attributes=True) for ln in snap.lines],
+        sectors=[MaBreadthSectorSchema.model_validate(s, from_attributes=True) for s in snap.sectors],
+    )
+
+
+@router.get("/analytics/group-rank", response_model=GroupRankResponse)
+async def group_rank(
+    min_stocks: int = Query(5, ge=1, le=50),
+    limit: int = Query(80, ge=1, le=200),
+    leaders: int = Query(8, ge=1, le=25),
+    min_market_cap_cr: float = Query(0.0, ge=0.0),
+    date: date | None = Query(None),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> GroupRankResponse:
+    """6-month industry group rank — METHODOLOGY.md §3c. Not Pulse, not stock RS."""
+    try:
+        result = await service.get_group_ranks(
+            date,
+            min_stocks=min_stocks,
+            limit=limit,
+            leaders=leaders,
+            min_market_cap_cr=min_market_cap_cr,
+        )
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    n = len(result.industries)
+    groups = [
+        GroupRankRowSchema(
+            rank=r.rank,
+            industry=r.industry,
+            sector=r.sector,
+            median_return_pct=r.median_change_pct,
+            stock_count=r.stock_count,
+            group_count=n,
+            leaders=[IndustryStockSchema.model_validate(s) for s in r.top_gainers],
+        )
+        for r in result.industries
+    ]
+    return GroupRankResponse(
+        trading_date=result.asof,
+        lookback_sessions=result.lookback_sessions,
+        window="6m",
+        min_stocks=min_stocks,
+        formula=(
+            "rank = 1 is best; score = median of member 6m returns; "
+            "6m = (close_asof / close_126_sessions) - 1; min members = "
+            f"{min_stocks}. Inspired by MarketSmith group rank (6m), not their curve-fit."
+        ),
+        groups=groups,
+    )
+
+
+@router.get("/analytics/industry-day", response_model=IndustryDayResponse)
+async def industry_day(
+    window: str = Query("1d", description="1d | 1w | 1m (1/5/21 trading sessions)"),
+    min_pct: float = Query(5.0, ge=0.0, le=100.0, description="Stock return threshold %"),
+    rank_by: str = Query("hot", description="hot = % above threshold | median = group median"),
+    min_stocks: int = Query(3, ge=1, le=50, description="Min qualifiers (hot) or members (median)"),
+    limit: int = Query(40, ge=1, le=100),
+    top: int = Query(8, ge=1, le=25, description="Top gainers/losers per industry"),
+    min_volume: int = Query(0, ge=0),
+    min_traded_value_cr: float = Query(
+        0.0, ge=0.0, description="Min session traded value ₹ Cr (close×vol/1e7)"
+    ),
+    min_market_cap_cr: float = Query(
+        0.0, ge=0.0, description="Min market cap ₹ Cr (Yahoo); excludes null mcap when > 0"
+    ),
+    date: date | None = Query(None),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> IndustryDayResponse:
+    """Industry pulse — hot breadth and/or median; METHODOLOGY.md §3."""
+    try:
+        result = await service.get_industry_day(
+            date,
+            window=window,
+            min_pct=min_pct,
+            rank_by=rank_by,
+            min_stocks=min_stocks,
+            limit=limit,
+            top_per_industry=top,
+            min_volume=min_volume,
+            min_traded_value_cr=min_traded_value_cr,
+            min_market_cap_cr=min_market_cap_cr,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    lookback = result.lookback_sessions
+    if lookback == 1:
+        base = "%Δ=(close-prev_close)/prev_close*100"
+    else:
+        base = f"return=(close_asof/close_{lookback})-1"
+    if rank_by.lower() == "hot":
+        formula = (
+            f"rank by hot_pct=% members with return≥{min_pct}; {base}; "
+            f"bar length=max qualifier return; need ≥{min_stocks} qualifiers"
+        )
+    else:
+        formula = f"rank by median member return; {base}; min members={min_stocks}"
+
+    def _ind(r) -> IndustryDaySchema:
+        return IndustryDaySchema(
+            rank=r.rank,
+            industry=r.industry,
+            sector=r.sector,
+            median_change_pct=r.median_change_pct,
+            avg_change_pct=r.avg_change_pct,
+            hot_pct=r.hot_pct,
+            hot_count=r.hot_count,
+            advancers=r.advancers,
+            decliners=r.decliners,
+            stock_count=r.stock_count,
+            max_return_pct=r.max_return_pct,
+            top_gainers=[IndustryStockSchema.model_validate(s) for s in r.top_gainers],
+            top_losers=[IndustryStockSchema.model_validate(s) for s in r.top_losers],
+            qualifiers=[IndustryStockSchema.model_validate(s) for s in r.qualifiers],
+        )
+
+    return IndustryDayResponse(
+        trading_date=result.asof,
+        window=window.lower(),
+        lookback_sessions=lookback,
+        min_pct=min_pct,
+        rank_by=rank_by.lower(),
+        formula=formula,
+        min_stocks=min_stocks,
+        min_volume=min_volume,
+        min_traded_value_cr=min_traded_value_cr,
+        min_market_cap_cr=min_market_cap_cr,
+        industries=[_ind(r) for r in result.industries],
+        overall_gainers=[IndustryStockSchema.model_validate(s) for s in result.overall_gainers],
+        overall_losers=[IndustryStockSchema.model_validate(s) for s in result.overall_losers],
+    )
+
+
+@router.get("/industry", response_model=IndustryResponse)
+async def get_industry(
+    threshold: float = Query(5.0, ge=0.5, le=50),
+    min_stocks: int = Query(3, ge=1, le=50),
+    date: date | None = Query(None),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> IndustryResponse:
+    try:
+        trading_date, groups = await service.get_industry(date, threshold, min_stocks)
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return IndustryResponse(
+        trading_date=trading_date,
+        threshold=threshold,
+        min_stocks=min_stocks,
+        groups=[
+            IndustryGroupSchema(
+                industry=g.industry,
+                avg_change_pct=g.avg_change_pct,
+                stock_count=g.stock_count,
+                stocks=[IndustryStockSchema.model_validate(s) for s in g.stocks],
+            )
+            for g in groups
+        ],
+    )
+
+
+@router.get("/sectors", response_model=SectorsResponse)
+async def get_sectors(
+    date: date | None = Query(None),
+    service: MarketDataService = Depends(get_market_data_service),
+) -> SectorsResponse:
+    try:
+        trading_date, sectors = await service.get_sectors(date)
+    except NoMarketDataError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return SectorsResponse(
+        trading_date=trading_date,
+        sectors=[
+            SectorRowSchema(
+                sector=s.sector,
+                avg_change_pct=s.avg_change_pct,
+                advancers=s.advancers,
+                decliners=s.decliners,
+                total=s.total,
+                top_stocks=[IndustryStockSchema.model_validate(t) for t in s.top_stocks],
+            )
+            for s in sectors
+        ],
+    )
+
+
+@router.get("/meta/last-sync", response_model=SyncMetaResponse)
+async def get_last_sync(
+    service: MarketDataService = Depends(get_market_data_service),
+) -> SyncMetaResponse:
+    run = await service.get_sync_meta()
+    if not run or not run.finished_at:
+        return SyncMetaResponse(job_type="eod_prices", status="never_run")
+    return SyncMetaResponse(
+        job_type=run.job_type,
+        last_sync_at=run.finished_at.date(),
+        records_processed=run.records_processed,
+        status=run.status,
+    )
+
+
+_JOB_LABELS = (
+    ("eod_prices", "EOD"),
+    ("daily_metrics", "RS"),
+    ("nse_results", "NSE"),
+    ("yahoo_fundamentals", "Mcap"),
+    ("yahoo_statements", "Yahoo"),
+)
+
+
+@router.get("/meta/jobs", response_model=SyncJobsResponse)
+async def get_sync_jobs(
+    service: MarketDataService = Depends(get_market_data_service),
+) -> SyncJobsResponse:
+    from app.core.config import settings
+
+    types = [j for j, _ in _JOB_LABELS]
+    runs = await service.get_sync_jobs(types)
+    jobs: list[SyncJobSchema] = []
+    for (job_type, label), run in zip(_JOB_LABELS, runs, strict=True):
+        if not run:
+            jobs.append(SyncJobSchema(job_type=job_type, label=label, status="never"))
+            continue
+        jobs.append(
+            SyncJobSchema(
+                job_type=job_type,
+                label=label,
+                status=run.status,
+                last_sync_at=run.finished_at or run.started_at,
+                records_processed=run.records_processed,
+            )
+        )
+    return SyncJobsResponse(scheduler_enabled=settings.scheduler_enabled, jobs=jobs)
+
+
+@router.get("/earnings/calendar", response_model=EarningsCalendarResponse)
+async def get_earnings_calendar(
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    session=Depends(get_db_session),
+) -> EarningsCalendarResponse:
+    from app.application.services.earnings_calendar_service import EarningsCalendarService
+
+    today = date.today()
+    start = date_from or today.replace(day=1)
+    if date_to:
+        end = date_to
+    elif start.month == 12:
+        end = date(start.year + 1, 1, 1) - timedelta(days=1)
+    else:
+        end = date(start.year, start.month + 1, 1) - timedelta(days=1)
+    cal = await EarningsCalendarService(session).calendar(start, end)
+    return EarningsCalendarResponse(
+        date_from=cal.date_from,
+        date_to=cal.date_to,
+        formula=cal.formula,
+        counts=cal.counts,
+        events=[
+            EarningsEventSchema(
+                symbol=e.symbol,
+                name=e.name,
+                broadcast_date=e.broadcast_date,
+                broadcast_at=e.broadcast_at.isoformat() if e.broadcast_at else None,
+                period_end=e.period_end,
+                fiscal_quarter=e.fiscal_quarter,
+                sector=e.sector,
+                industry=e.industry,
+                market_cap_cr=e.market_cap_cr,
+                sales_cr=e.sales_cr,
+                operating_profit_cr=e.operating_profit_cr,
+                pat_cr=e.pat_cr,
+                eps_basic=e.eps_basic,
+                sales_yoy=e.sales_yoy,
+                opm_yoy_pp=e.opm_yoy_pp,
+                quality=e.quality,
+                source=e.source,
+                status=e.status,
+            )
+            for e in cal.events
+        ],
+    )
+
+
+@router.post("/earnings/ingest", response_model=EarningsIngestResponse)
+async def post_earnings_ingest(
+    days: int = Query(7, ge=1, le=90),
+    limit: int | None = Query(None, ge=1, le=500),
+    session=Depends(get_db_session),
+) -> EarningsIngestResponse:
+    from app.application.services.nse_results_service import NseResultsService
+    from app.infrastructure.persistence.repositories import (
+        SqlAlchemyFundamentalsPeriodRepository,
+        SqlAlchemyNseFilingRepository,
+        SqlAlchemySymbolRepository,
+        SqlAlchemySyncRunRepository,
+    )
+
+    svc = NseResultsService(
+        session=session,
+        symbols=SqlAlchemySymbolRepository(session),
+        periods=SqlAlchemyFundamentalsPeriodRepository(session),
+        filings=SqlAlchemyNseFilingRepository(session),
+        sync_runs=SqlAlchemySyncRunRepository(session),
+        delay_s=0.25,
+    )
+    since = date.today() - timedelta(days=days)
+    result = await svc.ingest(since=since, limit=limit, force=False)
+    return EarningsIngestResponse(
+        listed=result.listed,
+        new_filings=result.new_filings,
+        upserted=result.upserted,
+        skipped_unknown=result.skipped_unknown,
+        failed=result.failed,
+    )
+
+
+@router.get("/stocks/search", response_model=StockSearchResponse)
+async def search_stocks(
+    q: str = Query("", min_length=0, max_length=40),
+    session=Depends(get_db_session),
+) -> StockSearchResponse:
+    from app.infrastructure.persistence.repositories import SqlAlchemySymbolRepository
+
+    hits = await SqlAlchemySymbolRepository(session).search(q, limit=12)
+    return StockSearchResponse(
+        q=q,
+        hits=[StockHitSchema(symbol=s.symbol, name=s.name) for s in hits],
+    )
+
+
+def _period_schema(p) -> StatementPeriodSchema:
+    return StatementPeriodSchema(
+        period_end=p.period_end,
+        period_type=p.period_type,
+        fiscal_quarter=p.fiscal_quarter,
+        source=p.source,
+        sales_cr=p.sales_cr,
+        operating_profit_cr=p.operating_profit_cr,
+        opm_pct=p.opm_pct,
+        ebit_cr=p.ebit_cr,
+        ebitda_cr=p.ebitda_cr,
+        pat_cr=p.pat_cr,
+        eps_basic=p.eps_basic,
+        equity_cr=p.equity_cr,
+        total_debt_cr=p.total_debt_cr,
+        total_assets_cr=p.total_assets_cr,
+        cash_cr=p.cash_cr,
+        cfo_cr=p.cfo_cr,
+        capex_cr=p.capex_cr,
+        fcf_cr=p.fcf_cr,
+    )
+
+
+@router.get("/stocks/{symbol}", response_model=StockDossierResponse)
+async def get_stock_dossier(
+    symbol: str,
+    session=Depends(get_db_session),
+) -> StockDossierResponse:
+    from app.application.services.stock_dossier_service import StockDossierService
+    from app.infrastructure.persistence.repositories import SqlAlchemySymbolRepository
+
+    row = await SqlAlchemySymbolRepository(session).get_by_symbol(symbol)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"{symbol.upper()} not in NSE universe")
+    d = await StockDossierService(session).get(row)
+    return StockDossierResponse(
+        symbol=d.symbol,
+        name=d.name,
+        isin=d.isin,
+        sector=d.sector,
+        industry=d.industry,
+        trading_date=d.trading_date,
+        close=d.close,
+        change_pct=d.change_pct,
+        volume=d.volume,
+        high_52w=d.high_52w,
+        low_52w=d.low_52w,
+        pct_from_52w_high=d.pct_from_52w_high,
+        market_cap_cr=d.market_cap_cr,
+        trailing_pe=d.trailing_pe,
+        price_to_book=d.price_to_book,
+        dividend_yield=d.dividend_yield,
+        beta=d.beta,
+        book_value=d.book_value,
+        rs_rating=d.rs_rating,
+        sma_50=d.sma_50,
+        sma_200=d.sma_200,
+        above_sma50=d.above_sma50,
+        above_sma200=d.above_sma200,
+        peer_rank=d.peer_rank,
+        peer_count=d.peer_count,
+        quarters=[_period_schema(p) for p in d.quarters],
+        annuals=[_period_schema(p) for p in d.annuals],
+        ttm=_period_schema(d.ttm) if d.ttm else None,
+        sales_growth=GrowthBoxSchema.model_validate(d.sales_growth) if d.sales_growth else None,
+        profit_growth=GrowthBoxSchema.model_validate(d.profit_growth) if d.profit_growth else None,
+        price_cagr=GrowthBoxSchema.model_validate(d.price_cagr) if d.price_cagr else None,
+        roce_last=d.roce_last,
+        roe_last=d.roe_last,
+        de_last=d.de_last,
+        note=d.note,
+    )
+
+
+@router.get("/scanner/taxonomy", response_model=ScanTaxonomyResponse)
+async def scanner_taxonomy(session=Depends(get_db_session)) -> ScanTaxonomyResponse:
+    from app.application.services.scanner_service import ScannerService
+
+    sectors, pairs = await ScannerService(session).taxonomy()
+    return ScanTaxonomyResponse(
+        sectors=sectors,
+        industries=[{"industry": i, "sector": s} for i, s in pairs],
+    )
+
+
+@router.post("/scanner/run", response_model=ScanRunResponse)
+async def run_scanner(
+    body: ScanRunRequest,
+    session=Depends(get_db_session),
+) -> ScanRunResponse:
+    from app.application.services.scanner_service import ScanClause, ScanGroup, ScannerService
+
+    raw = body.groups
+    if not raw:
+        raw = [ScanGroupSchema(mode="all", clauses=body.clauses)]
+    groups = [
+        ScanGroup(
+            mode="any" if g.mode == "any" else "all",
+            clauses=[ScanClause(id=c.id, value=c.value) for c in g.clauses],
+        )
+        for g in raw
+    ]
+    try:
+        result = await ScannerService(session).run(groups, limit=body.limit, index=body.index)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ScanRunResponse(
+        asof=result.asof,
+        universe=result.universe,
+        hit_count=result.hit_count,
+        shown=result.shown,
+        windows=result.windows,
+        sectors=[ScanSliceSchema.model_validate(s, from_attributes=True) for s in result.sectors],
+        industries=[ScanSliceSchema.model_validate(s, from_attributes=True) for s in result.industries],
+        rows=[ScanHitSchema.model_validate(r, from_attributes=True) for r in result.rows],
+    )
+
+
+def _index_svc(session):
+    from app.application.services.index_ingest_service import IndexIngestService
+    from app.infrastructure.persistence.repositories import (
+        SqlAlchemySymbolRepository,
+        SqlAlchemySyncRunRepository,
+    )
+
+    return IndexIngestService(
+        session,
+        SqlAlchemySymbolRepository(session),
+        SqlAlchemySyncRunRepository(session),
+    )
+
+
+@router.get("/indices", response_model=IndexTapeResponse)
+async def list_indices(
+    kind: str = Query("all", description="all · broad · sectoral · thematic · vol · rates · other"),
+    window: str = Query("1d", description="1d · 1w · 1m — sort key"),
+    session=Depends(get_db_session),
+) -> IndexTapeResponse:
+    asof, rows = await _index_svc(session).tape(kind=kind, window=window)
+    return IndexTapeResponse(
+        asof=asof,
+        window=window,
+        kind=kind,
+        rows=[IndexTapeRowSchema.model_validate(r, from_attributes=True) for r in rows],
+    )
+
+
+@router.get("/indices/universes", response_model=IndexUniversesResponse)
+async def list_index_universes(session=Depends(get_db_session)) -> IndexUniversesResponse:
+    rows = await _index_svc(session).listed_universes()
+    return IndexUniversesResponse(
+        universes=[IndexUniverseSchema(code=c, name=n, members=k) for c, n, k in rows]
+    )
+
+
+@router.get("/indices/{code}/members", response_model=IndexMembersResponse)
+async def list_index_members(code: str, session=Depends(get_db_session)) -> IndexMembersResponse:
+    asof, members = await _index_svc(session).members(code)
+    return IndexMembersResponse(
+        code=code.upper(),
+        asof=asof,
+        members=[IndexMemberSchema.model_validate(m, from_attributes=True) for m in members],
+    )
+
+
+@router.post("/indices/ingest", response_model=IndexIngestResponse)
+async def post_indices_ingest(
+    days: int = Query(21, ge=1, le=120),
+    members: bool = Query(True),
+    session=Depends(get_db_session),
+) -> IndexIngestResponse:
+    from app.application.services.index_ingest_service import default_index_window
+
+    from_date, to_date = default_index_window(calendar_days=days)
+    result = await _index_svc(session).ingest(from_date, to_date, members=members)
+    return IndexIngestResponse(
+        from_date=result.from_date,
+        to_date=result.to_date,
+        sessions=result.sessions,
+        closes=result.closes,
+        members=result.members,
+        unmatched=result.unmatched,
+    )
+
+
+def _deals_svc(session):
+    from app.application.services.nse_deals_service import NseDealsService
+    from app.infrastructure.persistence.repositories import (
+        SqlAlchemySymbolRepository,
+        SqlAlchemySyncRunRepository,
+    )
+
+    return NseDealsService(session, SqlAlchemySymbolRepository(session), SqlAlchemySyncRunRepository(session))
+
+
+def _docs_svc(session):
+    from app.application.services.nse_documents_service import NseDocumentsService
+    from app.infrastructure.persistence.repositories import (
+        SqlAlchemySymbolRepository,
+        SqlAlchemySyncRunRepository,
+    )
+
+    return NseDocumentsService(
+        session, SqlAlchemySymbolRepository(session), SqlAlchemySyncRunRepository(session)
+    )
+
+
+def _fii_svc(session):
+    from app.application.services.fii_flow_service import FiiFlowService
+    from app.infrastructure.persistence.repositories import SqlAlchemySyncRunRepository
+
+    return FiiFlowService(session, SqlAlchemySyncRunRepository(session))
+
+
+@router.get("/deals", response_model=DealsResponse)
+async def get_deals(
+    trade_date: date | None = Query(None),
+    kind: str = Query("all"),
+    symbol: str | None = Query(None),
+    hide_hft: bool = Query(False),
+    limit: int = Query(400, ge=20, le=1000),
+    session=Depends(get_db_session),
+) -> DealsResponse:
+    tape = await _deals_svc(session).tape(
+        trade_date=trade_date, kind=kind, symbol=symbol, hide_hft=hide_hft, limit=limit
+    )
+    return DealsResponse(
+        asof=tape.asof,
+        formula=tape.formula,
+        buy_cr=tape.buy_cr,
+        sell_cr=tape.sell_cr,
+        net_cr=tape.net_cr,
+        rows=[DealRowSchema.model_validate(r, from_attributes=True) for r in tape.rows],
+    )
+
+
+@router.post("/deals/ingest", response_model=DealsIngestResponse)
+async def post_deals_ingest(session=Depends(get_db_session)) -> DealsIngestResponse:
+    r = await _deals_svc(session).ingest()
+    return DealsIngestResponse(upserted=r.upserted, asof=r.asof)
+
+
+@router.get("/documents", response_model=DocumentsResponse)
+async def get_documents(
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    kind: str | None = Query(None),
+    symbol: str | None = Query(None),
+    limit: int = Query(300, ge=1, le=800),
+    session=Depends(get_db_session),
+) -> DocumentsResponse:
+    rows = await _docs_svc(session).list(
+        date_from=date_from, date_to=date_to, kind=kind, symbol=symbol, limit=limit
+    )
+    return DocumentsResponse(
+        date_from=date_from,
+        date_to=date_to,
+        rows=[CorpDocSchema.model_validate(r, from_attributes=True) for r in rows],
+    )
+
+
+@router.post("/documents/ingest", response_model=DocumentsIngestResponse)
+async def post_documents_ingest(
+    days: int = Query(7, ge=1, le=45),
+    session=Depends(get_db_session),
+) -> DocumentsIngestResponse:
+    from datetime import date, timedelta
+
+    r = await _docs_svc(session).ingest(since=date.today() - timedelta(days=days))
+    return DocumentsIngestResponse(listed=r.listed, upserted=r.upserted, joins=r.joins)
+
+
+@router.get("/flows", response_model=FlowsResponse)
+async def get_flows(
+    sessions: int = Query(63, ge=10, le=252),
+    session=Depends(get_db_session),
+) -> FlowsResponse:
+    tape = await _fii_svc(session).tape(sessions=sessions)
+    return FlowsResponse(
+        asof=tape.asof,
+        formula=tape.formula,
+        today=FiiDaySchema.model_validate(tape.today, from_attributes=True) if tape.today else None,
+        series=[FiiDaySchema.model_validate(d, from_attributes=True) for d in tape.series],
+    )
+
+
+@router.post("/flows/ingest", response_model=FlowsIngestResponse)
+async def post_flows_ingest(session=Depends(get_db_session)) -> FlowsIngestResponse:
+    r = await _fii_svc(session).ingest()
+    return FlowsIngestResponse(asof=r.asof, upserted=r.upserted)

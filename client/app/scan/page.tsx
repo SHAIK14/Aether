@@ -1,0 +1,695 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AppShell } from "@/components/shell/AppShell";
+import { StockLink } from "@/components/stock/StockLink";
+import { DeskActions } from "@/components/ui/DeskActions";
+import { api, type ScanHit, type ScanSlice } from "@/lib/api";
+import { downloadCsv } from "@/lib/exportDesk";
+import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
+import { ClauseChip } from "@/components/scan/ClauseChip";
+import { FilterBank } from "@/components/scan/FilterBank";
+import { FilterPalette } from "@/components/scan/FilterPalette";
+import { ScanChrome, useFlash } from "@/components/scan/ScanChrome";
+import { ScanOverview } from "@/components/scan/ScanOverview";
+import { Tip } from "@/components/ui/Tip";
+import {
+  clauseCount,
+  emptyGroup,
+  parsePipe,
+  stampWidget,
+  type ScanClause,
+  type ScanGroup,
+} from "@/lib/scanAtoms";
+import { PRESETS } from "@/lib/scanPresets";
+import {
+  deleteScan,
+  listScans,
+  loadDefaultGroups,
+  saveScan,
+  setDefaultScan,
+  type SavedScan,
+} from "@/lib/scanStore";
+
+export default function ScanPage() {
+  const [groups, setGroups] = useState<ScanGroup[]>([emptyGroup()]);
+  const [focus, setFocus] = useState<string>("");
+  const [saved, setSaved] = useState<SavedScan[]>([]);
+  const [defaultId, setDefaultId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [name, setName] = useState("Untitled");
+  const [palette, setPalette] = useState(false);
+  const [rows, setRows] = useState<ScanHit[]>([]);
+  const [hits, setHits] = useState(0);
+  const [shown, setShown] = useState(0);
+  const [universe, setUniverse] = useState(0);
+  const [asof, setAsof] = useState<string | null>(null);
+  const [windows, setWindows] = useState<Record<string, string | null>>({});
+  const [sectors, setSectors] = useState<ScanSlice[]>([]);
+  const [industries, setIndustries] = useState<ScanSlice[]>([]);
+  const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" }>({ key: "rs", dir: "desc" });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [snap, setSnap] = useState("");
+  const [index, setIndex] = useState<string>("");
+  const [universes, setUniverses] = useState<{ code: string; name: string; members: number }[]>([]);
+  const { flash, show } = useFlash();
+
+  useEffect(() => {
+    const { scan, groups: g } = loadDefaultGroups();
+    setGroups(hydrate(g));
+    setFocus(g[0]?.id ?? "");
+    setName(scan?.name ?? "Untitled");
+    setActiveId(scan?.id ?? null);
+    setSnap(fp(scan?.name ?? "Untitled", g));
+    refreshList();
+    setHydrated(true);
+    void api.indexUniverses().then((r) => setUniverses(r.universes)).catch(() => setUniverses([]));
+    const open = () => setPalette(true);
+    document.addEventListener("aether-scan-palette", open);
+    return () => document.removeEventListener("aether-scan-palette", open);
+  }, []);
+
+  const refreshList = () => {
+    const s = listScans();
+    setSaved(s.items);
+    setDefaultId(s.defaultId);
+  };
+
+  const run = useCallback(async (next: ScanGroup[]) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.scanRun({
+        groups: next.map((g) => ({ mode: g.mode, clauses: g.clauses })),
+        limit: 500,
+        index: index || null,
+      });
+      setRows(res.rows);
+      setHits(res.hit_count);
+      setShown(res.shown);
+      setUniverse(res.universe);
+      setAsof(res.asof);
+      setWindows(res.windows ?? {});
+      setSectors(res.sectors ?? []);
+      setIndustries(res.industries ?? []);
+    } catch {
+      setError("Scan failed. Is the API up?");
+      setRows([]);
+      setHits(0);
+      setShown(0);
+      setSectors([]);
+      setIndustries([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [index]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const t = window.setTimeout(() => void run(groups), 220);
+    return () => window.clearTimeout(t);
+  }, [groups, run, hydrated, index]);
+
+  const on = useMemo(() => {
+    const s = new Set<string>();
+    for (const g of groups) for (const c of g.clauses) s.add(c.id);
+    return s;
+  }, [groups]);
+
+  const rules = clauseCount(groups);
+  const liveGroups = groups.filter((g) => g.clauses.length).length;
+
+  const addClause = (clause: ScanClause) => {
+    const flag = ["above_ema20", "above_ema50", "above_sma50", "above_sma200", "ma_stack", "new_52w", "no_circuit", "turnaround", "accel_sales", "accel_eps", "accel_opm", "year_eps_up", "latest_q", "fcf_pos"].includes(clause.id);
+    setGroups((cur) => {
+      if (flag && cur.some((g) => g.clauses.some((c) => c.id === clause.id))) {
+        return cur.map((g) => ({ ...g, clauses: g.clauses.filter((c) => c.id !== clause.id) }));
+      }
+      if (clause.id === "ret") {
+        const tf = parsePipe(clause.value)[0];
+        const sortKey = tf === "1d" ? "chg" : tf === "1w" ? "w" : tf === "1m" ? "m" : tf === "3m" ? "m3" : tf === "6m" ? "m6" : "rs";
+        setSort({ key: sortKey, dir: "desc" });
+      }
+      const target = focus && cur.some((g) => g.id === focus) ? focus : cur[cur.length - 1]?.id;
+      if (!target) return [{ ...emptyGroup(), clauses: [clause] }];
+      return cur.map((g) => (g.id === target ? { ...g, clauses: [...g.clauses, clause] } : g));
+    });
+  };
+
+  const setVal = (gid: string, key: string, value: number | string) => {
+    setGroups((cur) =>
+      cur.map((g) =>
+        g.id === gid
+          ? {
+              ...g,
+              clauses: g.clauses.map((c) => ((c.uid ?? c.id) === key ? { ...c, value } : c)),
+            }
+          : g
+      )
+    );
+  };
+
+  const peel = (gid: string, key: string) => {
+    setGroups((cur) =>
+      cur.map((g) => (g.id === gid ? { ...g, clauses: g.clauses.filter((c) => (c.uid ?? c.id) !== key) } : g))
+    );
+  };
+
+  const setMode = (gid: string, mode: "all" | "any") => {
+    setGroups((cur) => cur.map((g) => (g.id === gid ? { ...g, mode } : g)));
+  };
+
+  const addGroup = () => {
+    const g = emptyGroup();
+    setGroups((cur) => [...cur, g]);
+    setFocus(g.id);
+  };
+
+  const dropGroup = (gid: string) => {
+    setGroups((cur) => {
+      const next = cur.filter((g) => g.id !== gid);
+      return next.length ? next : [emptyGroup()];
+    });
+  };
+
+  const openPreset = (id: string) => {
+    const p = PRESETS.find((x) => x.id === id);
+    if (!p) return;
+    const g = hydrate(p.groups());
+    setGroups(g);
+    setFocus(g[0]?.id ?? "");
+    setName(p.name);
+    setActiveId(null);
+    setSnap("");
+    if (id === "preset:near52-liq") setSort({ key: "vs52", dir: "desc" });
+  };
+
+  const openScan = (id: string) => {
+    if (id.startsWith("preset:")) {
+      openPreset(id);
+      return;
+    }
+    const item = saved.find((s) => s.id === id);
+    if (!item) return;
+    setGroups(hydrate(item.groups.length ? item.groups : [emptyGroup()]));
+    setFocus(item.groups[0]?.id ?? "");
+    setName(item.name);
+    setActiveId(item.id);
+    setSnap(fp(item.name, item.groups.length ? item.groups : [emptyGroup()]));
+  };
+
+  const persist = (asNew = false) => {
+    const item = saveScan(name, groups, asNew ? undefined : activeId ?? undefined);
+    setActiveId(item.id);
+    setName(item.name);
+    setSnap(fp(item.name, groups));
+    refreshList();
+    show(asNew ? "Saved as new" : "Saved");
+  };
+
+  const makeDefault = () => {
+    let id = activeId;
+    if (!id) {
+      const item = saveScan(name, groups);
+      id = item.id;
+      setActiveId(item.id);
+      setSnap(fp(item.name, groups));
+    }
+    setDefaultScan(id);
+    refreshList();
+    show("Default set");
+  };
+
+  const removeSaved = () => {
+    if (!activeId) return;
+    deleteScan(activeId);
+    const { scan, groups: g } = loadDefaultGroups();
+    setGroups(hydrate(g));
+    setFocus(g[0]?.id ?? "");
+    setName(scan?.name ?? "Untitled");
+    setActiveId(scan?.id ?? null);
+    setSnap(fp(scan?.name ?? "Untitled", g));
+    refreshList();
+    show("Deleted");
+  };
+
+  const printHits = rows.filter((r) => r.sales_yoy != null || r.roe != null).length;
+  const dirty = fp(name, groups) !== snap;
+
+  const view = useMemo(() => {
+    const mul = sort.dir === "asc" ? 1 : -1;
+    const num = (v: string | number | null | undefined) => {
+      if (v == null || v === "") return null;
+      const n = typeof v === "number" ? v : parseFloat(v);
+      return Number.isFinite(n) ? n : null;
+    };
+    const pick = (r: ScanHit): number | string | null => {
+      switch (sort.key) {
+        case "symbol":
+          return r.symbol;
+        case "name":
+          return r.name;
+        case "rs":
+          return r.rs_rating;
+        case "close":
+          return num(r.close);
+        case "chg":
+          return num(r.change_pct);
+        case "w":
+          return num(r.chg_1w);
+        case "m":
+          return num(r.chg_1m);
+        case "m3":
+          return num(r.chg_3m);
+        case "m6":
+          return num(r.chg_6m);
+        case "vs52":
+          return num(r.pct_from_52w);
+        case "rvol":
+          return num(r.rvol);
+        case "vol":
+          return r.volume;
+        case "tv":
+          return num(r.tv_cr);
+        case "adr":
+          return num(r.adr);
+        case "mcap":
+          return num(r.market_cap_cr);
+        case "pe":
+          return num(r.trailing_pe);
+        case "beta":
+          return num(r.beta);
+        case "peer":
+          return r.peer_rank;
+        case "sales":
+          return num(r.sales_yoy);
+        case "pat":
+          return num(r.pat_yoy);
+        case "opm":
+          return num(r.opm_pct);
+        case "roe":
+          return num(r.roe);
+        case "roce":
+          return num(r.roce);
+        case "sector":
+          return r.sector;
+        default:
+          return r.rs_rating;
+      }
+    };
+    return [...rows].sort((a, b) => {
+      const av = pick(a);
+      const bv = pick(b);
+      if (av == null && bv == null) return a.symbol.localeCompare(b.symbol);
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      if (typeof av === "string" || typeof bv === "string") {
+        return mul * String(av).localeCompare(String(bv));
+      }
+      if (av === bv) return a.symbol.localeCompare(b.symbol);
+      return mul * (av < bv ? -1 : 1);
+    });
+  }, [rows, sort]);
+
+  const clickSort = (key: string) => {
+    setSort((s) => (s.key === key ? { key, dir: s.dir === "desc" ? "asc" : "desc" } : { key, dir: "desc" }));
+  };
+
+  return (
+    <AppShell dense>
+      <FilterPalette
+        open={palette}
+        onClose={() => setPalette(false)}
+        onPick={(w) => addClause(stampWidget(w))}
+      />
+      <div className="flex h-[calc(100vh-var(--header-h)-16px)] min-h-0 flex-col gap-1.5">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="bg-transparent text-[15px] font-semibold tracking-tight outline-none"
+            />
+            <span className="font-data text-[12px] text-muted">
+              <span className="text-primary">{loading ? "…" : hits.toLocaleString("en-IN")}</span>
+              <span className="text-muted"> / {universe ? universe.toLocaleString("en-IN") : "—"}</span>
+              {asof ? <span className="ml-2">{asof}</span> : null}
+              <span className="ml-2">
+                {liveGroups}g · {rules}
+              </span>
+              {windows["1w"] ? <span className="ml-2 text-muted">1W {windows["1w"]}</span> : null}
+            </span>
+            <ScanOverview hits={hits} universe={universe} sectors={sectors} industries={industries} />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex rounded-md border border-border p-0.5">
+              {PINNED_UNIVERSES.map((u) => {
+                const on = (u.code || "") === index;
+                const hit = u.code ? universes.find((x) => x.code === u.code) : null;
+                if (u.code && universes.length && !hit) return null;
+                return (
+                  <button
+                    key={u.code || "all"}
+                    type="button"
+                    title={hit ? `${hit.members} names` : u.label}
+                    onClick={() => setIndex(u.code)}
+                    className="rounded px-2 py-0.5 text-[11px] font-semibold"
+                    style={{
+                      background: on ? "var(--accent)" : "transparent",
+                      color: on ? "var(--accent-ink)" : "var(--text-secondary)",
+                    }}
+                  >
+                    {u.label}
+                  </button>
+                );
+              })}
+            </div>
+            <select
+              value={activeId ?? ""}
+              onChange={(e) => (e.target.value ? openScan(e.target.value) : undefined)}
+              className="rounded border border-border bg-surface px-2 py-1 text-[12px]"
+            >
+              <option value="">Open…</option>
+              <optgroup label="Famous screens">
+                {PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </optgroup>
+              {saved.length > 0 && (
+                <optgroup label="Saved">
+                  {saved.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.id === defaultId ? " · def" : ""}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            <ScanChrome
+              dirty={dirty}
+              isDefault={!!activeId && activeId === defaultId}
+              canDelete={!!activeId}
+              flash={flash}
+              onSave={() => persist(false)}
+              onSaveAs={() => persist(true)}
+              onDefault={makeDefault}
+              onNew={() => {
+                const g = [emptyGroup()];
+                setGroups(g);
+                setFocus(g[0].id);
+                setName("Untitled");
+                setActiveId(null);
+                setSnap(fp("Untitled", g));
+              }}
+              onDelete={removeSaved}
+            />
+            <DeskActions
+              symbols={rows.map((r) => r.symbol)}
+              onExport={() =>
+                downloadCsv(
+                  `aether-scan-${name.replace(/\s+/g, "-").toLowerCase()}`,
+                  ["symbol", "rs", "chg", "1w", "1m", "vs52w", "mcap", "pe", "rvol", "sales_yoy", "roe", "sector"],
+                  rows.map((r) => [
+                    r.symbol,
+                    r.rs_rating,
+                    r.change_pct,
+                    r.chg_1w,
+                    r.chg_1m,
+                    r.pct_from_52w,
+                    r.market_cap_cr,
+                    r.trailing_pe,
+                    r.rvol,
+                    r.sales_yoy,
+                    r.roe,
+                    r.sector,
+                  ])
+                )
+              }
+            />
+          </div>
+        </header>
+
+        <FilterBank onAdd={addClause} live={on} onOpenPalette={() => setPalette(true)}>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] text-white/40">
+              <span>Groups AND together. ALL = every chip in the block. ANY = at least one.</span>
+              <Tip tip="A group is a bucket of filters. The name must pass every group. Inside a group, ALL means pass every filter; ANY means pass one of them. Example: (RS≥80 AND near 52W) AND (Banks OR NBFCs)." />
+            </div>
+            {groups.map((g, i) => (
+              <div key={g.id}>
+                {i > 0 && (
+                  <p className="mb-1 pl-1 font-data text-[10px] font-semibold uppercase tracking-wider text-white/30">and</p>
+                )}
+                <div className="flex items-start gap-2">
+                  <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setFocus(g.id)}
+                      className="font-data text-[12px] font-semibold uppercase tracking-wide text-white/70"
+                      style={{ color: focus === g.id ? "var(--accent)" : undefined }}
+                      title="Filters you add go into the focused group"
+                    >
+                      {i + 1}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode(g.id, g.mode === "all" ? "any" : "all")}
+                      className="rounded-sm px-1.5 py-0.5 font-data text-[12px] font-semibold"
+                      style={
+                        focus === g.id
+                          ? { background: "var(--accent)", color: "var(--accent-ink)" }
+                          : { color: "rgba(255,255,255,0.35)" }
+                      }
+                      title={g.mode === "all" ? "Must pass every filter in this group" : "Must pass at least one filter in this group"}
+                    >
+                      {g.mode === "all" ? "ALL" : "ANY"}
+                    </button>
+                    {groups.length > 1 && (
+                      <button type="button" onClick={() => dropGroup(g.id)} className="text-[12px] text-white/35 hover:text-white">
+                        ×
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+                    {!g.clauses.length && <span className="py-0.5 text-[13px] text-white/30">Empty — add from the row above</span>}
+                    {g.clauses.map((c) => {
+                      const key = c.uid ?? c.id;
+                      return (
+                        <ClauseChip key={key} clause={c} onVal={(v) => setVal(g.id, key, v)} onPeel={() => peel(g.id, key)} />
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div className="flex items-center gap-3">
+              <button type="button" onClick={addGroup} className="text-[11px] text-white/40 hover:text-white">
+                + Group
+              </button>
+              <span className="ml-auto text-[10px] text-white/30">
+                Print {printHits}/{rows.length || 0} · click headers to sort
+              </span>
+            </div>
+          </div>
+        </FilterBank>
+
+        <section className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-surface">
+              {error && <p className="px-3 py-2 text-sm text-down">{error}</p>}
+              <div className="h-full overflow-auto">
+                <table className="desk-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <Th k="symbol" sort={sort} onSort={clickSort}>
+                        Symbol
+                      </Th>
+                      <Th k="name" sort={sort} onSort={clickSort}>
+                        Name
+                      </Th>
+                      <Th k="rs" sort={sort} onSort={clickSort} num>
+                        RS
+                      </Th>
+                      <Th k="close" sort={sort} onSort={clickSort} num>
+                        Close
+                      </Th>
+                      <Th k="chg" sort={sort} onSort={clickSort} num>
+                        1D
+                      </Th>
+                      <Th k="w" sort={sort} onSort={clickSort} num>
+                        1W
+                      </Th>
+                      <Th k="m" sort={sort} onSort={clickSort} num>
+                        1M
+                      </Th>
+                      <Th k="m3" sort={sort} onSort={clickSort} num>
+                        3M
+                      </Th>
+                      <Th k="m6" sort={sort} onSort={clickSort} num>
+                        6M
+                      </Th>
+                      <Th k="vs52" sort={sort} onSort={clickSort} num>
+                        vs 52W
+                      </Th>
+                      <Th k="vol" sort={sort} onSort={clickSort} num>
+                        Vol
+                      </Th>
+                      <Th k="rvol" sort={sort} onSort={clickSort} num>
+                        RVOL
+                      </Th>
+                      <Th k="tv" sort={sort} onSort={clickSort} num>
+                        TV
+                      </Th>
+                      <Th k="adr" sort={sort} onSort={clickSort} num>
+                        ADR
+                      </Th>
+                      <Th k="mcap" sort={sort} onSort={clickSort} num>
+                        Mcap
+                      </Th>
+                      <Th k="pe" sort={sort} onSort={clickSort} num>
+                        PE
+                      </Th>
+                      <Th k="beta" sort={sort} onSort={clickSort} num>
+                        Beta
+                      </Th>
+                      <Th k="sales" sort={sort} onSort={clickSort} num>
+                        Sales YoY
+                      </Th>
+                      <Th k="pat" sort={sort} onSort={clickSort} num>
+                        PAT YoY
+                      </Th>
+                      <Th k="opm" sort={sort} onSort={clickSort} num>
+                        OPM
+                      </Th>
+                      <Th k="roe" sort={sort} onSort={clickSort} num>
+                        ROE
+                      </Th>
+                      <Th k="roce" sort={sort} onSort={clickSort} num>
+                        ROCE
+                      </Th>
+                      <Th k="sector" sort={sort} onSort={clickSort}>
+                        Sector
+                      </Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {view.map((r, i) => (
+                      <tr key={r.symbol}>
+                        <td className="font-data text-muted">{i + 1}</td>
+                        <td>
+                          <StockLink symbol={r.symbol} />
+                        </td>
+                        <td className="max-w-[150px] truncate text-secondary">{r.name}</td>
+                        <td className="num font-data font-semibold">{r.rs_rating ?? "—"}</td>
+                        <td className="num font-data">{r.close != null ? fmtPrice(r.close) : "—"}</td>
+                        <td className={`num font-data ${r.change_pct != null ? changeClass(r.change_pct) : ""}`}>
+                          {r.change_pct != null ? fmtPct(r.change_pct) : "—"}
+                        </td>
+                        <td className={`num font-data ${r.chg_1w != null ? changeClass(r.chg_1w) : ""}`}>
+                          {r.chg_1w != null ? fmtPct(r.chg_1w) : "—"}
+                        </td>
+                        <td className={`num font-data ${r.chg_1m != null ? changeClass(r.chg_1m) : ""}`}>
+                          {r.chg_1m != null ? fmtPct(r.chg_1m) : "—"}
+                        </td>
+                        <td className={`num font-data ${r.chg_3m != null ? changeClass(r.chg_3m) : ""}`}>
+                          {r.chg_3m != null ? fmtPct(r.chg_3m) : "—"}
+                        </td>
+                        <td className={`num font-data ${r.chg_6m != null ? changeClass(r.chg_6m) : ""}`}>
+                          {r.chg_6m != null ? fmtPct(r.chg_6m) : "—"}
+                        </td>
+                        <td className={`num font-data ${r.pct_from_52w != null ? changeClass(r.pct_from_52w) : ""}`}>
+                          {r.pct_from_52w != null ? fmtPct(r.pct_from_52w) : "—"}
+                        </td>
+                        <td className="num font-data">{r.volume != null ? fmtVolume(r.volume) : "—"}</td>
+                        <td className="num font-data">{r.rvol != null ? parseFloat(r.rvol).toFixed(2) : "—"}</td>
+                        <td className="num font-data">
+                          {r.tv_cr != null ? parseFloat(r.tv_cr).toFixed(1) : "—"}
+                        </td>
+                        <td className="num font-data">{r.adr != null ? parseFloat(r.adr).toFixed(1) : "—"}</td>
+                        <td className="num font-data text-secondary">
+                          {r.market_cap_cr != null ? Math.round(parseFloat(r.market_cap_cr)).toLocaleString("en-IN") : "—"}
+                        </td>
+                        <td className="num font-data">
+                          {r.trailing_pe != null ? parseFloat(r.trailing_pe).toFixed(1) : "—"}
+                        </td>
+                        <td className="num font-data">{r.beta != null ? parseFloat(r.beta).toFixed(2) : "—"}</td>
+                        <td className={`num font-data ${r.sales_yoy != null ? changeClass(parseFloat(r.sales_yoy) * 100) : ""}`}>
+                          {r.sales_yoy != null ? fmtPct(parseFloat(r.sales_yoy) * 100) : "—"}
+                        </td>
+                        <td className={`num font-data ${r.pat_yoy != null ? changeClass(parseFloat(r.pat_yoy) * 100) : ""}`}>
+                          {r.pat_yoy != null ? fmtPct(parseFloat(r.pat_yoy) * 100) : "—"}
+                        </td>
+                        <td className="num font-data">{r.opm_pct != null ? `${parseFloat(r.opm_pct).toFixed(1)}%` : "—"}</td>
+                        <td className="num font-data">{r.roe != null ? `${parseFloat(r.roe).toFixed(1)}%` : "—"}</td>
+                        <td className="num font-data">{r.roce != null ? `${parseFloat(r.roce).toFixed(1)}%` : "—"}</td>
+                        <td className="text-muted">{r.sector ?? "—"}</td>
+                      </tr>
+                    ))}
+                    {!loading && !rows.length && (
+                      <tr>
+                        <td colSpan={24} className="py-8 text-center text-sm text-muted">
+                          Zero hits. Drop a group or loosen a number.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+        </section>
+      </div>
+    </AppShell>
+  );
+}
+
+function Th({
+  k,
+  sort,
+  onSort,
+  num,
+  children,
+}: {
+  k: string;
+  sort: { key: string; dir: "asc" | "desc" };
+  onSort: (k: string) => void;
+  num?: boolean;
+  children: ReactNode;
+}) {
+  const on = sort.key === k;
+  return (
+    <th className={num ? "num" : undefined}>
+      <button type="button" onClick={() => onSort(k)} className="inline-flex items-center gap-1 hover:text-primary">
+        {children}
+        <span className="font-data text-[10px] text-muted">{on ? (sort.dir === "desc" ? "↓" : "↑") : ""}</span>
+      </button>
+    </th>
+  );
+}
+
+function hydrate(groups: ScanGroup[]): ScanGroup[] {
+  return groups.map((g) => ({
+    ...g,
+    clauses: g.clauses.map((c) => ({ ...c, uid: c.uid ?? crypto.randomUUID() })),
+  }));
+}
+
+const PINNED_UNIVERSES = [
+  { code: "", label: "All EQ" },
+  { code: "NIFTY50", label: "Nifty 50" },
+  { code: "NIFTY100", label: "100" },
+  { code: "NIFTY500", label: "500" },
+  { code: "NIFTYBANK", label: "Bank" },
+];
+
+function fp(name: string, groups: ScanGroup[]): string {
+  return JSON.stringify({
+    name,
+    groups: groups.map((g) => ({
+      mode: g.mode,
+      clauses: g.clauses.map((c) => ({ id: c.id, value: c.value })),
+    })),
+  });
+}

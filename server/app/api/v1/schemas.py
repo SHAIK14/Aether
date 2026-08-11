@@ -1,0 +1,817 @@
+from datetime import date, datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class MoverSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    rank: int
+    symbol: str
+    name: str
+    sector: str | None = None
+    industry: str | None = None
+    change_pct: Decimal
+    volume: int
+    close: Decimal
+    circuit: bool = False
+
+
+class MaBreadthLineSchema(BaseModel):
+    id: str
+    label: str
+    above: int
+    total: int
+    pct: Decimal | None = None
+
+
+class MaBreadthSectorSchema(BaseModel):
+    sector: str
+    names: int
+    sma200_pct: Decimal | None = None
+    sma50_pct: Decimal | None = None
+
+
+class InternalsTodaySchema(BaseModel):
+    adv: int
+    dec: int
+    unc: int
+    net: int
+    ratio: Decimal | None = None
+    nh: int
+    nl: int
+
+
+class InternalsDaySchema(BaseModel):
+    date: date
+    adv: int
+    dec: int
+    unc: int
+    net: int
+    ad_line: int
+    nh: int
+    nl: int
+    index_close: Decimal | None = None
+    mcclellan: Decimal | None = None
+
+
+class InternalsResponse(BaseModel):
+    asof: date | None = None
+    universe: str
+    universe_n: int
+    formula: str
+    today: InternalsTodaySchema | None = None
+    ma_read: str = "—"
+    ma_lines: list[MaBreadthLineSchema] = Field(default_factory=list)
+    series: list[InternalsDaySchema] = Field(default_factory=list)
+
+
+class MaBreadthResponse(BaseModel):
+    asof: date | None = None
+    universe: str
+    universe_n: int
+    read: str
+    formula: str
+    lines: list[MaBreadthLineSchema]
+    sectors: list[MaBreadthSectorSchema]
+
+
+class MarketBreadthSchema(BaseModel):
+    advancers: int
+    decliners: int
+    unchanged: int
+    avg_change_pct: Decimal
+
+
+class PulseResponse(BaseModel):
+    trading_date: date
+    formula: str = "(close - prev_close) / prev_close * 100"
+    source: str = "NSE EOD OHLC in daily_prices"
+    min_volume: int = 0
+    breadth: MarketBreadthSchema
+    gainers: list[MoverSchema]
+    losers: list[MoverSchema]
+
+
+class IndustryStockSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    name: str
+    change_pct: Decimal
+    volume: int | None = None
+    close: Decimal | None = None
+    circuit: bool = False
+    rs_rating: int | None = None
+
+
+class IndustryGroupSchema(BaseModel):
+    industry: str
+    avg_change_pct: Decimal
+    stock_count: int
+    stocks: list[IndustryStockSchema]
+
+
+class IndustryResponse(BaseModel):
+    trading_date: date
+    threshold: float
+    min_stocks: int
+    groups: list[IndustryGroupSchema]
+
+
+class IndustryDaySchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    rank: int
+    industry: str
+    sector: str | None = None
+    median_change_pct: Decimal
+    avg_change_pct: Decimal
+    hot_pct: Decimal
+    hot_count: int
+    advancers: int
+    decliners: int
+    stock_count: int
+    max_return_pct: Decimal
+    top_gainers: list[IndustryStockSchema]
+    top_losers: list[IndustryStockSchema]
+    qualifiers: list[IndustryStockSchema] = Field(default_factory=list)
+
+
+class IndustryDayResponse(BaseModel):
+    trading_date: date
+    window: str = "1d"
+    lookback_sessions: int = 1
+    min_pct: float = 5.0
+    rank_by: str = "hot"
+    formula: str = ""
+    source: str = "docs/METHODOLOGY.md §3"
+    note: str = (
+        "min_market_cap_cr uses Yahoo Finance mcap (₹ Cr) when ingested; "
+        "names without mcap are dropped if filter > 0. "
+        "min_traded_value_cr is session liquidity (close×volume/1e7)."
+    )
+    min_stocks: int
+    min_volume: int = 0
+    min_traded_value_cr: float = 0.0
+    min_market_cap_cr: float = 0.0
+    industries: list[IndustryDaySchema]
+    overall_gainers: list[IndustryStockSchema] = Field(default_factory=list)
+    overall_losers: list[IndustryStockSchema] = Field(default_factory=list)
+
+
+class GroupRankRowSchema(BaseModel):
+    rank: int
+    industry: str
+    sector: str | None = None
+    median_return_pct: Decimal
+    stock_count: int
+    group_count: int
+    leaders: list[IndustryStockSchema] = Field(default_factory=list)
+
+
+class GroupRankResponse(BaseModel):
+    trading_date: date
+    lookback_sessions: int = 126
+    window: str = "6m"
+    min_stocks: int = 5
+    formula: str
+    source: str = "docs/METHODOLOGY.md §3c"
+    note: str = (
+        "Group rank is 6-month industry leadership (median member return). "
+        "Not Pulse (session Hot %) and not Sector RS (stock vs universe)."
+    )
+    groups: list[GroupRankRowSchema]
+
+
+class SectorRowSchema(BaseModel):
+    sector: str
+    avg_change_pct: Decimal
+    advancers: int
+    decliners: int
+    total: int
+    top_stocks: list[IndustryStockSchema]
+
+
+class SectorsResponse(BaseModel):
+    trading_date: date
+    sectors: list[SectorRowSchema]
+
+
+class SyncMetaResponse(BaseModel):
+    job_type: str
+    last_sync_at: date | None = None
+    records_processed: int = 0
+    status: str = "unknown"
+
+
+class SyncJobSchema(BaseModel):
+    job_type: str
+    label: str
+    status: str
+    last_sync_at: datetime | None = None
+    records_processed: int = 0
+
+
+class SyncJobsResponse(BaseModel):
+    scheduler_enabled: bool
+    jobs: list[SyncJobSchema]
+
+
+class HealthResponse(BaseModel):
+    status: str = "ok"
+    environment: str
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+
+
+class DatesResponse(BaseModel):
+    dates: list[date]
+    latest: date | None = None
+
+
+class SectorSummarySchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    sector: str
+    avg_change_pct: Decimal
+    advancers: int
+    decliners: int
+    total: int
+    industry_count: int
+
+
+class IndustrySummarySchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    industry: str
+    sector: str
+    avg_change_pct: Decimal
+    stock_count: int
+    advancers: int
+    decliners: int
+
+
+class StockRowSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    name: str
+    change_pct: Decimal | None = None
+    close: Decimal | None = None
+    volume: int | None = None
+    pct_from_52w_high: Decimal | None = None
+
+
+class SectorsListResponse(BaseModel):
+    trading_date: date | None = None
+    source: str = "nse"
+    view: str = "nse"
+    sectors: list[SectorSummarySchema]
+
+
+class IndustriesListResponse(BaseModel):
+    trading_date: date | None = None
+    source: str = "nse"
+    view: str = "nse"
+    sector: str
+    industries: list[IndustrySummarySchema]
+
+
+class StocksListResponse(BaseModel):
+    trading_date: date | None = None
+    source: str = "nse"
+    view: str = "nse"
+    sector: str
+    industry: str
+    stocks: list[StockRowSchema]
+
+
+class BrowseResponse(BaseModel):
+    trading_date: date | None = None
+    source: str = "nse"
+    view: str = "nse"
+    sectors: list[SectorSummarySchema]
+    industries: list[IndustrySummarySchema]
+
+
+class Near52wSectorSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    sector: str
+    near_pct: Decimal
+    near_count: int
+    total: int
+    industry_count: int
+
+
+class Near52wIndustrySchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    industry: str
+    sector: str
+    near_pct: Decimal
+    near_count: int
+    stock_count: int
+
+
+class Near52wStockSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    name: str
+    sector: str
+    industry: str
+    close: Decimal | None = None
+    change_pct: Decimal | None = None
+    pct_from_52w_high: Decimal | None = None
+    high_52w: Decimal | None = None
+
+
+class Near52wSectorsResponse(BaseModel):
+    trading_date: date
+    threshold: float
+    view: str = "nse"
+    sectors: list[Near52wSectorSchema]
+
+
+class Near52wIndustriesResponse(BaseModel):
+    trading_date: date
+    threshold: float
+    view: str = "nse"
+    sector: str
+    industries: list[Near52wIndustrySchema]
+
+
+class Near52wStocksResponse(BaseModel):
+    trading_date: date
+    threshold: float
+    view: str = "nse"
+    sector: str
+    industry: str | None = None
+    stocks: list[Near52wStockSchema]
+
+
+class StructureSectorSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    sector: str
+    score_pct: Decimal
+    hit_count: int
+    total: int
+    industry_count: int
+    median_rs: int | None = None
+
+
+class StructureIndustrySchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    industry: str
+    sector: str
+    score_pct: Decimal
+    hit_count: int
+    stock_count: int
+    median_rs: int | None = None
+
+
+class StructureStockSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    name: str
+    sector: str
+    industry: str
+    close: Decimal | None = None
+    change_pct_1d: Decimal | None = None
+    change_pct_1w: Decimal | None = None
+    change_pct_1m: Decimal | None = None
+    pct_from_52w_high: Decimal | None = None
+    high_52w: Decimal | None = None
+    rs_rating: int | None = None
+    peer_rank: int | None = None
+    peer_count: int | None = None
+    sma_50: Decimal | None = None
+    sma_200: Decimal | None = None
+    above_sma50: bool | None = None
+    above_sma200: bool | None = None
+    pct_vs_sma50: Decimal | None = None
+    pct_vs_sma200: Decimal | None = None
+
+
+class StructureSectorsResponse(BaseModel):
+    trading_date: date
+    lens: str
+    threshold: float
+    rs_min: int
+    ma_period: int
+    view: str = "nse"
+    formula: str
+    sectors: list[StructureSectorSchema]
+
+
+class StructureIndustriesResponse(BaseModel):
+    trading_date: date
+    lens: str
+    threshold: float
+    rs_min: int
+    ma_period: int
+    view: str = "nse"
+    sector: str
+    formula: str
+    industries: list[StructureIndustrySchema]
+
+
+class StructureStocksResponse(BaseModel):
+    trading_date: date
+    lens: str
+    threshold: float
+    rs_min: int
+    ma_period: int
+    view: str = "nse"
+    sector: str
+    industry: str | None = None
+    hits_only: bool = True
+    formula: str
+    stocks: list[StructureStockSchema]
+
+
+class ScreenerRowSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    name: str
+    sector: str | None = None
+    industry: str | None = None
+    close: Decimal | None = None
+    rs_rating: int | None = None
+    peer_rank: int | None = None
+    peer_count: int | None = None
+    ema_20: Decimal | None = None
+    ema_50: Decimal | None = None
+    sma_50: Decimal | None = None
+    sma_200: Decimal | None = None
+    above_sma50: bool | None = None
+    above_sma200: bool | None = None
+
+
+class ScreenerResponse(BaseModel):
+    asof_date: date
+    count: int
+    rows: list[ScreenerRowSchema]
+
+
+class SymbolMetricsResponse(BaseModel):
+    asof_date: date
+    row: ScreenerRowSchema
+
+
+class TaxonomyBasicIndustrySchema(BaseModel):
+    code: str
+    name: str
+    basics: list[str]
+
+
+class TaxonomySectorSchema(BaseModel):
+    code: str
+    name: str
+    industries: list[TaxonomyBasicIndustrySchema]
+    basic_count: int
+
+
+class TaxonomyMacroSchema(BaseModel):
+    code: str
+    name: str
+    sectors: list[TaxonomySectorSchema]
+
+
+class TaxonomyResponse(BaseModel):
+    source: str = "nse_indices_2023_07"
+    macros: int
+    sectors: int
+    industries: int
+    basics: int
+    tree: list[TaxonomyMacroSchema]
+
+
+class EarningsEventSchema(BaseModel):
+    symbol: str
+    name: str
+    broadcast_date: date
+    broadcast_at: str | None = None
+    period_end: date
+    fiscal_quarter: str | None = None
+    sector: str | None = None
+    industry: str | None = None
+    market_cap_cr: Decimal | None = None
+    sales_cr: Decimal | None = None
+    operating_profit_cr: Decimal | None = None
+    pat_cr: Decimal | None = None
+    eps_basic: Decimal | None = None
+    sales_yoy: Decimal | None = None
+    opm_yoy_pp: Decimal | None = None
+    quality: str | None = None
+    source: str
+    status: str
+
+
+class EarningsCalendarResponse(BaseModel):
+    date_from: date
+    date_to: date
+    formula: str
+    counts: dict[str, int]
+    events: list[EarningsEventSchema]
+
+
+class EarningsIngestResponse(BaseModel):
+    listed: int
+    new_filings: int
+    upserted: int
+    skipped_unknown: int
+    failed: int
+
+
+class StockHitSchema(BaseModel):
+    symbol: str
+    name: str
+    sector: str | None = None
+
+
+class StockSearchResponse(BaseModel):
+    q: str
+    hits: list[StockHitSchema]
+
+
+class StatementPeriodSchema(BaseModel):
+    period_end: date
+    period_type: str
+    fiscal_quarter: str | None = None
+    source: str
+    sales_cr: Decimal | None = None
+    operating_profit_cr: Decimal | None = None
+    opm_pct: Decimal | None = None
+    ebit_cr: Decimal | None = None
+    ebitda_cr: Decimal | None = None
+    pat_cr: Decimal | None = None
+    eps_basic: Decimal | None = None
+    equity_cr: Decimal | None = None
+    total_debt_cr: Decimal | None = None
+    total_assets_cr: Decimal | None = None
+    cash_cr: Decimal | None = None
+    cfo_cr: Decimal | None = None
+    capex_cr: Decimal | None = None
+    fcf_cr: Decimal | None = None
+
+
+class GrowthBoxSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    label: str
+    y1: Decimal | None = None
+    y3: Decimal | None = None
+    y5: Decimal | None = None
+
+
+class ScanClauseSchema(BaseModel):
+    id: str
+    value: float | int | bool | str | None = None
+
+
+class ScanGroupSchema(BaseModel):
+    mode: str = "all"
+    clauses: list[ScanClauseSchema] = Field(default_factory=list)
+
+
+class ScanRunRequest(BaseModel):
+    clauses: list[ScanClauseSchema] = Field(default_factory=list)
+    groups: list[ScanGroupSchema] | None = None
+    index: str | None = None
+    limit: int = Field(200, ge=1, le=500)
+
+
+class ScanHitSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    name: str
+    sector: str | None = None
+    industry: str | None = None
+    close: Decimal | None = None
+    change_pct: Decimal | None = None
+    chg_1w: Decimal | None = None
+    chg_1m: Decimal | None = None
+    chg_3m: Decimal | None = None
+    chg_6m: Decimal | None = None
+    rs_rating: int | None = None
+    pct_from_52w: Decimal | None = None
+    market_cap_cr: Decimal | None = None
+    trailing_pe: Decimal | None = None
+    volume: int | None = None
+    rvol: Decimal | None = None
+    tv_cr: Decimal | None = None
+    adr: Decimal | None = None
+    beta: Decimal | None = None
+    peer_rank: int | None = None
+    above_sma50: bool | None = None
+    above_sma200: bool | None = None
+    above_ema20: bool | None = None
+    sales_yoy: Decimal | None = None
+    pat_yoy: Decimal | None = None
+    opm_pct: Decimal | None = None
+    roe: Decimal | None = None
+    roce: Decimal | None = None
+    de: Decimal | None = None
+
+
+class ScanSliceSchema(BaseModel):
+    name: str
+    count: int
+    sector: str | None = None
+
+
+class ScanRunResponse(BaseModel):
+    asof: date | None = None
+    universe: int = 0
+    hit_count: int
+    shown: int
+    windows: dict[str, date | None] = Field(default_factory=dict)
+    sectors: list[ScanSliceSchema] = Field(default_factory=list)
+    industries: list[ScanSliceSchema] = Field(default_factory=list)
+    rows: list[ScanHitSchema]
+
+
+class ScanIndustrySchema(BaseModel):
+    industry: str
+    sector: str
+
+
+class ScanTaxonomyResponse(BaseModel):
+    sectors: list[str]
+    industries: list[ScanIndustrySchema]
+
+
+class IndexTapeRowSchema(BaseModel):
+    code: str
+    name: str
+    kind: str
+    close: Decimal
+    change_pct: Decimal | None = None
+    chg_1w: Decimal | None = None
+    chg_1m: Decimal | None = None
+    volume: int | None = None
+    turnover_cr: Decimal | None = None
+    pe: Decimal | None = None
+    members: int = 0
+
+
+class IndexTapeResponse(BaseModel):
+    asof: date | None = None
+    window: str
+    kind: str
+    rows: list[IndexTapeRowSchema]
+
+
+class IndexMemberSchema(BaseModel):
+    symbol: str
+    name: str
+    sector: str | None = None
+    industry: str | None = None
+    change_pct: Decimal | None = None
+    rs_rating: int | None = None
+
+
+class IndexMembersResponse(BaseModel):
+    code: str
+    asof: date | None = None
+    members: list[IndexMemberSchema]
+
+
+class IndexUniverseSchema(BaseModel):
+    code: str
+    name: str
+    members: int
+
+
+class IndexUniversesResponse(BaseModel):
+    universes: list[IndexUniverseSchema]
+
+
+class IndexIngestResponse(BaseModel):
+    from_date: date
+    to_date: date
+    sessions: int
+    closes: int
+    members: int
+    unmatched: int
+
+
+class StockDossierResponse(BaseModel):
+    symbol: str
+    name: str
+    isin: str | None = None
+    sector: str | None = None
+    industry: str | None = None
+    trading_date: date | None = None
+    close: Decimal | None = None
+    change_pct: Decimal | None = None
+    volume: int | None = None
+    high_52w: Decimal | None = None
+    low_52w: Decimal | None = None
+    pct_from_52w_high: Decimal | None = None
+    market_cap_cr: Decimal | None = None
+    trailing_pe: Decimal | None = None
+    price_to_book: Decimal | None = None
+    dividend_yield: Decimal | None = None
+    beta: Decimal | None = None
+    book_value: Decimal | None = None
+    rs_rating: int | None = None
+    sma_50: Decimal | None = None
+    sma_200: Decimal | None = None
+    above_sma50: bool | None = None
+    above_sma200: bool | None = None
+    peer_rank: int | None = None
+    peer_count: int | None = None
+    quarters: list[StatementPeriodSchema]
+    annuals: list[StatementPeriodSchema]
+    ttm: StatementPeriodSchema | None = None
+    sales_growth: GrowthBoxSchema | None = None
+    profit_growth: GrowthBoxSchema | None = None
+    price_cagr: GrowthBoxSchema | None = None
+    roce_last: Decimal | None = None
+    roe_last: Decimal | None = None
+    de_last: Decimal | None = None
+    note: str = ""
+
+
+class DealRowSchema(BaseModel):
+    trade_date: date
+    kind: str
+    symbol: str
+    client_name: str
+    side: str
+    qty: int
+    price: Decimal
+    value_cr: Decimal
+    hft: bool
+    in_universe: bool
+
+
+class DealsResponse(BaseModel):
+    asof: date | None = None
+    formula: str
+    buy_cr: Decimal
+    sell_cr: Decimal
+    net_cr: Decimal
+    rows: list[DealRowSchema]
+
+
+class DealsIngestResponse(BaseModel):
+    upserted: int
+    asof: date | None = None
+
+
+class CorpDocSchema(BaseModel):
+    symbol: str
+    broadcast_at: datetime | None = None
+    kind: str
+    title: str
+    nse_url: str
+    join_url: str | None = None
+    in_universe: bool
+
+
+class DocumentsResponse(BaseModel):
+    date_from: date | None = None
+    date_to: date | None = None
+    rows: list[CorpDocSchema]
+
+
+class DocumentsIngestResponse(BaseModel):
+    listed: int
+    upserted: int
+    joins: int
+
+
+class FiiDaySchema(BaseModel):
+    trade_date: date
+    fii_buy_cr: Decimal | None = None
+    fii_sell_cr: Decimal | None = None
+    fii_net_cr: Decimal | None = None
+    dii_buy_cr: Decimal | None = None
+    dii_sell_cr: Decimal | None = None
+    dii_net_cr: Decimal | None = None
+    provisional: bool = True
+
+
+class FlowsResponse(BaseModel):
+    asof: date | None = None
+    formula: str
+    today: FiiDaySchema | None = None
+    series: list[FiiDaySchema] = Field(default_factory=list)
+
+
+class FlowsIngestResponse(BaseModel):
+    asof: date | None = None
+    upserted: int

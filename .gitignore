@@ -1,10 +1,32 @@
+# Secrets — never commit
 .env
-.env.local
-*.db
-*.sqlite
-data/raw/*.csv
-!data/raw/.gitkeep
-__pycache__/
-.venv/
-node_modules/
+.env.*
+!.env.example
+server/.env
+
+# Product docs stay local (not on GitHub)
+docs/
+
+# Local / generated
 .DS_Store
+*.db
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+server/.venv/
+client/node_modules/
+client/.next/
+client/tsconfig.tsbuildinfo
+
+# Ingest dumps (not source)
+data/raw/yahoo/
+data/raw/nse/
+data/raw/screener/
+*.parquet
+*.xlsx
+
+# Editor
+.cursor/
+.idea/
+.vscode/
