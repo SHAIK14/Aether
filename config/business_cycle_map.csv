@@ -1,0 +1,23 @@
+nse_sector,gics_analogue,phases,notes
+Automobile and Auto Components,Consumer Discretionary,Early,Rate-sensitive big-ticket purchases lead off a recovery
+Capital Goods,Industrials,Early;Mid,Capex cycle turns early then runs through mid-cycle expansion
+Chemicals,Materials,Mid;Late,Input-cost/pricing-power sector typical of mid-to-late cycle
+Construction,Industrials,Early;Mid,Infra/capex build-out tracks the industrials cycle
+Construction Materials,Materials,Mid;Late,Cement/materials -- pricing power builds into late cycle
+Consumer Durables,Consumer Discretionary,Early,Discretionary big-ticket demand leads a recovery
+Consumer Services,Consumer Discretionary,Early,Retail/travel/leisure -- discretionary spend leads a recovery
+Diversified,,,No clean single GICS analogue -- left unclassified rather than forced
+Fast Moving Consumer Goods,Consumer Staples,Late;Recession,Defensive -- demand holds up as growth slows
+Financial Services,Financials,Early,Credit growth and lower rates favor financials early in a recovery
+Forest Materials,Materials,Mid;Late,Materials-sector pricing-power dynamics
+Healthcare,Health Care,Late;Recession,Defensive non-cyclical demand
+Information Technology,Information Technology,Mid,Historically the longest-running mid-cycle leadership sector
+"Media, Entertainment & Publication",Communication Services,Mid,Ad-spend/discretionary media tracks mid-cycle expansion
+Metals & Mining,Materials,Mid;Late,Classic late-cycle inflation-linked sector
+"Oil, Gas & Consumable Fuels",Energy,Late,Late-cycle inflation/pricing-power sector
+Power,Utilities,Recession,Defensive regulated low-beta
+Realty,Real Estate,Early,"Rate-sensitive, leads off a recovery when financing conditions ease"
+Services,,,No clean single GICS analogue -- left unclassified rather than forced
+Telecommunication,Communication Services,Mid,Steadier demand growth through mid-cycle
+Textiles,Consumer Discretionary,Early,Discretionary consumer demand leads a recovery
+Utilities,Utilities,Recession,Defensive regulated low-beta

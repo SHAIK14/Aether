@@ -46,6 +46,8 @@ class DeskScheduler:
         self._eod_lock = asyncio.Lock()
         self._nse_lock = asyncio.Lock()
         self._yahoo_lock = asyncio.Lock()
+        self._delivery_lock = asyncio.Lock()
+        self._universe_lock = asyncio.Lock()
         self._stop = asyncio.Event()
 
     async def run_forever(self) -> None:
@@ -78,6 +80,10 @@ class DeskScheduler:
             asyncio.create_task(self._run_yahoo_mcap(now), name="sched-mcap")
         if self._statements_due(now) and not self._yahoo_lock.locked():
             asyncio.create_task(self._run_yahoo_statements(now), name="sched-stmts")
+        if self._delivery_window(now) and not self._delivery_lock.locked():
+            asyncio.create_task(self._run_delivery(now), name="sched-delivery")
+        if self._universe_due(now) and not self._universe_lock.locked():
+            asyncio.create_task(self._run_universe(now), name="sched-universe")
 
     def _eod_due(self, now: datetime) -> bool:
         cutoff = _parse_hhmm(settings.scheduler_eod_after)
@@ -89,9 +95,19 @@ class DeskScheduler:
     def _nse_window(self, now: datetime) -> bool:
         return 8 <= now.hour < 23
 
+    def _delivery_window(self, now: datetime) -> bool:
+        # Retry window after the EOD cutoff, in case sec_bhavdata_full
+        # (delivery %) publishes later than the price bhavcopy.
+        cutoff = _parse_hhmm(settings.scheduler_eod_after)
+        return now.weekday() < 5 and (now.hour, now.minute) >= (cutoff.hour, cutoff.minute)
+
     def _mcap_due(self, now: datetime) -> bool:
         # Sunday 06:00–18:00 IST
         return now.weekday() == 6 and 6 <= now.hour < 18
+
+    def _universe_due(self, now: datetime) -> bool:
+        # Sunday 05:00–06:00 IST — before mcap, so new listings get an mcap pull same day
+        return now.weekday() == 6 and now.hour == 5
 
     def _statements_due(self, now: datetime) -> bool:
         # 1st–3rd of month, 07:00–18:00 IST — recent filers only
@@ -165,6 +181,23 @@ class DeskScheduler:
                         result.sessions_nse,
                         result.sessions_tej_fallback,
                     )
+                    try:
+                        from app.application.services.corp_actions_service import CorpActionsService
+
+                        # Re-stamp adj_factor from stored actions (cheap). Full Tej pull is weekly.
+                        ca = CorpActionsService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                            sync,
+                        )
+                        touched, updated = await ca.apply_factors()
+                        log.info(
+                            "scheduler adj_factor symbols=%s rows=%s",
+                            touched,
+                            updated,
+                        )
+                    except Exception:
+                        log.exception("scheduler corp actions apply failed")
                     metrics = await DailyMetricsComputeService(
                         session=session,
                         sync_runs=sync,
@@ -174,6 +207,18 @@ class DeskScheduler:
                         metrics.asof_date,
                         metrics.symbols_scored,
                     )
+                    try:
+                        from app.application.services.sector_index_service import SectorIndexService
+
+                        sec_idx = await SectorIndexService(session, sync).build(from_date, target)
+                        log.info(
+                            "scheduler sector-index sessions=%s sectors=%s rows=%s",
+                            sec_idx.sessions,
+                            sec_idx.sectors,
+                            sec_idx.rows_upserted,
+                        )
+                    except Exception:
+                        log.exception("scheduler sector-index failed")
                     from app.application.services.index_ingest_service import IndexIngestService
 
                     idx = await IndexIngestService(
@@ -204,8 +249,149 @@ class DeskScheduler:
                         log.info("scheduler fii upserted=%s asof=%s", flows.upserted, flows.asof)
                     except Exception:
                         log.exception("scheduler fii failed")
+                    try:
+                        from app.application.services.delivery_ingest_service import DeliveryIngestService
+
+                        deliv = await DeliveryIngestService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                            sync,
+                        ).ingest_range(from_date, target)
+                        log.info(
+                            "scheduler delivery sessions=%s rows=%s",
+                            deliv.sessions,
+                            deliv.rows,
+                        )
+                    except Exception:
+                        log.exception("scheduler delivery failed")
+                    try:
+                        from app.application.services.fno_ingest_service import FnoIngestService
+
+                        fno = await FnoIngestService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                            sync,
+                        ).ingest_range(from_date, target)
+                        log.info("scheduler fno sessions=%s rows=%s", fno.sessions, fno.rows)
+                    except Exception:
+                        log.exception("scheduler fno failed")
+                    try:
+                        from app.application.services.fno_ban_ingest_service import FnoBanIngestService
+
+                        ban = await FnoBanIngestService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                            sync,
+                        ).ingest()
+                        log.info(
+                            "scheduler fno-ban matched=%s banned=%s flagged=%s",
+                            ban.trade_date_matched,
+                            ban.banned,
+                            ban.flagged,
+                        )
+                    except Exception:
+                        log.exception("scheduler fno-ban failed")
             except Exception:
                 log.exception("scheduler EOD failed")
+            finally:
+                await engine.dispose()
+
+    async def _run_universe(self, now: datetime) -> None:
+        """Weekly: sync `symbols` against NSE's live EQUITY_L.csv.
+
+        New listings get added, delisted names get is_active=False (history
+        kept, just excluded from default screens/scans). This is the fix for
+        two related gaps: new IPOs never appearing on their own, and stale
+        universe rows causing symbol_id resolution misses elsewhere (deals,
+        docs, corp actions).
+        """
+        async with self._universe_lock:
+            engine, Session = await self._sessions()
+            try:
+                latest = await self._latest(Session, "nse_universe")
+                if self._busy_or_cooling(latest, now, fail_minutes=60, run_hours=1):
+                    return
+                finished = _aware(latest.finished_at) if latest else None
+                if (
+                    latest
+                    and latest.status == SyncJobStatus.SUCCESS.value
+                    and finished
+                    and now - finished.astimezone(IST) < timedelta(days=6)
+                ):
+                    return
+
+                from app.application.services.universe_sync_service import UniverseSyncService
+                from app.infrastructure.persistence.repositories import SqlAlchemySyncRunRepository
+
+                async with Session() as session:
+                    result = await UniverseSyncService(
+                        session, SqlAlchemySyncRunRepository(session)
+                    ).sync()
+                    log.info(
+                        "scheduler universe live=%s added=%s deactivated=%s reactivated=%s",
+                        result.live_count,
+                        result.added,
+                        result.deactivated,
+                        result.reactivated,
+                    )
+            except Exception:
+                log.exception("scheduler universe sync failed")
+            finally:
+                await engine.dispose()
+
+    async def _run_delivery(self, now: datetime) -> None:
+        """Safety-net retry: only touches today's delivery row if it's still missing.
+
+        Runs independently of `eod_prices`'s single-shot gate so a late
+        sec_bhavdata_full publish (after the price bhavcopy is already in)
+        doesn't strand Movers Deliv% at `—` until the next night.
+        """
+        async with self._delivery_lock:
+            engine, Session = await self._sessions()
+            try:
+                latest = await self._latest(Session, "nse_delivery")
+                if self._busy_or_cooling(latest, now, fail_minutes=15, run_hours=1):
+                    return
+                started = _aware(latest.started_at) if latest else None
+                gap = timedelta(minutes=20)
+                if started and now - started.astimezone(IST) < gap:
+                    return
+
+                target = _session_date(now)
+                from sqlalchemy import func, select
+
+                from app.infrastructure.persistence.models import DailyPriceModel
+
+                async with Session() as session:
+                    has_target = await session.scalar(
+                        select(func.count())
+                        .select_from(DailyPriceModel)
+                        .where(DailyPriceModel.trading_date == target)
+                        .where(DailyPriceModel.delivery_pct.isnot(None))
+                    )
+                    if has_target:
+                        return
+
+                    from app.application.services.delivery_ingest_service import DeliveryIngestService
+                    from app.infrastructure.persistence.repositories import (
+                        SqlAlchemySymbolRepository,
+                        SqlAlchemySyncRunRepository,
+                    )
+
+                    sync = SqlAlchemySyncRunRepository(session)
+                    deliv = await DeliveryIngestService(
+                        session,
+                        SqlAlchemySymbolRepository(session),
+                        sync,
+                    ).ingest_range(target, target)
+                    log.info(
+                        "scheduler delivery retry target=%s sessions=%s rows=%s",
+                        target,
+                        deliv.sessions,
+                        deliv.rows,
+                    )
+            except Exception:
+                log.exception("scheduler delivery retry failed")
             finally:
                 await engine.dispose()
 
@@ -264,6 +450,59 @@ class DeskScheduler:
                         )
                     except Exception:
                         log.exception("scheduler docs failed")
+                    try:
+                        from app.application.services.shp_ingest_service import ShpIngestService
+
+                        shp = await ShpIngestService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                            SqlAlchemySyncRunRepository(session),
+                        ).ingest(since=since)
+                        log.info(
+                            "scheduler SHP listed=%s candidates=%s upserted=%s fail=%s",
+                            shp.listed,
+                            shp.candidates,
+                            shp.upserted,
+                            shp.failed,
+                        )
+                    except Exception:
+                        log.exception("scheduler SHP failed")
+                    try:
+                        from app.application.services.board_meeting_ingest_service import (
+                            BoardMeetingIngestService,
+                        )
+
+                        bm = await BoardMeetingIngestService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                            SqlAlchemySyncRunRepository(session),
+                        ).ingest(now.date(), now.date() + timedelta(days=45))
+                        log.info(
+                            "scheduler board-meetings fetched=%s matched=%s upserted=%s",
+                            bm.fetched,
+                            bm.matched,
+                            bm.upserted,
+                        )
+                    except Exception:
+                        log.exception("scheduler board-meetings failed")
+                    try:
+                        from app.application.services.insider_trading_service import (
+                            InsiderTradingIngestService,
+                        )
+
+                        it = await InsiderTradingIngestService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                            SqlAlchemySyncRunRepository(session),
+                        ).ingest(since, now.date())
+                        log.info(
+                            "scheduler insider-trading fetched=%s matched=%s upserted=%s",
+                            it.fetched,
+                            it.matched,
+                            it.upserted,
+                        )
+                    except Exception:
+                        log.exception("scheduler insider-trading failed")
             except Exception:
                 log.exception("scheduler NSE failed")
             finally:
@@ -308,6 +547,35 @@ class DeskScheduler:
                         result.with_mcap,
                         result.failed,
                     )
+                    try:
+                        from app.application.services.mcap_audit_service import McapAuditService
+
+                        audit = await McapAuditService(
+                            session, SqlAlchemySyncRunRepository(session)
+                        ).run()
+                        log.info(
+                            "scheduler mcap audit checked=%s flagged=%s",
+                            audit.checked,
+                            audit.flagged,
+                        )
+                    except Exception:
+                        log.exception("scheduler mcap audit failed")
+                    try:
+                        from app.application.services.corp_actions_service import CorpActionsService
+
+                        ca = await CorpActionsService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                            SqlAlchemySyncRunRepository(session),
+                        ).ingest(from_year=date.today().year - 1)
+                        log.info(
+                            "scheduler corp actions actions=%s touched=%s rows=%s",
+                            ca.actions,
+                            ca.symbols_touched,
+                            ca.rows_updated,
+                        )
+                    except Exception:
+                        log.exception("scheduler corp actions ingest failed")
             except Exception:
                 log.exception("scheduler Yahoo mcap failed")
             finally:

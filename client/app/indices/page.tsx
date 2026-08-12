@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { InternalsStrip } from "@/components/market/InternalsStrip";
 import { AppShell } from "@/components/shell/AppShell";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { api, type IndexMember, type IndexTapeRow } from "@/lib/api";
@@ -89,11 +90,10 @@ export default function IndicesPage() {
                   setKind(k.id);
                   void load(k.id, window);
                 }}
-                className="rounded px-2.5 py-0.5 text-[11px] font-semibold"
-                style={{
-                  background: kind === k.id ? "var(--accent)" : "transparent",
-                  color: kind === k.id ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
+                className={`rounded px-2.5 py-0.5 text-[11px] font-semibold ${
+                  kind === k.id ? "is-selected-slab" : ""
+                }`}
+                style={kind === k.id ? undefined : { color: "var(--text-secondary)" }}
               >
                 {k.label}
               </button>
@@ -108,11 +108,10 @@ export default function IndicesPage() {
                   setWindow(w);
                   void load(kind, w);
                 }}
-                className="rounded px-2 py-0.5 font-data text-[11px] font-semibold uppercase"
-                style={{
-                  background: window === w ? "var(--accent)" : "transparent",
-                  color: window === w ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
+                className={`rounded px-2 py-0.5 font-data text-[11px] font-semibold uppercase ${
+                  window === w ? "is-selected-slab" : ""
+                }`}
+                style={window === w ? undefined : { color: "var(--text-secondary)" }}
               >
                 {w}
               </button>
@@ -146,6 +145,10 @@ export default function IndicesPage() {
         {error && <p className="rounded-md border border-border px-3 py-2 text-sm text-down">{error}</p>}
         {flash && <p className="font-data text-[11px] text-secondary">{flash}</p>}
 
+        {loading && !rows.length ? (
+          <DeskLoader label="Loading indices" />
+        ) : (
+          <>
         <InternalsStrip compact />
 
         <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-6">
@@ -155,7 +158,7 @@ export default function IndicesPage() {
               type="button"
               onClick={() => setSelected(r)}
               className="rounded-lg border border-border bg-surface px-3 py-2 text-left"
-              style={selected?.code === r.code ? { borderColor: "var(--accent)" } : undefined}
+              style={selected?.code === r.code ? { borderColor: "var(--accent-ink)" } : undefined}
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate text-[11px] font-semibold">{r.name}</span>
@@ -256,6 +259,8 @@ export default function IndicesPage() {
             </div>
           </section>
         </div>
+          </>
+        )}
       </div>
     </AppShell>
   );

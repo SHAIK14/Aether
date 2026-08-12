@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
+import { DeskLoader, DeskLoaderBlock } from "@/components/ui/DeskLoader";
 import {
   api,
   type StructureIndustry,
@@ -47,6 +49,47 @@ function scoreLabel(lens: StructureLens, maPeriod: MaPeriod): string {
   if (lens === "near52w") return "Near%";
   if (lens === "rs") return "Strong%";
   return `>SMA${maPeriod}`;
+}
+
+/** Discrete 0–100 LED meter — ink only (no blue/teal fight with lime slab). */
+function ScoreMeter({
+  pct,
+  active,
+  cells = 20,
+}: {
+  pct: number;
+  active?: boolean;
+  cells?: number;
+}) {
+  const clamped = Math.min(100, Math.max(0, pct));
+  const filled = Math.round((clamped / 100) * cells);
+  const on = !!active;
+  return (
+    <div
+      className="flex h-2.5 w-full items-stretch gap-px"
+      title={`${clamped.toFixed(1)}%`}
+      aria-label={`${clamped.toFixed(0)} percent`}
+    >
+      {Array.from({ length: cells }, (_, i) => {
+        const lit = i < filled;
+        return (
+          <span
+            key={i}
+            className="min-w-0 flex-1 rounded-[1px] transition-colors duration-200"
+            style={{
+              background: lit
+                ? on
+                  ? "var(--accent-ink)"
+                  : "var(--text-primary)"
+                : on
+                  ? "rgba(0,0,0,0.14)"
+                  : "var(--track)",
+            }}
+          />
+        );
+      })}
+    </div>
+  );
 }
 
 export default function AnalyticsPage() {
@@ -237,9 +280,10 @@ export default function AnalyticsPage() {
                   type="button"
                   onClick={() => setLens(l.id)}
                   title={l.blurb}
-                  className="rounded-lg px-3 py-2.5 text-left transition-colors"
+                  className={`rounded-lg px-3 py-2.5 text-left transition-colors ${
+                    on ? "is-selected-slab" : ""
+                  }`}
                   style={{
-                    background: on ? "var(--accent)" : "transparent",
                     color: on ? "var(--accent-ink)" : "var(--text-primary)",
                   }}
                 >
@@ -308,11 +352,10 @@ export default function AnalyticsPage() {
                       key={n}
                       type="button"
                       onClick={() => setMaPeriod(n)}
-                      className="rounded px-2.5 py-1 font-data text-[12px] font-semibold"
-                      style={{
-                        background: maPeriod === n ? "var(--accent)" : "transparent",
-                        color: maPeriod === n ? "var(--accent-ink)" : "var(--text-secondary)",
-                      }}
+                      className={`rounded px-2.5 py-1 font-data text-[12px] font-semibold ${
+                        maPeriod === n ? "is-selected-slab" : ""
+                      }`}
+                      style={maPeriod === n ? undefined : { color: "var(--text-secondary)" }}
                     >
                       SMA{n}
                     </button>
@@ -328,9 +371,10 @@ export default function AnalyticsPage() {
                 <button
                   type="button"
                   onClick={() => void reloadStocks(true)}
-                  className="rounded px-2.5 py-1 text-[12px] font-semibold"
+                  className={`rounded px-2.5 py-1 text-[12px] font-semibold ${
+                    hitsOnly ? "is-selected-slab" : ""
+                  }`}
                   style={{
-                    background: hitsOnly ? "var(--accent)" : "transparent",
                     color: hitsOnly ? "var(--accent-ink)" : "var(--text-secondary)",
                   }}
                 >
@@ -339,9 +383,10 @@ export default function AnalyticsPage() {
                 <button
                   type="button"
                   onClick={() => void reloadStocks(false)}
-                  className="rounded px-2.5 py-1 text-[12px] font-semibold"
+                  className={`rounded px-2.5 py-1 text-[12px] font-semibold ${
+                    !hitsOnly ? "is-selected-slab" : ""
+                  }`}
                   style={{
-                    background: !hitsOnly ? "var(--accent)" : "transparent",
                     color: !hitsOnly ? "var(--accent-ink)" : "var(--text-secondary)",
                   }}
                 >
@@ -359,7 +404,7 @@ export default function AnalyticsPage() {
         )}
 
         {loading ? (
-          <div className="h-96 animate-pulse rounded-lg bg-surface" />
+          <DeskLoaderBlock label="Loading sectors" />
         ) : (
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
             <section className="flex max-h-[calc(100vh-260px)] flex-col overflow-hidden rounded-xl border border-border bg-surface">
@@ -369,8 +414,8 @@ export default function AnalyticsPage() {
               <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
                 {sectors.map((s) => {
                   const pct = parseFloat(s.score_pct) || 0;
-                  const width = Math.max(4, (pct / maxScore) * 100);
                   const active = selectedSector === s.sector;
+                  const vsLead = maxScore > 0 ? (pct / maxScore) * 100 : 0;
                   return (
                     <button
                       key={s.sector}
@@ -386,19 +431,21 @@ export default function AnalyticsPage() {
                           {pct.toFixed(0)}%
                         </span>
                       </div>
+                      <ScoreMeter pct={pct} active={active} />
+                      {/* Relative-to-leader — same ink family, no second accent */}
                       <div
-                        className="h-2.5 overflow-hidden rounded"
+                        className="mt-1 h-0.5 overflow-hidden rounded-full"
                         style={{
-                          background: active ? "rgba(0,0,0,0.18)" : "var(--track)",
+                          background: active ? "rgba(0,0,0,0.12)" : "var(--track)",
                         }}
                       >
                         <div
-                          className="h-full rounded"
+                          className="h-full rounded-full transition-[width] duration-300"
                           style={{
-                            width: `${width}%`,
+                            width: `${Math.max(2, vsLead)}%`,
                             background: active
-                              ? "var(--accent-ink)"
-                              : "var(--text-primary)",
+                              ? "rgba(0,0,0,0.35)"
+                              : "var(--text-muted)",
                           }}
                         />
                       </div>
@@ -466,7 +513,7 @@ export default function AnalyticsPage() {
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto">
                   {loadingSide && !industries.length ? (
-                    <p className="p-6 text-center text-sm text-secondary">Loading…</p>
+                    <DeskLoader label="Loading industries" variant="fill" className="py-8" />
                   ) : (
                     <table className="data-table">
                       <thead>
@@ -484,15 +531,20 @@ export default function AnalyticsPage() {
                           >
                             Contrib
                           </th>
+                          <th className="w-24" title="Contrib as LED share">
+                            Share
+                          </th>
                           <th className="num">n</th>
                           <th className="num">RS</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {industriesWithContrib.map((i) => (
+                        {industriesWithContrib.map((i) => {
+                          const on = selectedIndustry === i.industry;
+                          return (
                           <tr
                             key={i.industry}
-                            className={selectedIndustry === i.industry ? "selected" : ""}
+                            className={on ? "selected" : ""}
                             onClick={() => void onIndustryClick(i.industry)}
                           >
                             <td className="font-medium text-primary">{i.industry}</td>
@@ -502,6 +554,9 @@ export default function AnalyticsPage() {
                             <td className="num font-data text-primary">
                               {i.contrib_pct.toFixed(1)}%
                             </td>
+                            <td className="w-24 px-2">
+                              <ScoreMeter pct={i.contrib_pct} active={on} cells={12} />
+                            </td>
                             <td className="num font-data text-secondary">
                               {i.hit_count}/{i.stock_count}
                             </td>
@@ -509,7 +564,8 @@ export default function AnalyticsPage() {
                               {i.median_rs ?? "—"}
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   )}
@@ -539,7 +595,7 @@ export default function AnalyticsPage() {
                 </div>
                 <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto">
                   {loadingSide && !stocks.length ? (
-                    <p className="p-6 text-center text-sm text-secondary">Loading…</p>
+                    <DeskLoader label="Loading stocks" variant="fill" className="py-8" />
                   ) : stocks.length === 0 ? (
                     <p className="p-6 text-center text-sm text-secondary">
                       No names match — try All names or loosen the cutoff
@@ -567,7 +623,7 @@ export default function AnalyticsPage() {
                             <tr key={s.symbol} style={{ cursor: "default" }}>
                               <td>
                                 <div className="font-data font-bold text-primary">
-                                  {s.symbol}
+                                  <StockLink symbol={s.symbol} />
                                 </div>
                                 <div className="text-[10px] text-secondary">{s.industry}</div>
                               </td>

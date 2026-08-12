@@ -81,6 +81,12 @@ class NseResultsService:
                 self._progress(f"  integrated-filing announcements: {len(integ)}")
             except Exception as exc:  # noqa: BLE001
                 self._progress(f"  integrated announcements miss: {exc}")
+            try:
+                board = await asyncio.to_thread(self._client.list_board_meeting_results, since)
+                fresh = fresh + board
+                self._progress(f"  board-meeting result announcements: {len(board)}")
+            except Exception as exc:  # noqa: BLE001
+                self._progress(f"  board-meeting announcements miss: {exc}")
             known = set() if force else await self._filings.known_urls()
             todo = _prefer_consolidated([f for f in fresh if f.xbrl_url not in known])
             if limit is not None:

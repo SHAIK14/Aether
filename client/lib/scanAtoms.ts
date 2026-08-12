@@ -38,7 +38,16 @@ export function widgetsForJob(jobId: string): { primary: Widget[]; more: Widget[
     qua: "Quality",
   };
   const stretchKeys = new Set(["band:from_high", "band:from_low", "band:adr", "flag:new_52w"]);
-  const liqExtra = new Set(["band:rvol", "min:vol_min", "min:gap_min", "flag:no_circuit", "band:price", "band:mcap", "min:tv20_min"]);
+  const liqExtra = new Set([
+    "band:rvol",
+    "min:vol_min",
+    "min:delivery_pct_min",
+    "min:gap_min",
+    "flag:no_circuit",
+    "band:price",
+    "band:mcap",
+    "min:tv20_min",
+  ]);
   const pool = WIDGETS.filter((w) => {
     const k = widgetKey(w);
     if (jobId === "str") return stretchKeys.has(k);
@@ -55,7 +64,7 @@ export function widgetsForJob(jobId: string): { primary: Widget[]; more: Widget[
     (prim.has(k) ? primary : more).push(w);
   }
   // keep primary order from job.primary
-  const order = [...job.primary];
+  const order = [...job.primary] as string[];
   primary.sort((a, b) => order.indexOf(widgetKey(a)) - order.indexOf(widgetKey(b)));
   return { primary, more };
 }
@@ -73,7 +82,7 @@ export type Widget =
   | { kind: "growth"; cat: string; label: string; hint: string }
   | { kind: "streak"; cat: string; label: string; hint: string }
   | { kind: "band"; cat: string; field: BandField; label: string; hint: string; lo: number; hi: number; unit?: string; sort?: string }
-  | { kind: "min"; cat: string; clause: string; label: string; hint: string; suggest: number; unit?: string; sort?: string }
+  | { kind: "min"; cat: string; clause: string; label: string; hint: string; suggest: number | string; unit?: string; sort?: string }
   | { kind: "text"; cat: string; clause: string; label: string; hint: string }
   | { kind: "pick"; cat: string; clause: string; label: string; hint: string; pick: "sector" | "industry" }
   | { kind: "flag"; cat: string; clause: string; label: string; hint: string; sort?: string };
@@ -88,6 +97,11 @@ export const WIDGETS: Widget[] = [
   { kind: "band", cat: "Price & volume", field: "adr", label: "ADR", hint: "20d avg (H−L)/C", lo: 2, hi: 12, unit: "%", sort: "adr" },
   { kind: "min", cat: "Price & volume", clause: "tv20_min", label: "20d turnover ≥", hint: "Avg close×vol / 1e7", suggest: 5, unit: "Cr", sort: "tv" },
   { kind: "min", cat: "Price & volume", clause: "vol_min", label: "Volume ≥", hint: "Shares today", suggest: 100000, sort: "vol" },
+  { kind: "min", cat: "Price & volume", clause: "delivery_pct_min", label: "Delivery % ≥", hint: "NSE DELIV_PER", suggest: 40, unit: "%", sort: "deliv" },
+  { kind: "min", cat: "Technicals", clause: "acc_dis_min", label: "Acc/Dis ≥", hint: "Our A–E (65d up-vol share)", suggest: "C", unit: "" },
+  { kind: "flag", cat: "Price & volume", clause: "is_fno", label: "F&O stock", hint: "In NSE F&O UDiFF underlyings" },
+  { kind: "min", cat: "Price & volume", clause: "pcr_max", label: "PCR ≤", hint: "Put OI / Call OI — call-heavy below 0.7", suggest: 0.7 },
+  { kind: "min", cat: "Price & volume", clause: "pcr_min", label: "PCR ≥", hint: "Put OI / Call OI — put-heavy above 1.3", suggest: 1.3 },
   { kind: "min", cat: "Price & volume", clause: "gap_min", label: "Gap up ≥", hint: "Open vs prev close", suggest: 2, unit: "%", sort: "chg" },
   { kind: "flag", cat: "Price & volume", clause: "new_52w", label: "New 52W high", hint: "Close ≥ 52W high", sort: "vs52" },
   { kind: "flag", cat: "Price & volume", clause: "no_circuit", label: "Exclude 5% circuit", hint: "|1D| < 4.85", sort: "chg" },
@@ -117,6 +131,14 @@ export const WIDGETS: Widget[] = [
   { kind: "band", cat: "Quality", field: "pe", label: "PE", hint: "Trailing PE", lo: 0, hi: 40, sort: "pe" },
   { kind: "min", cat: "Quality", clause: "peg_max", label: "PEG ≤", hint: "PE / EPS YoY %", suggest: 1 },
   { kind: "band", cat: "Quality", field: "float_pct", label: "Free float", hint: "Float / shares", lo: 20, hi: 100, unit: "%" },
+  { kind: "min", cat: "Quality", clause: "mcap_div_max", label: "Mcap diverge ≤", hint: "|our close×shares − Yahoo mcap| / Yahoo", suggest: 10, unit: "%" },
+  { kind: "min", cat: "Quality", clause: "pledge_pct_max", label: "Pledge % ≤", hint: "NSE SHP promoter pledge — missing data fails clause", suggest: 5, unit: "%" },
+  { kind: "min", cat: "Quality", clause: "inst_qoq_min", label: "Inst QoQ ≥", hint: "FII+DII pp change vs prior quarter — needs 2 quarters on file", suggest: 0, unit: "pp" },
+  { kind: "min", cat: "Quality", clause: "insider_net_90d_min", label: "Insider net buy ≥", hint: "SEBI PIT Reg. 7 promoter/insider Buy − Sell value, trailing 90 days", suggest: 0, unit: "Cr" },
+  { kind: "min", cat: "Quality", clause: "rollover_pct_min", label: "F&O rollover ≥", hint: "% of near+next futures OI already in next-month contract", suggest: 30, unit: "%" },
+  { kind: "min", cat: "Quality", clause: "max_pain_dist_pct_max", label: "Max pain dist ≤", hint: "|close − max pain strike| / close, nearest options expiry", suggest: 3, unit: "%" },
+  { kind: "min", cat: "Quality", clause: "fii_holder_min", label: "FII holders ≥", hint: "Distinct FII/FPI entities, from the latest SHP filing's own shareholder count", suggest: 20 },
+  { kind: "min", cat: "Quality", clause: "dii_holder_min", label: "DII holders ≥", hint: "Distinct domestic institutional entities (MF/insurance/banks/AIF), latest SHP filing", suggest: 10 },
   { kind: "flag", cat: "Quality", clause: "fcf_pos", label: "FCF positive", hint: "CFO − |capex|" },
   { kind: "pick", cat: "Quality", clause: "sector_eq", label: "Sector", hint: "Our symbol_meta list", pick: "sector" },
   { kind: "pick", cat: "Quality", clause: "industry_eq", label: "Industry", hint: "Our symbol_meta list", pick: "industry" },
@@ -192,9 +214,9 @@ export function clauseCaption(c: ScanClause): string {
   }
   const w = WIDGETS.find((x) => x.kind === "flag" && x.clause === c.id);
   if (w) return w.label;
-  const mn = WIDGETS.find((x) => x.kind === "min" && x.clause === c.id);
+  const mn = WIDGETS.find((x): x is Extract<Widget, { kind: "min" }> => x.kind === "min" && x.clause === c.id);
   if (mn) return `${mn.label} ${c.value}${mn.unit ? ` ${mn.unit}` : ""}`;
-  const tx = WIDGETS.find((x) => x.kind === "text" && x.clause === c.id);
+  const tx = WIDGETS.find((x): x is Extract<Widget, { kind: "text" }> => x.kind === "text" && x.clause === c.id);
   if (tx) return `${tx.label} ${c.value ?? ""}`;
   return `${c.id} ${c.value ?? ""}`;
 }

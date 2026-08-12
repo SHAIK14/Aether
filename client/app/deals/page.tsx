@@ -58,11 +58,10 @@ export default function DealsPage() {
                 key={k}
                 type="button"
                 onClick={() => setKind(k)}
-                className="rounded px-2 py-0.5 text-[11px] font-semibold capitalize"
-                style={{
-                  background: kind === k ? "var(--accent)" : "transparent",
-                  color: kind === k ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
+                className={`rounded px-2 py-0.5 text-[11px] font-semibold capitalize ${
+                  kind === k ? "is-selected-slab" : ""
+                }`}
+                style={kind === k ? undefined : { color: "var(--text-secondary)" }}
               >
                 {k}
               </button>
@@ -76,7 +75,7 @@ export default function DealsPage() {
             type="button"
             onClick={() => void sync()}
             disabled={syncing}
-            className="rounded-lg bg-accent px-3 py-1.5 text-[12px] font-semibold text-accent-ink disabled:opacity-50"
+            className="rounded-lg is-cta-charcoal px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50"
           >
             {syncing ? "Pulling…" : "Sync NSE"}
           </button>
@@ -86,7 +85,17 @@ export default function DealsPage() {
               downloadCsv(
                 `deals-${data?.asof ?? "asof"}`,
                 ["date", "kind", "symbol", "side", "client", "qty", "price", "value_cr", "hft"],
-                rows.map((r) => [r.trade_date, r.kind, r.symbol, r.side, r.client_name, r.qty, r.price, r.value_cr, r.hft])
+                rows.map((r) => [
+                  r.trade_date,
+                  r.kind,
+                  r.symbol,
+                  r.side,
+                  r.client_name,
+                  r.qty,
+                  r.price,
+                  r.value_cr,
+                  r.hft ? "Y" : "N",
+                ])
               )
             }
           />

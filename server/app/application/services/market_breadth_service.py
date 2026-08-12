@@ -191,20 +191,20 @@ class MarketBreadthService:
         return out
 
     async def _nh_nl_by_day(self, start: date, asof: date, code: str | None) -> dict[date, tuple[int, int]]:
-        h52 = func.max(DailyPriceModel.high).over(
+        h52 = func.max(DailyPriceModel.high * DailyPriceModel.adj_factor).over(
             partition_by=DailyPriceModel.symbol_id,
             order_by=DailyPriceModel.trading_date,
             rows=(-251, 0),
         )
-        l52 = func.min(DailyPriceModel.low).over(
+        l52 = func.min(DailyPriceModel.low * DailyPriceModel.adj_factor).over(
             partition_by=DailyPriceModel.symbol_id,
             order_by=DailyPriceModel.trading_date,
             rows=(-251, 0),
         )
         inner = select(
             DailyPriceModel.trading_date.label("d"),
-            DailyPriceModel.high.label("h"),
-            DailyPriceModel.low.label("lo"),
+            (DailyPriceModel.high * DailyPriceModel.adj_factor).label("h"),
+            (DailyPriceModel.low * DailyPriceModel.adj_factor).label("lo"),
             h52.label("h52"),
             l52.label("l52"),
         ).where(DailyPriceModel.trading_date >= start - timedelta(days=400))

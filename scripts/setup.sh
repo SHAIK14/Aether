@@ -26,7 +26,7 @@ pip install -r "$ROOT/server/requirements.txt"
 echo "==> Migrations + seed"
 cd "$ROOT/server"
 alembic upgrade head
-python scripts/seed_demo.py
+python scripts/seed_universe.py
 
 if [[ -f "$ROOT/data/raw/screener/sectors.xlsx" && -f "$ROOT/data/raw/screener/industries.xlsx" ]]; then
   echo "==> Sector map (Screener)"

@@ -16,6 +16,7 @@ class MoverSchema(BaseModel):
     volume: int
     close: Decimal
     circuit: bool = False
+    delivery_pct: Decimal | None = None
 
 
 class MaBreadthLineSchema(BaseModel):
@@ -65,6 +66,54 @@ class InternalsResponse(BaseModel):
     ma_read: str = "—"
     ma_lines: list[MaBreadthLineSchema] = Field(default_factory=list)
     series: list[InternalsDaySchema] = Field(default_factory=list)
+
+
+class RotationPointSchema(BaseModel):
+    trading_date: date
+    rs_ratio: float
+    rs_momentum: float | None = None
+
+
+class SectorRotationSchema(BaseModel):
+    sector: str
+    quadrant: str | None = None
+    rs_ratio: float | None = None
+    rs_momentum: float | None = None
+    member_count: int
+    crossed: bool = False
+    trail: list[RotationPointSchema] = Field(default_factory=list)
+
+
+class SectorRotationResponse(BaseModel):
+    asof: date | None = None
+    window_sessions: int
+    momentum_sessions: int
+    benchmark: str
+    available_benchmarks: list[str] = Field(default_factory=list)
+    level: str = "sector"
+    available_levels: list[str] = Field(default_factory=list)
+    interval: str = "daily"
+    available_intervals: list[str] = Field(default_factory=list)
+    formula: str
+    sectors: list[SectorRotationSchema] = Field(default_factory=list)
+
+
+class SectorCycleTagSchema(BaseModel):
+    sector: str
+    quadrant: str | None = None
+    phases: list[str] = Field(default_factory=list)
+    gics_analogue: str | None = None
+
+
+class BusinessCycleResponse(BaseModel):
+    asof: date | None = None
+    benchmark: str
+    dominant_phase: str | None = None
+    phase_tally: dict[str, int] = Field(default_factory=dict)
+    leading_count: int = 0
+    unclassified_leading: list[str] = Field(default_factory=list)
+    sectors: list[SectorCycleTagSchema] = Field(default_factory=list)
+    methodology: str = ""
 
 
 class MaBreadthResponse(BaseModel):
@@ -510,11 +559,19 @@ class EarningsEventSchema(BaseModel):
     operating_profit_cr: Decimal | None = None
     pat_cr: Decimal | None = None
     eps_basic: Decimal | None = None
+    opm_pct: Decimal | None = None
     sales_yoy: Decimal | None = None
+    pat_yoy: Decimal | None = None
+    eps_yoy: Decimal | None = None
+    sales_qoq: Decimal | None = None
+    pat_qoq: Decimal | None = None
     opm_yoy_pp: Decimal | None = None
     quality: str | None = None
     source: str
     status: str
+    rs_rating: int | None = None
+    pct_from_52w_high: Decimal | None = None
+    delivery_pct: Decimal | None = None
 
 
 class EarningsCalendarResponse(BaseModel):
@@ -623,6 +680,19 @@ class ScanHitSchema(BaseModel):
     roe: Decimal | None = None
     roce: Decimal | None = None
     de: Decimal | None = None
+    delivery_pct: Decimal | None = None
+    mcap_divergence_pct: Decimal | None = None
+    acc_dis: str | None = None
+    is_fno: bool | None = None
+    promoter_pledge_pct: Decimal | None = None
+    pcr: Decimal | None = None
+    fno_ban: bool | None = None
+    inst_qoq_pp: Decimal | None = None
+    insider_net_90d_cr: Decimal | None = None
+    rollover_pct: Decimal | None = None
+    max_pain_strike: Decimal | None = None
+    fii_holder_count: int | None = None
+    dii_holder_count: int | None = None
 
 
 class ScanSliceSchema(BaseModel):
@@ -707,6 +777,16 @@ class IndexIngestResponse(BaseModel):
     unmatched: int
 
 
+class InsiderTradeSchema(BaseModel):
+    intimation_date: date
+    acquirer_name: str
+    person_category: str | None = None
+    transaction_type: str | None = None
+    acq_mode: str | None = None
+    security_quantity: Decimal | None = None
+    security_value: Decimal | None = None
+
+
 class StockDossierResponse(BaseModel):
     symbol: str
     name: str
@@ -717,22 +797,70 @@ class StockDossierResponse(BaseModel):
     close: Decimal | None = None
     change_pct: Decimal | None = None
     volume: int | None = None
+    delivery_pct: Decimal | None = None
     high_52w: Decimal | None = None
     low_52w: Decimal | None = None
     pct_from_52w_high: Decimal | None = None
     market_cap_cr: Decimal | None = None
+    mcap_divergence_pct: Decimal | None = None
     trailing_pe: Decimal | None = None
     price_to_book: Decimal | None = None
     dividend_yield: Decimal | None = None
     beta: Decimal | None = None
     book_value: Decimal | None = None
     rs_rating: int | None = None
+    acc_dis: str | None = None
+    acc_dis_ratio: Decimal | None = None
     sma_50: Decimal | None = None
     sma_200: Decimal | None = None
     above_sma50: bool | None = None
     above_sma200: bool | None = None
     peer_rank: int | None = None
     peer_count: int | None = None
+    held_insiders_pct: Decimal | None = None
+    held_institutions_pct: Decimal | None = None
+    shp_period_end: date | None = None
+    shp_promoter_pct: Decimal | None = None
+    shp_promoter_pledge_pct: Decimal | None = None
+    shp_fii_pct: Decimal | None = None
+    shp_dii_pct: Decimal | None = None
+    shp_public_pct: Decimal | None = None
+    shp_prior_period_end: date | None = None
+    shp_promoter_qoq_pp: Decimal | None = None
+    shp_fii_qoq_pp: Decimal | None = None
+    shp_dii_qoq_pp: Decimal | None = None
+    shp_fii_holder_count: int | None = None
+    shp_dii_holder_count: int | None = None
+    is_fno: bool = False
+    fno_futures_oi: int | None = None
+    fno_options_oi: int | None = None
+    fno_total_oi: int | None = None
+    fno_futures_oi_chg: int | None = None
+    fno_call_oi: int | None = None
+    fno_put_oi: int | None = None
+    fno_pcr: Decimal | None = None
+    fno_in_ban: bool = False
+    fno_rollover_pct: Decimal | None = None
+    fno_max_pain_strike: Decimal | None = None
+    fno_max_pain_expiry: date | None = None
+    nse_sector: str | None = None
+    cycle_phases: list[str] = Field(default_factory=list)
+    cycle_gics_analogue: str | None = None
+    rotation_quadrant: str | None = None
+    rotation_rs_ratio: Decimal | None = None
+    rotation_rs_momentum: Decimal | None = None
+    next_board_meeting_date: date | None = None
+    next_board_meeting_purpose: str | None = None
+    insider_buy_value_90d: Decimal | None = None
+    insider_sell_value_90d: Decimal | None = None
+    insider_net_value_90d: Decimal | None = None
+    insider_buyer_count_90d: int = 0
+    insider_seller_count_90d: int = 0
+    insider_last_date: date | None = None
+    insider_last_transaction_type: str | None = None
+    insider_last_person_category: str | None = None
+    insider_last_acquirer_name: str | None = None
+    insider_recent: list[InsiderTradeSchema] = Field(default_factory=list)
     quarters: list[StatementPeriodSchema]
     annuals: list[StatementPeriodSchema]
     ttm: StatementPeriodSchema | None = None
@@ -743,6 +871,35 @@ class StockDossierResponse(BaseModel):
     roe_last: Decimal | None = None
     de_last: Decimal | None = None
     note: str = ""
+
+
+class RsLinePointSchema(BaseModel):
+    date: date
+    ratio: Decimal
+    stock_close: Decimal
+    index_close: Decimal
+    stock_rebased: Decimal
+    index_rebased: Decimal
+
+
+class RsLineIndexOptionSchema(BaseModel):
+    code: str
+    name: str
+
+
+class RsLineResponse(BaseModel):
+    symbol: str
+    index_code: str
+    index_name: str = ""
+    formula: str
+    rising: bool | None = None
+    points: list[RsLinePointSchema]
+    indices: list[RsLineIndexOptionSchema] = []
+
+
+class FnoIngestResponse(BaseModel):
+    sessions: int
+    rows: int
 
 
 class DealRowSchema(BaseModel):
@@ -815,3 +972,19 @@ class FlowsResponse(BaseModel):
 class FlowsIngestResponse(BaseModel):
     asof: date | None = None
     upserted: int
+
+
+class CorpActionsIngestResponse(BaseModel):
+    actions: int
+    symbols_touched: int
+    rows_updated: int
+
+
+class DeliveryIngestResponse(BaseModel):
+    sessions: int
+    rows: int
+
+
+class McapAuditResponse(BaseModel):
+    checked: int
+    flagged: int

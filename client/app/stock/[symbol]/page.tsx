@@ -1,11 +1,41 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import { TickerJump } from "@/components/stock/TickerJump";
-import { api, type CorpDoc, type DealRow, type GrowthBox, type StatementPeriod, type StockDossier } from "@/lib/api";
+import { DeskLoader } from "@/components/ui/DeskLoader";
+import {
+  api,
+  type CorpDoc,
+  type DealRow,
+  type GrowthBox,
+  type InsiderTrade,
+  type RsLineResponse,
+  type StatementPeriod,
+  type StockDossier,
+} from "@/lib/api";
 import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
+import { QUADRANT_LABEL } from "@/lib/rotation";
+
+const RS_WINDOWS = [
+  { sessions: 63, label: "3M" },
+  { sessions: 126, label: "6M" },
+  { sessions: 252, label: "1Y" },
+] as const;
+
+/** Map Screener sector → preferred NSE index for the RS overlay. */
+function sectorDefaultIndex(sector: string | null | undefined, industry?: string | null): string {
+  const s = `${sector ?? ""} ${industry ?? ""}`.toLowerCase();
+  if (/pharma|biotech|healthcare/.test(s)) return "NIFTYPHARMA";
+  if (/bank|nbfc|finance|financial/.test(s)) return "NIFTYBANK";
+  if (/\bit\b|software|technology|internet/.test(s)) return "NIFTYIT";
+  if (/auto|automobile|components/.test(s)) return "NIFTYAUTO";
+  if (/metal|steel|mining/.test(s)) return "NIFTYMETAL";
+  if (/realty|real estate|construction|developer/.test(s)) return "NIFTYREALTY";
+  if (/fmcg|personal|consumer|beverage|food/.test(s)) return "NIFTYFMCG";
+  return "NIFTY50";
+}
 
 const Q_ROWS: { key: keyof StatementPeriod; label: string; kind: "cr" | "pct" | "eps" }[] = [
   { key: "sales_cr", label: "Sales", kind: "cr" },
@@ -54,16 +84,26 @@ export default function StockPage() {
   const [data, setData] = useState<StockDossier | null>(null);
   const [docs, setDocs] = useState<CorpDoc[]>([]);
   const [deals, setDeals] = useState<DealRow[]>([]);
+  const [rsLine, setRsLine] = useState<RsLineResponse | null>(null);
+  const [rsIndex, setRsIndex] = useState("NIFTY50");
+  const [rsSessions, setRsSessions] = useState(126);
+  const [rsIndexTouched, setRsIndexTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let on = true;
     setData(null);
     setError(null);
+    setRsIndexTouched(false);
+    setRsSessions(126);
+    setRsIndex("NIFTY50");
+    setRsLine(null);
     void api
       .stock(symbol)
       .then((d) => {
-        if (on) setData(d);
+        if (!on) return;
+        setData(d);
+        setRsIndex(sectorDefaultIndex(d.sector, d.industry));
       })
       .catch(() => {
         if (on) setError(`${symbol} not in the NSE universe (BSE-only names won’t resolve).`);
@@ -83,6 +123,22 @@ export default function StockPage() {
     };
   }, [symbol]);
 
+  useEffect(() => {
+    let on = true;
+    setRsLine(null);
+    void api
+      .rsLine(symbol, rsSessions, rsIndex)
+      .then((r) => {
+        if (on) setRsLine(r);
+      })
+      .catch(() => {
+        if (on) setRsLine(null);
+      });
+    return () => {
+      on = false;
+    };
+  }, [symbol, rsIndex, rsSessions]);
+
   return (
     <AppShell dense>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
@@ -94,11 +150,24 @@ export default function StockPage() {
       </div>
 
       {error && <p className="text-sm text-down">{error}</p>}
-      {!error && !data && <p className="text-sm text-secondary">Loading dossier…</p>}
+      {!error && !data && <DeskLoader label="Loading dossier" />}
 
       {data && (
         <div className="flex flex-col gap-3">
           <HeaderStrip d={data} />
+          {rsLine && rsLine.points.length > 10 && (
+            <RsLinePanel
+              series={rsLine}
+              indexCode={rsIndex}
+              sessions={rsSessions}
+              onIndexChange={(code) => {
+                setRsIndexTouched(true);
+                setRsIndex(code);
+              }}
+              onSessionsChange={setRsSessions}
+              sectorHint={!rsIndexTouched ? data.sector : null}
+            />
+          )}
           {(docs.length > 0 || deals.length > 0) && (
             <div className="grid gap-2 lg:grid-cols-2">
               {docs.length > 0 && (
@@ -136,6 +205,9 @@ export default function StockPage() {
                 </section>
               )}
             </div>
+          )}
+          {data.insider_recent && data.insider_recent.length > 0 && (
+            <InsiderActivityCard rows={data.insider_recent} />
           )}
           <StatementTable
             title="Quarters · ₹ Cr"
@@ -191,6 +263,128 @@ function HeaderStrip({ d }: { d: StockDossier }) {
         <Chip k="Book" v={d.book_value != null ? `₹${fmtN(d.book_value, 1)}` : "—"} />
         <Chip k="Yield" v={d.dividend_yield != null ? fmtPct(parseFloat(d.dividend_yield) * 100) : "—"} />
         <Chip k="RS" v={d.rs_rating != null ? String(d.rs_rating) : "—"} />
+        <Chip k="A/D" v={d.acc_dis ?? "—"} />
+        <Chip
+          k="Deliv"
+          v={d.delivery_pct != null ? `${parseFloat(d.delivery_pct).toFixed(1)}%` : "—"}
+        />
+        <Chip
+          k="Insiders"
+          v={d.held_insiders_pct != null ? `${parseFloat(d.held_insiders_pct).toFixed(1)}%` : "—"}
+        />
+        <Chip
+          k="Institutions"
+          v={
+            d.held_institutions_pct != null
+              ? `${parseFloat(d.held_institutions_pct).toFixed(1)}%`
+              : "—"
+          }
+        />
+        <Chip
+          k="Promoter"
+          v={d.shp_promoter_pct != null ? `${parseFloat(d.shp_promoter_pct).toFixed(1)}%` : "—"}
+        />
+        <Chip
+          k="Pledge"
+          v={
+            d.shp_promoter_pledge_pct != null
+              ? `${parseFloat(d.shp_promoter_pledge_pct).toFixed(1)}%`
+              : "—"
+          }
+          tone={
+            d.shp_promoter_pledge_pct != null && parseFloat(d.shp_promoter_pledge_pct) > 0
+              ? "-1"
+              : null
+          }
+        />
+        <Chip
+          k="FII"
+          v={d.shp_fii_pct != null ? `${parseFloat(d.shp_fii_pct).toFixed(1)}%` : "—"}
+        />
+        <Chip
+          k="DII"
+          v={d.shp_dii_pct != null ? `${parseFloat(d.shp_dii_pct).toFixed(1)}%` : "—"}
+        />
+        <Chip
+          k="Inst QoQ"
+          v={
+            d.shp_fii_qoq_pp != null && d.shp_dii_qoq_pp != null
+              ? `${(parseFloat(d.shp_fii_qoq_pp) + parseFloat(d.shp_dii_qoq_pp)) >= 0 ? "+" : ""}${(
+                  parseFloat(d.shp_fii_qoq_pp) + parseFloat(d.shp_dii_qoq_pp)
+                ).toFixed(2)}pp`
+              : "—"
+          }
+          tone={
+            d.shp_fii_qoq_pp != null && d.shp_dii_qoq_pp != null
+              ? String(parseFloat(d.shp_fii_qoq_pp) + parseFloat(d.shp_dii_qoq_pp))
+              : null
+          }
+        />
+        <Chip
+          k="Inst holders"
+          v={
+            d.shp_fii_holder_count != null || d.shp_dii_holder_count != null
+              ? `${d.shp_fii_holder_count ?? "—"} FII / ${d.shp_dii_holder_count ?? "—"} DII`
+              : "—"
+          }
+        />
+        <Chip
+          k="F&O OI"
+          v={
+            d.fno_total_oi != null
+              ? `${(d.fno_total_oi / 1e6).toFixed(2)}M`
+              : d.is_fno
+                ? "—"
+                : "cash"
+          }
+        />
+        <Chip k="PCR" v={d.fno_pcr != null ? parseFloat(d.fno_pcr).toFixed(2) : "—"} />
+        <Chip
+          k="Rollover"
+          v={d.fno_rollover_pct != null ? `${parseFloat(d.fno_rollover_pct).toFixed(1)}%` : "—"}
+        />
+        <Chip
+          k="Max pain"
+          v={
+            d.fno_max_pain_strike != null
+              ? `₹${fmtN(d.fno_max_pain_strike, 0)}${d.fno_max_pain_expiry ? ` · ${d.fno_max_pain_expiry.slice(5)}` : ""}`
+              : "—"
+          }
+        />
+        <Chip
+          k="Cycle"
+          v={d.cycle_phases && d.cycle_phases.length > 0 ? d.cycle_phases.join("/") : "—"}
+        />
+        <Chip
+          k="Rotation"
+          v={d.rotation_quadrant ? QUADRANT_LABEL[d.rotation_quadrant] : d.nse_sector ? "—" : "n/a"}
+          tone={
+            d.rotation_quadrant === "leading" || d.rotation_quadrant === "improving"
+              ? "1"
+              : d.rotation_quadrant
+                ? "-1"
+                : null
+          }
+        />
+        <Chip
+          k="Next results"
+          v={d.next_board_meeting_date ? d.next_board_meeting_date.slice(5) : "—"}
+        />
+        <Chip
+          k="Insider 90d"
+          v={
+            d.insider_net_value_90d != null
+              ? `${parseFloat(d.insider_net_value_90d) >= 0 ? "+" : ""}₹${fmtCr(
+                  String(parseFloat(d.insider_net_value_90d) / 1e7)
+                )}Cr`
+              : "—"
+          }
+          tone={d.insider_net_value_90d}
+        />
+        <Chip
+          k="Mcap Δ"
+          v={d.mcap_divergence_pct != null ? `${parseFloat(d.mcap_divergence_pct).toFixed(1)}%` : "—"}
+        />
         <Chip
           k="52W"
           v={
@@ -222,6 +416,221 @@ function Chip({ k, v, tone }: { k: string; v: string; tone?: string | null }) {
       <div className="text-[9px] uppercase text-muted">{k}</div>
       <div className={`font-data text-[12px] font-semibold ${tone ? changeClass(tone) : ""}`}>{v}</div>
     </div>
+  );
+}
+
+function InsiderActivityCard({ rows }: { rows: InsiderTrade[] }) {
+  return (
+    <section className="rounded-xl border border-border bg-surface p-3">
+      <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">
+        Insider activity · SEBI PIT Reg. 7
+      </h2>
+      <ul className="mt-2 space-y-1.5 font-data text-[12px]">
+        {rows.map((r, i) => {
+          const isBuy = r.transaction_type === "Buy";
+          const isSell = r.transaction_type === "Sell";
+          const valueCr = r.security_value != null ? parseFloat(r.security_value) / 1e7 : null;
+          return (
+            <li key={`${r.acquirer_name}-${r.intimation_date}-${i}`} className="flex items-baseline gap-2">
+              <span className="w-17 shrink-0 text-[10px] text-muted">{r.intimation_date}</span>
+              <span
+                className={`w-14 shrink-0 text-[10px] uppercase ${
+                  isBuy ? "text-up" : isSell ? "text-down" : "text-muted"
+                }`}
+              >
+                {r.transaction_type ?? "—"}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-secondary" title={r.acquirer_name}>
+                {r.acquirer_name}
+              </span>
+              <span className="shrink-0 text-[10px] text-muted">{r.person_category ?? "—"}</span>
+              <span className="w-20 shrink-0 text-right">
+                {valueCr != null ? `₹${valueCr.toFixed(valueCr >= 10 ? 1 : 2)}Cr` : "—"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function RsLinePanel({
+  series,
+  indexCode,
+  sessions,
+  onIndexChange,
+  onSessionsChange,
+  sectorHint,
+}: {
+  series: RsLineResponse;
+  indexCode: string;
+  sessions: number;
+  onIndexChange: (code: string) => void;
+  onSessionsChange: (n: number) => void;
+  sectorHint: string | null;
+}) {
+  const pts = series.points;
+  const stock = pts.map((p) => parseFloat(p.stock_rebased));
+  const index = pts.map((p) => parseFloat(p.index_rebased));
+  const lo = Math.min(...stock, ...index);
+  const hi = Math.max(...stock, ...index);
+  const span = hi - lo || 1;
+  const w = 640;
+  const h = 100;
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+
+  const yAt = (v: number) => h - ((v - lo) / span) * (h - 10) - 5;
+  const xAt = (i: number) => (i / Math.max(pts.length - 1, 1)) * w;
+  const line = (vals: number[]) =>
+    vals
+      .map((v, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`)
+      .join(" ");
+  const area = (vals: number[]) => {
+    if (vals.length < 2) return "";
+    const top = vals
+      .map((v, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`)
+      .join(" ");
+    return `${top} L${xAt(vals.length - 1).toFixed(1)},${h} L0,${h} Z`;
+  };
+
+  const options =
+    series.indices.length > 0
+      ? series.indices
+      : [{ code: series.index_code, name: series.index_name || series.index_code }];
+
+  function onMove(e: PointerEvent<SVGSVGElement>) {
+    const el = svgRef.current;
+    if (!el || pts.length < 2) return;
+    const rect = el.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * w;
+    const i = Math.round((x / w) * (pts.length - 1));
+    setHover(Math.max(0, Math.min(pts.length - 1, i)));
+  }
+
+  const hiPt = hover != null ? pts[hover] : null;
+  const stockLast = stock[stock.length - 1];
+  const indexLast = index[index.length - 1];
+  const stockNow = hiPt ? parseFloat(hiPt.stock_rebased) : stockLast;
+  const indexNow = hiPt ? parseFloat(hiPt.index_rebased) : indexLast;
+  const rsNow = hiPt
+    ? (parseFloat(hiPt.ratio) / parseFloat(pts[0].ratio)) * 100
+    : (parseFloat(pts[pts.length - 1].ratio) / parseFloat(pts[0].ratio)) * 100;
+
+  return (
+    <section className="rounded-xl border border-border bg-surface p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">
+            Relative performance
+          </h2>
+          <label className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted">
+            vs
+            <select
+              className="rounded border border-border bg-page px-1.5 py-0.5 font-data text-[11px] normal-case tracking-normal text-primary"
+              value={indexCode}
+              onChange={(e) => onIndexChange(e.target.value)}
+            >
+              {options.map((o) => (
+                <option key={o.code} value={o.code}>
+                  {o.name || o.code}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex overflow-hidden rounded border border-border" role="group" aria-label="Window">
+            {RS_WINDOWS.map((wopt) => (
+              <button
+                key={wopt.sessions}
+                type="button"
+                className={`px-2 py-0.5 font-data text-[11px] ${
+                  sessions === wopt.sessions
+                    ? "bg-page text-primary"
+                    : "bg-surface text-muted hover:text-primary"
+                }`}
+                onClick={() => onSessionsChange(wopt.sessions)}
+              >
+                {wopt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <span className="text-[10px] uppercase tracking-wide text-muted">
+          {series.rising == null ? "—" : series.rising ? "RS rising · 21d" : "RS flat/down · 21d"}
+          {sectorHint ? ` · default ${series.index_code}` : ""} · rebased 100
+        </span>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-1 font-data">
+        <span className="text-[11px] text-muted">
+          {hiPt ? hiPt.date : (pts[pts.length - 1]?.date ?? "—")}
+        </span>
+        <span className="text-[13px] font-semibold" style={{ color: "var(--series-focus)" }}>
+          <span className="mr-1.5 text-[10px] font-normal uppercase tracking-wide text-muted">
+            {series.symbol}
+          </span>
+          {stockNow.toFixed(1)}
+        </span>
+        <span className="text-[13px] font-semibold" style={{ color: "var(--series-bench)" }}>
+          <span className="mr-1.5 text-[10px] font-normal uppercase tracking-wide text-muted">
+            {series.index_code}
+          </span>
+          {indexNow.toFixed(1)}
+        </span>
+        <span className="text-[13px] font-semibold" style={{ color: "var(--series-rs)" }}>
+          <span className="mr-1.5 text-[10px] font-normal uppercase tracking-wide text-muted">RS</span>
+          {rsNow.toFixed(1)}
+        </span>
+      </div>
+
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${w} ${h}`}
+        className="mt-1.5 h-24 w-full cursor-crosshair"
+        preserveAspectRatio="none"
+        onPointerMove={onMove}
+        onPointerLeave={() => setHover(null)}
+      >
+        <path d={area(stock)} fill="var(--series-focus)" fillOpacity={0.08} stroke="none" />
+        <path
+          d={line(index)}
+          fill="none"
+          stroke="var(--series-bench)"
+          strokeWidth="1.75"
+          strokeDasharray="4 3"
+        />
+        <path d={line(stock)} fill="none" stroke="var(--series-focus)" strokeWidth="2.25" />
+        {hover != null && (
+          <>
+            <line
+              x1={xAt(hover)}
+              x2={xAt(hover)}
+              y1={0}
+              y2={h}
+              stroke="var(--series-crosshair)"
+              strokeWidth="1"
+            />
+            <circle cx={xAt(hover)} cy={yAt(stock[hover])} r="3.5" fill="var(--series-focus)" />
+            <circle cx={xAt(hover)} cy={yAt(index[hover])} r="3" fill="var(--series-bench)" />
+          </>
+        )}
+      </svg>
+      <div className="mt-1.5 flex flex-wrap gap-4 text-[10px] uppercase tracking-wide text-muted">
+        <span className="inline-flex items-center gap-1.5 normal-case tracking-normal">
+          <span className="inline-block h-0.5 w-3.5 rounded-sm bg-series-focus" />
+          {series.symbol} (adj)
+        </span>
+        <span className="inline-flex items-center gap-1.5 normal-case tracking-normal">
+          <span
+            className="inline-block h-px w-3.5 border-t border-dashed"
+            style={{ borderColor: "var(--series-bench)" }}
+          />
+          {series.index_name || series.index_code}
+        </span>
+        <span className="normal-case tracking-normal text-muted">{pts.length} sessions</span>
+      </div>
+    </section>
   );
 }
 

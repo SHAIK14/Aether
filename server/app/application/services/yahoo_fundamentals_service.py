@@ -158,4 +158,6 @@ def _to_row(symbol_id: UUID, row: YahooFundamentals, asof: datetime) -> dict:
         "yahoo_industry": row.yahoo_industry,
         "fundamentals_source": "yahoo",
         "fundamentals_asof": asof,
+        "held_insiders_pct": row.held_insiders_pct,
+        "held_institutions_pct": row.held_institutions_pct,
     }

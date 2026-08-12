@@ -6,57 +6,29 @@ import { useEffect, useRef, useState } from "react";
 import { SyncStamp } from "@/components/shell/SyncStamp";
 import { useTheme } from "@/lib/theme";
 
-const MONITOR = [
-  {
-    href: "/industries",
-    label: "Industry Pulse",
-    blurb: "Session / week heat · Hot %",
-  },
-  {
-    href: "/groups",
-    label: "Groups",
-    blurb: "6-month industry rank · 1 = best",
-  },
-  {
-    href: "/analytics",
-    label: "Sector",
-    blurb: "Near 52W · stock RS · Above MA",
-  },
-  {
-    href: "/earnings",
-    label: "Earnings",
-    blurb: "Filings calendar · PPT · concall",
-  },
-  {
-    href: "/deals",
-    label: "Deals",
-    blurb: "NSE bulk / block · HFT list",
-  },
-  {
-    href: "/flows",
-    label: "FII / DII",
-    blurb: "NSE cash tape · ₹ Cr",
-  },
-  {
-    href: "/indices",
-    label: "Indices",
-    blurb: "Which Nifty is trending · membership",
-  },
-  {
-    href: "/breadth",
-    label: "Breadth",
-    blurb: "A/D line · NH/NL · McClellan",
-  },
+type NavItem = { href: string; label: string; blurb: string };
+
+const MONITOR: NavItem[] = [
+  { href: "/industries", label: "Industry Pulse", blurb: "Session / week heat · Hot %" },
+  { href: "/groups", label: "Groups", blurb: "6-month industry rank · 1 = best" },
+  { href: "/analytics", label: "Sector", blurb: "Near 52W · stock RS · Above MA" },
+  { href: "/breadth", label: "Breadth", blurb: "A/D line · NH/NL · McClellan" },
+  { href: "/rotation", label: "Rotation", blurb: "RS-Ratio / RS-Momentum quadrants" },
 ];
 
-const TOOLS = [
-  { href: "/scan", label: "Scan", blurb: "AND tape · our clauses" },
-  { href: "/stock", label: "Stock", blurb: "One name · statements · RS" },
-  { href: "/explore", label: "Drill", blurb: "Sector → industry → stock" },
-  { href: "/map", label: "Atlas", blurb: "NSE taxonomy tree" },
-  { href: "/browse", label: "Ledger", blurb: "Full industry list" },
-  { href: "/design-lab", label: "Studio", blurb: "UI experiments" },
+const FLOWS: NavItem[] = [
+  { href: "/deals", label: "Deals", blurb: "NSE bulk / block · HFT list" },
+  { href: "/flows", label: "FII / DII", blurb: "NSE cash tape · ₹ Cr" },
 ];
+
+const SCREENER: NavItem[] = [
+  { href: "/scan", label: "Scan", blurb: "AND tape · our clauses" },
+];
+
+function pathOn(pathname: string, href: string) {
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 function NavMenu({
   label,
@@ -71,13 +43,11 @@ function NavMenu({
   open: boolean;
   setOpen: (v: boolean) => void;
   active: boolean;
-  items: { href: string; label: string; blurb: string }[];
+  items: NavItem[];
   menuRef: React.RefObject<HTMLDivElement | null>;
   onOpen: () => void;
 }) {
   const pathname = usePathname();
-  const isActive = (href: string) =>
-    pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <div className="relative shrink-0" ref={menuRef}>
@@ -87,11 +57,12 @@ function NavMenu({
           onOpen();
           setOpen(!open);
         }}
-        className="flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-semibold md:px-3 md:text-[15px]"
-        style={{
-          background: active || open ? "var(--accent)" : "transparent",
-          color: active || open ? "var(--accent-ink)" : "var(--text-secondary)",
-        }}
+        className={`flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-semibold md:px-3 md:text-[15px] ${
+          active || open ? "is-nav-active" : ""
+        }`}
+        style={
+          active || open ? undefined : { color: "var(--text-secondary)" }
+        }
         aria-expanded={open}
         aria-haspopup="menu"
       >
@@ -106,27 +77,19 @@ function NavMenu({
           className="absolute left-0 top-full z-[100] mt-1.5 w-56 overflow-hidden rounded-xl border border-border bg-surface shadow-lg"
         >
           {items.map((t) => {
-            const on = isActive(t.href);
+            const on = pathOn(pathname, t.href);
             return (
               <Link
                 key={t.href}
                 href={t.href}
                 role="menuitem"
                 onClick={() => setOpen(false)}
-                className="block border-b border-border px-3.5 py-3 last:border-b-0 hover:bg-hover"
-                style={{
-                  background: on ? "var(--accent)" : undefined,
-                  color: on ? "var(--accent-ink)" : undefined,
-                }}
+                className={`block border-b border-border px-3.5 py-3 last:border-b-0 hover:bg-hover ${
+                  on ? "is-nav-active" : ""
+                }`}
               >
                 <div className="text-sm font-semibold">{t.label}</div>
-                <div
-                  className="mt-0.5 text-xs"
-                  style={{
-                    color: on ? "var(--accent-ink)" : "var(--text-secondary)",
-                    opacity: on ? 0.75 : 1,
-                  }}
-                >
+                <div className={`mt-0.5 text-xs ${on ? "opacity-75" : "text-secondary"}`}>
                   {t.blurb}
                 </div>
               </Link>
@@ -135,6 +98,20 @@ function NavMenu({
         </div>
       )}
     </div>
+  );
+}
+
+function NavLink({ href, label, on }: { href: string; label: string; on: boolean }) {
+  return (
+    <Link
+      href={href}
+      className={`shrink-0 rounded-lg px-2.5 py-2 text-sm font-semibold md:px-3 md:text-[15px] ${
+        on ? "is-nav-active" : ""
+      }`}
+      style={on ? undefined : { color: "var(--text-secondary)" }}
+    >
+      {label}
+    </Link>
   );
 }
 
@@ -154,29 +131,36 @@ export function AppShell({
   const pathname = usePathname();
   const { mode, setMode } = useTheme();
   const [monitorOpen, setMonitorOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
+  const [flowsOpen, setFlowsOpen] = useState(false);
+  const [screenerOpen, setScreenerOpen] = useState(false);
   const monitorRef = useRef<HTMLDivElement>(null);
-  const toolsRef = useRef<HTMLDivElement>(null);
+  const flowsRef = useRef<HTMLDivElement>(null);
+  const screenerRef = useRef<HTMLDivElement>(null);
 
-  const isActive = (href: string) =>
-    href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+  const monitorActive = MONITOR.some((t) => pathOn(pathname, t.href));
+  const flowsActive = FLOWS.some((t) => pathOn(pathname, t.href));
+  const screenerActive = SCREENER.some((t) => pathOn(pathname, t.href));
+  const exploreActive =
+    pathOn(pathname, "/explore") ||
+    pathOn(pathname, "/map") ||
+    pathOn(pathname, "/browse") ||
+    pathOn(pathname, "/stock");
 
-  const monitorActive = MONITOR.some((t) => isActive(t.href));
-  const toolsActive = TOOLS.some((t) => isActive(t.href));
-  const dashOn = isActive("/");
-  const moversOn = isActive("/movers");
+  const closeAll = () => {
+    setMonitorOpen(false);
+    setFlowsOpen(false);
+    setScreenerOpen(false);
+  };
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       const t = e.target as Node;
       if (monitorRef.current && !monitorRef.current.contains(t)) setMonitorOpen(false);
-      if (toolsRef.current && !toolsRef.current.contains(t)) setToolsOpen(false);
+      if (flowsRef.current && !flowsRef.current.contains(t)) setFlowsOpen(false);
+      if (screenerRef.current && !screenerRef.current.contains(t)) setScreenerOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setMonitorOpen(false);
-        setToolsOpen(false);
-      }
+      if (e.key === "Escape") closeAll();
     };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -188,28 +172,17 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-page text-primary">
-      {/* overflow-visible so dropdowns are not clipped */}
       <header className="sticky top-0 z-50 overflow-visible border-b border-border bg-surface">
-        <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 overflow-visible px-4 md:h-16 md:gap-5 md:px-6">
+        <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 overflow-visible px-4 md:h-16 md:gap-4 md:px-6">
           <Link href="/" className="flex shrink-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-sm font-bold text-accent-ink">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-charcoal text-sm font-bold text-accent">
               Æ
             </span>
             <span className="text-lg font-semibold tracking-tight md:text-xl">Aether</span>
           </Link>
 
-          {/* One aligned primary row — no overflow-x-auto (it clipped menus) */}
-          <nav className="flex min-w-0 flex-1 flex-wrap items-center gap-1 overflow-visible">
-            <Link
-              href="/"
-              className="shrink-0 rounded-lg px-2.5 py-2 text-sm font-semibold md:px-3 md:text-[15px]"
-              style={{
-                background: dashOn ? "var(--accent)" : "transparent",
-                color: dashOn ? "var(--accent-ink)" : "var(--text-secondary)",
-              }}
-            >
-              Dashboard
-            </Link>
+          <nav className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 overflow-visible md:gap-1">
+            <NavLink href="/" label="Dashboard" on={pathOn(pathname, "/")} />
 
             <NavMenu
               label="Market Monitor"
@@ -218,29 +191,44 @@ export function AppShell({
               active={monitorActive}
               items={MONITOR}
               menuRef={monitorRef}
-              onOpen={() => setToolsOpen(false)}
+              onOpen={() => {
+                setFlowsOpen(false);
+                setScreenerOpen(false);
+              }}
             />
 
-            <Link
-              href="/movers"
-              className="shrink-0 rounded-lg px-2.5 py-2 text-sm font-semibold md:px-3 md:text-[15px]"
-              style={{
-                background: moversOn ? "var(--accent)" : "transparent",
-                color: moversOn ? "var(--accent-ink)" : "var(--text-secondary)",
-              }}
-            >
-              Movers
-            </Link>
+            <NavLink href="/indices" label="Indices" on={pathOn(pathname, "/indices")} />
+            <NavLink href="/movers" label="Movers" on={pathOn(pathname, "/movers")} />
 
             <NavMenu
-              label="Tools"
-              open={toolsOpen}
-              setOpen={setToolsOpen}
-              active={toolsActive}
-              items={TOOLS}
-              menuRef={toolsRef}
-              onOpen={() => setMonitorOpen(false)}
+              label="Flows"
+              open={flowsOpen}
+              setOpen={setFlowsOpen}
+              active={flowsActive}
+              items={FLOWS}
+              menuRef={flowsRef}
+              onOpen={() => {
+                setMonitorOpen(false);
+                setScreenerOpen(false);
+              }}
             />
+
+            <NavLink href="/earnings" label="Earnings" on={pathOn(pathname, "/earnings")} />
+
+            <NavMenu
+              label="Screener"
+              open={screenerOpen}
+              setOpen={setScreenerOpen}
+              active={screenerActive}
+              items={SCREENER}
+              menuRef={screenerRef}
+              onOpen={() => {
+                setMonitorOpen(false);
+                setFlowsOpen(false);
+              }}
+            />
+
+            <NavLink href="/explore" label="Explore" on={exploreActive} />
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">

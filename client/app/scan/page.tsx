@@ -269,6 +269,10 @@ export default function ScanPage() {
           return num(r.pct_from_52w);
         case "rvol":
           return num(r.rvol);
+        case "deliv":
+          return num(r.delivery_pct);
+        case "acc":
+          return r.acc_dis ?? null;
         case "vol":
           return r.volume;
         case "tv":
@@ -355,11 +359,10 @@ export default function ScanPage() {
                     type="button"
                     title={hit ? `${hit.members} names` : u.label}
                     onClick={() => setIndex(u.code)}
-                    className="rounded px-2 py-0.5 text-[11px] font-semibold"
-                    style={{
-                      background: on ? "var(--accent)" : "transparent",
-                      color: on ? "var(--accent-ink)" : "var(--text-secondary)",
-                    }}
+                    className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                      on ? "is-selected-slab" : ""
+                    }`}
+                    style={on ? undefined : { color: "var(--text-secondary)" }}
                   >
                     {u.label}
                   </button>
@@ -541,6 +544,12 @@ export default function ScanPage() {
                       <Th k="rvol" sort={sort} onSort={clickSort} num>
                         RVOL
                       </Th>
+                      <Th k="deliv" sort={sort} onSort={clickSort} num>
+                        Deliv%
+                      </Th>
+                      <Th k="acc" sort={sort} onSort={clickSort}>
+                        A/D
+                      </Th>
                       <Th k="tv" sort={sort} onSort={clickSort} num>
                         TV
                       </Th>
@@ -606,6 +615,10 @@ export default function ScanPage() {
                         </td>
                         <td className="num font-data">{r.volume != null ? fmtVolume(r.volume) : "—"}</td>
                         <td className="num font-data">{r.rvol != null ? parseFloat(r.rvol).toFixed(2) : "—"}</td>
+                        <td className="num font-data">
+                          {r.delivery_pct != null ? parseFloat(r.delivery_pct).toFixed(1) : "—"}
+                        </td>
+                        <td className="font-data">{r.acc_dis ?? "—"}</td>
                         <td className="num font-data">
                           {r.tv_cr != null ? parseFloat(r.tv_cr).toFixed(1) : "—"}
                         </td>

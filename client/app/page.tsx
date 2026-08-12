@@ -5,8 +5,9 @@ import Link from "next/link";
 import { InternalsStrip } from "@/components/market/InternalsStrip";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type EarningsEvent, type IndexTapeRow, type IndustryDay, type Mover, type PulseResponse } from "@/lib/api";
-import { Q_COLOR, ymdLocal } from "@/lib/earnings";
+import { ymdLocal } from "@/lib/earnings";
 import { changeClass, fmtDateShort, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
 
 export default function DashboardPage() {
@@ -89,7 +90,7 @@ export default function DashboardPage() {
       {error && (
         <p className="mb-2 rounded-md border border-border px-3 py-2 text-sm text-down">{error}</p>
       )}
-      {loading && !pulse && <p className="text-sm text-secondary">Loading cockpit…</p>}
+      {loading && !pulse && <DeskLoader label="Loading cockpit" />}
 
       {pulse && (
         <div className="flex flex-col gap-2">
@@ -138,8 +139,7 @@ export default function DashboardPage() {
             <Chip label="As of" value={fmtDateShort(pulse.trading_date)} />
             <Link
               href="/industries"
-              className="rounded-md px-2.5 py-1 text-[11px] font-semibold"
-              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+              className="is-cta-charcoal rounded-md px-2.5 py-1 text-[11px] font-semibold"
             >
               Open Pulse →
             </Link>
@@ -217,11 +217,10 @@ export default function DashboardPage() {
                       key={row.industry}
                       type="button"
                       onClick={() => setSelected(row)}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors"
-                      style={{
-                        background: on ? "var(--accent)" : "transparent",
-                        color: on ? "var(--accent-ink)" : undefined,
-                      }}
+                      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
+                        on ? "is-selected-slab" : ""
+                      }`}
+                      style={on ? undefined : { color: "var(--text-secondary)" }}
                     >
                       <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
                         {row.industry}
@@ -232,7 +231,7 @@ export default function DashboardPage() {
                           className="h-full rounded-full"
                           style={{
                             width: `${Math.min(100, hot)}%`,
-                            background: on ? "var(--accent-ink)" : "var(--accent)",
+                            background: "var(--text-primary)",
                           }}
                         />
                       </div>
@@ -314,18 +313,15 @@ function FiledToday({ rows }: { rows: EarningsEvent[] }) {
           {rows.slice(0, 24).map((e) => (
             <span
               key={`${e.symbol}-${e.period_end}`}
-              className="rounded-md border px-2 py-1 font-mono text-[11px]"
-              style={{
-                borderColor: e.quality ? Q_COLOR[e.quality] : "var(--border)",
-                color: "var(--text-primary)",
-              }}
+              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 font-mono text-[11px]"
               title={`${e.symbol} ${e.quality ?? "no YoY"} ${e.sales_cr ?? ""}`}
             >
-              {e.symbol}
+              <StockLink
+                symbol={e.symbol}
+                className="font-mono text-[11px] font-semibold hover:underline"
+              />
               {e.quality ? (
-                <span className="ml-1 capitalize" style={{ color: Q_COLOR[e.quality] }}>
-                  {e.quality}
-                </span>
+                <span className="capitalize text-muted">{e.quality}</span>
               ) : null}
             </span>
           ))}
@@ -376,12 +372,7 @@ function NotableTile({ m, lead }: { m: Mover; lead?: boolean }) {
   const up = parseFloat(m.change_pct) >= 0;
   return (
     <div
-      className="bg-surface p-2.5"
-      style={
-        lead
-          ? { background: "var(--accent)", color: "var(--accent-ink)" }
-          : undefined
-      }
+      className={`bg-surface p-2.5 ${lead ? "is-selected-slab" : ""}`}
     >
       <div className="flex items-center justify-between gap-1">
         <StockLink
@@ -420,7 +411,7 @@ function Drivers({
       <ul className="space-y-0.5">
         {rows.slice(0, 5).map((r) => (
           <li key={r.symbol} className="flex items-center justify-between gap-1 text-[11px]">
-            <span className="font-data font-medium">{r.symbol}</span>
+            <StockLink symbol={r.symbol} className="font-data font-medium hover:underline" />
             <span className={`font-data ${changeClass(r.change_pct)}`}>{fmtPct(r.change_pct)}</span>
           </li>
         ))}

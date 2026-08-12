@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { BreadthChart } from "@/components/market/BreadthChart";
 import { AppShell } from "@/components/shell/AppShell";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type InternalsResponse } from "@/lib/api";
 
 type Uni = "nifty50" | "nifty500" | "niftybank" | "all";
@@ -62,11 +63,10 @@ export default function BreadthPage() {
                   key={u.id}
                   type="button"
                   onClick={() => setUni(u.id)}
-                  className="rounded px-2 py-0.5 text-[11px] font-semibold"
-                  style={{
-                    background: on ? "var(--accent)" : "transparent",
-                    color: on ? "var(--accent-ink)" : "var(--text-secondary)",
-                  }}
+                  className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                    on ? "is-selected-slab" : ""
+                  }`}
+                  style={on ? undefined : { color: "var(--text-secondary)" }}
                 >
                   {u.label}
                 </button>
@@ -81,11 +81,10 @@ export default function BreadthPage() {
                   key={w}
                   type="button"
                   onClick={() => setSessions(w)}
-                  className="rounded px-2 py-0.5 font-data text-[11px] font-semibold"
-                  style={{
-                    background: on ? "var(--accent)" : "transparent",
-                    color: on ? "var(--accent-ink)" : "var(--text-secondary)",
-                  }}
+                  className={`rounded px-2 py-0.5 font-data text-[11px] font-semibold ${
+                    on ? "is-selected-slab" : ""
+                  }`}
+                  style={on ? undefined : { color: "var(--text-secondary)" }}
                 >
                   {w}d
                 </button>
@@ -99,7 +98,7 @@ export default function BreadthPage() {
         </header>
 
         {error && <p className="rounded-md border border-border px-3 py-2 text-sm text-down">{error}</p>}
-        {loading && !data && <p className="text-sm text-secondary">Counting advances…</p>}
+        {loading && !data && <DeskLoader label="Counting advances" />}
 
         {t && (
           <div

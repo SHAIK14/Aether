@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type GroupRankRow, type IndustryDayStock } from "@/lib/api";
 import { exportPulseCsv } from "@/lib/exportDesk";
 import { changeClass, fmtDateShort, fmtPct, fmtPrice } from "@/lib/format";
@@ -153,7 +155,7 @@ export default function GroupsPage() {
         </div>
 
         {error && <p className="text-sm text-down">{error}</p>}
-        {loading && !groups.length && <p className="text-sm text-secondary">Loading 6m ranks…</p>}
+        {loading && !groups.length && <DeskLoader label="Loading 6m ranks" />}
 
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
           <section className="max-h-[calc(100vh-220px)] overflow-auto rounded-xl border border-border bg-surface">
@@ -183,11 +185,6 @@ export default function GroupsPage() {
                       key={g.industry}
                       className={on ? "selected" : ""}
                       onClick={() => setSelected(g)}
-                      style={
-                        on
-                          ? { background: "var(--accent)", color: "var(--accent-ink)" }
-                          : undefined
-                      }
                     >
                       <td className="num font-data font-semibold">{g.rank}</td>
                       <td className="font-medium">{g.industry}</td>
@@ -254,7 +251,9 @@ export default function GroupsPage() {
                         className="flex items-baseline justify-between gap-2 px-3 py-1.5"
                       >
                         <div className="min-w-0">
-                          <div className="font-data text-[13px] font-bold">{r.symbol}</div>
+                          <div className="font-data text-[13px] font-bold">
+                            <StockLink symbol={r.symbol} />
+                          </div>
                           <div className="truncate text-[10px] text-secondary">{r.name}</div>
                         </div>
                         <div className="shrink-0 text-right font-data text-[11px]">

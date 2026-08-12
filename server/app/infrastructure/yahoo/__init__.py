@@ -84,6 +84,8 @@ class YahooFundamentals:
     beta: Decimal | None = None
     yahoo_sector: str | None = None
     yahoo_industry: str | None = None
+    held_insiders_pct: Decimal | None = None
+    held_institutions_pct: Decimal | None = None
     error: str | None = None
 
 
@@ -135,4 +137,16 @@ def fetch_fundamentals(symbol: str) -> YahooFundamentals:
         beta=_num(info.get("beta"), max_abs=_MAX_SMALL),
         yahoo_sector=(str(info["sector"])[:128] if info.get("sector") else None),
         yahoo_industry=(str(info["industry"])[:128] if info.get("industry") else None),
+        held_insiders_pct=_pct_field(info.get("heldPercentInsiders")),
+        held_institutions_pct=_pct_field(info.get("heldPercentInstitutions")),
     )
+
+
+def _pct_field(v: Any) -> Decimal | None:
+    """Yahoo often returns 0.42 for 42%."""
+    n = _num(v, max_abs=_MAX_SMALL)
+    if n is None:
+        return None
+    if n <= 1:
+        n = (n * Decimal("100")).quantize(Decimal("0.0001"))
+    return n

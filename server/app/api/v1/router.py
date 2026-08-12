@@ -50,7 +50,21 @@ from app.api.v1.schemas import (
     EarningsCalendarResponse,
     EarningsEventSchema,
     EarningsIngestResponse,
+    ScanHitSchema,
+    ScanRunRequest,
+    ScanRunResponse,
+    ScanSliceSchema,
+    ScanTaxonomyResponse,
     StockDossierResponse,
+    InsiderTradeSchema,
+    BusinessCycleResponse,
+    SectorCycleTagSchema,
+    RsLineResponse,
+    RsLinePointSchema,
+    SectorRotationResponse,
+    SectorRotationSchema,
+    RotationPointSchema,
+    FnoIngestResponse,
     StockHitSchema,
     StockSearchResponse,
     StatementPeriodSchema,
@@ -78,6 +92,9 @@ from app.api.v1.schemas import (
     FiiDaySchema,
     FlowsResponse,
     FlowsIngestResponse,
+    CorpActionsIngestResponse,
+    DeliveryIngestResponse,
+    McapAuditResponse,
     TaxonomyMacroSchema,
     TaxonomyResponse,
     TaxonomySectorSchema,
@@ -579,6 +596,160 @@ async def market_internals(
     )
 
 
+@router.get("/analytics/sector-rotation", response_model=SectorRotationResponse)
+async def sector_rotation(
+    window_sessions: int = Query(60, ge=10, le=756),
+    momentum_sessions: int = Query(10, ge=3, le=60),
+    trail_points: int = Query(15, ge=2, le=120, description="Sessions of trail history to return per group"),
+    ema_periods: int = Query(14, ge=1, le=60, description="EMA smoothing periods for RS-Ratio; 1 = unsmoothed"),
+    interval: str = Query("daily", description="daily · weekly · monthly bar resampling"),
+    benchmark: str = Query("NIFTY500", description="Cap-segment/breadth benchmark code, e.g. NIFTY500"),
+    level: str = Query("sector", description="sector (~22 NSE sectors) · industry (~58 Screener industries)"),
+    session=Depends(get_db_session),
+) -> SectorRotationResponse:
+    """RRG-style: RS-Ratio / RS-Momentum / quadrant per NSE Sector (~22) or
+    Screener industry (~58) vs a self-computed cap-segment equal-weight
+    benchmark. See sector_rotation_service.py."""
+    from app.application.services.sector_index_service import BENCHMARK_KEYS
+    from app.application.services.sector_rotation_service import INTERVALS, LEVELS, SectorRotationService
+
+    result = await SectorRotationService(session).rotation(
+        window_sessions=window_sessions,
+        momentum_sessions=momentum_sessions,
+        trail_points=trail_points,
+        ema_periods=ema_periods,
+        interval=interval,
+        benchmark=benchmark,
+        level=level,
+    )
+    return SectorRotationResponse(
+        asof=result.asof,
+        window_sessions=result.window_sessions,
+        momentum_sessions=result.momentum_sessions,
+        benchmark=result.benchmark,
+        available_benchmarks=BENCHMARK_KEYS,
+        level=result.level,
+        available_levels=LEVELS,
+        interval=interval if interval in INTERVALS else "daily",
+        available_intervals=INTERVALS,
+        formula=result.formula,
+        sectors=[
+            SectorRotationSchema(
+                sector=s.sector,
+                quadrant=s.quadrant,
+                rs_ratio=s.rs_ratio,
+                rs_momentum=s.rs_momentum,
+                member_count=s.member_count,
+                crossed=s.crossed,
+                trail=[
+                    RotationPointSchema(
+                        trading_date=p.trading_date, rs_ratio=p.rs_ratio, rs_momentum=p.rs_momentum
+                    )
+                    for p in s.trail
+                ],
+            )
+            for s in result.sectors
+        ],
+    )
+
+
+@router.get("/analytics/sector-rotation/stocks", response_model=SectorRotationResponse)
+async def sector_rotation_stocks(
+    parent: str = Query(..., description="Sector or industry name to drill into"),
+    parent_level: str = Query("sector", description="sector · industry — which taxonomy `parent` belongs to"),
+    window_sessions: int = Query(60, ge=10, le=756),
+    momentum_sessions: int = Query(10, ge=3, le=60),
+    trail_points: int = Query(15, ge=2, le=120, description="Sessions of trail history to return per stock"),
+    ema_periods: int = Query(14, ge=1, le=60, description="EMA smoothing periods for RS-Ratio; 1 = unsmoothed"),
+    interval: str = Query("daily", description="daily · weekly · monthly bar resampling"),
+    benchmark: str = Query("NIFTY500", description="Cap-segment/breadth benchmark code, e.g. NIFTY500"),
+    session=Depends(get_db_session),
+) -> SectorRotationResponse:
+    """RRG-style drill-down: RS-Ratio / RS-Momentum per individual stock within
+    one sector or industry, straight off daily_prices (no synthetic index)."""
+    from app.application.services.sector_index_service import BENCHMARK_KEYS
+    from app.application.services.sector_rotation_service import INTERVALS, LEVELS, SectorRotationService
+
+    result = await SectorRotationService(session).rotation_stocks(
+        parent=parent,
+        parent_level=parent_level,
+        window_sessions=window_sessions,
+        trail_points=trail_points,
+        ema_periods=ema_periods,
+        interval=interval,
+        momentum_sessions=momentum_sessions,
+        benchmark=benchmark,
+    )
+    return SectorRotationResponse(
+        asof=result.asof,
+        window_sessions=result.window_sessions,
+        momentum_sessions=result.momentum_sessions,
+        benchmark=result.benchmark,
+        available_benchmarks=BENCHMARK_KEYS,
+        level=result.level,
+        available_levels=LEVELS,
+        interval=interval if interval in INTERVALS else "daily",
+        available_intervals=INTERVALS,
+        formula=result.formula,
+        sectors=[
+            SectorRotationSchema(
+                sector=s.sector,
+                quadrant=s.quadrant,
+                rs_ratio=s.rs_ratio,
+                rs_momentum=s.rs_momentum,
+                member_count=s.member_count,
+                crossed=s.crossed,
+                trail=[
+                    RotationPointSchema(
+                        trading_date=p.trading_date, rs_ratio=p.rs_ratio, rs_momentum=p.rs_momentum
+                    )
+                    for p in s.trail
+                ],
+            )
+            for s in result.sectors
+        ],
+    )
+
+
+@router.get("/analytics/business-cycle", response_model=BusinessCycleResponse)
+async def business_cycle(
+    benchmark: str = Query("NIFTY500", description="Cap-segment/breadth benchmark code, e.g. NIFTY500"),
+    session=Depends(get_db_session),
+) -> BusinessCycleResponse:
+    """Business-cycle sector read: static Early/Mid/Late/Recession phase
+    affinities (adapted from the published Fidelity Business Cycle Approach,
+    config/business_cycle_map.csv) cross-referenced against which sectors are
+    *currently* Leading/Improving in our real Sector Rotation data. Does not
+    claim to know the true current phase of the Indian economy -- that would
+    need real macro data (GDP/PMI/yield curve) this app doesn't ingest. See
+    business_cycle_service.py."""
+    from app.application.services.business_cycle_service import BusinessCycleService
+    from app.application.services.sector_rotation_service import SectorRotationService
+
+    result = await BusinessCycleService(SectorRotationService(session)).read(benchmark=benchmark)
+    return BusinessCycleResponse(
+        asof=result.asof,
+        benchmark=result.benchmark,
+        dominant_phase=result.dominant_phase,
+        phase_tally=result.phase_tally,
+        leading_count=result.leading_count,
+        unclassified_leading=result.unclassified_leading,
+        sectors=[
+            SectorCycleTagSchema(
+                sector=t.sector, quadrant=t.quadrant, phases=t.phases, gics_analogue=t.gics_analogue
+            )
+            for t in result.sectors
+        ],
+        methodology=(
+            "Static reference framework adapted from Fidelity's published Business Cycle Approach to "
+            "Sector Investing (GICS sectors x Early/Mid/Late/Recession), mapped onto NSE's sector "
+            "taxonomy via a disclosed GICS-analogue table. 'Dominant phase' is which phase label is most "
+            "represented among sectors currently Leading/Improving in real Sector Rotation data -- a read "
+            "on what the market's current leadership resembles, not a macro-economic phase determination."
+        ),
+    )
+
+
 @router.get("/analytics/ma-breadth", response_model=MaBreadthResponse)
 async def ma_breadth(
     universe: str = Query("nifty500", description="nifty500 · all"),
@@ -870,11 +1041,19 @@ async def get_earnings_calendar(
                 operating_profit_cr=e.operating_profit_cr,
                 pat_cr=e.pat_cr,
                 eps_basic=e.eps_basic,
+                opm_pct=e.opm_pct,
                 sales_yoy=e.sales_yoy,
+                pat_yoy=e.pat_yoy,
+                eps_yoy=e.eps_yoy,
+                sales_qoq=e.sales_qoq,
+                pat_qoq=e.pat_qoq,
                 opm_yoy_pp=e.opm_yoy_pp,
                 quality=e.quality,
                 source=e.source,
                 status=e.status,
+                rs_rating=e.rs_rating,
+                pct_from_52w_high=e.pct_from_52w_high,
+                delivery_pct=e.delivery_pct,
             )
             for e in cal.events
         ],
@@ -973,22 +1152,81 @@ async def get_stock_dossier(
         close=d.close,
         change_pct=d.change_pct,
         volume=d.volume,
+        delivery_pct=d.delivery_pct,
         high_52w=d.high_52w,
         low_52w=d.low_52w,
         pct_from_52w_high=d.pct_from_52w_high,
         market_cap_cr=d.market_cap_cr,
+        mcap_divergence_pct=d.mcap_divergence_pct,
         trailing_pe=d.trailing_pe,
         price_to_book=d.price_to_book,
         dividend_yield=d.dividend_yield,
         beta=d.beta,
         book_value=d.book_value,
         rs_rating=d.rs_rating,
+        acc_dis=d.acc_dis,
+        acc_dis_ratio=d.acc_dis_ratio,
         sma_50=d.sma_50,
         sma_200=d.sma_200,
         above_sma50=d.above_sma50,
         above_sma200=d.above_sma200,
         peer_rank=d.peer_rank,
         peer_count=d.peer_count,
+        held_insiders_pct=d.held_insiders_pct,
+        held_institutions_pct=d.held_institutions_pct,
+        shp_period_end=d.shp_period_end,
+        shp_promoter_pct=d.shp_promoter_pct,
+        shp_promoter_pledge_pct=d.shp_promoter_pledge_pct,
+        shp_fii_pct=d.shp_fii_pct,
+        shp_dii_pct=d.shp_dii_pct,
+        shp_public_pct=d.shp_public_pct,
+        shp_prior_period_end=d.shp_prior_period_end,
+        shp_promoter_qoq_pp=d.shp_promoter_qoq_pp,
+        shp_fii_qoq_pp=d.shp_fii_qoq_pp,
+        shp_dii_qoq_pp=d.shp_dii_qoq_pp,
+        shp_fii_holder_count=d.shp_fii_holder_count,
+        shp_dii_holder_count=d.shp_dii_holder_count,
+        is_fno=d.is_fno,
+        fno_futures_oi=d.fno_futures_oi,
+        fno_options_oi=d.fno_options_oi,
+        fno_total_oi=d.fno_total_oi,
+        fno_futures_oi_chg=d.fno_futures_oi_chg,
+        fno_call_oi=d.fno_call_oi,
+        fno_put_oi=d.fno_put_oi,
+        fno_pcr=d.fno_pcr,
+        fno_in_ban=d.fno_in_ban,
+        fno_rollover_pct=d.fno_rollover_pct,
+        fno_max_pain_strike=d.fno_max_pain_strike,
+        fno_max_pain_expiry=d.fno_max_pain_expiry,
+        nse_sector=d.nse_sector,
+        cycle_phases=d.cycle_phases,
+        cycle_gics_analogue=d.cycle_gics_analogue,
+        rotation_quadrant=d.rotation_quadrant,
+        rotation_rs_ratio=d.rotation_rs_ratio,
+        rotation_rs_momentum=d.rotation_rs_momentum,
+        next_board_meeting_date=d.next_board_meeting_date,
+        next_board_meeting_purpose=d.next_board_meeting_purpose,
+        insider_buy_value_90d=d.insider_buy_value_90d,
+        insider_sell_value_90d=d.insider_sell_value_90d,
+        insider_net_value_90d=d.insider_net_value_90d,
+        insider_buyer_count_90d=d.insider_buyer_count_90d,
+        insider_seller_count_90d=d.insider_seller_count_90d,
+        insider_last_date=d.insider_last_date,
+        insider_last_transaction_type=d.insider_last_transaction_type,
+        insider_last_person_category=d.insider_last_person_category,
+        insider_last_acquirer_name=d.insider_last_acquirer_name,
+        insider_recent=[
+            InsiderTradeSchema(
+                intimation_date=r.intimation_date,
+                acquirer_name=r.acquirer_name,
+                person_category=r.person_category,
+                transaction_type=r.transaction_type,
+                acq_mode=r.acq_mode,
+                security_quantity=r.security_quantity,
+                security_value=r.security_value,
+            )
+            for r in d.insider_recent
+        ],
         quarters=[_period_schema(p) for p in d.quarters],
         annuals=[_period_schema(p) for p in d.annuals],
         ttm=_period_schema(d.ttm) if d.ttm else None,
@@ -999,6 +1237,33 @@ async def get_stock_dossier(
         roe_last=d.roe_last,
         de_last=d.de_last,
         note=d.note,
+    )
+
+
+@router.get("/stocks/{symbol}/rs-line", response_model=RsLineResponse)
+async def get_rs_line(
+    symbol: str,
+    sessions: int = Query(126, ge=21, le=252),
+    index: str = Query("NIFTY50", min_length=2, max_length=64),
+    session=Depends(get_db_session),
+) -> RsLineResponse:
+    from app.application.services.rs_line_service import RsLineService
+    from app.infrastructure.persistence.repositories import SqlAlchemySymbolRepository
+
+    row = await SqlAlchemySymbolRepository(session).get_by_symbol(symbol)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"{symbol.upper()} not in NSE universe")
+    series = await RsLineService(session).series(
+        row.id, row.symbol, sessions=sessions, index_code=index
+    )
+    return RsLineResponse(
+        symbol=series.symbol,
+        index_code=series.index_code,
+        index_name=series.index_name,
+        formula=series.formula,
+        rising=series.rising,
+        points=[RsLinePointSchema.model_validate(p, from_attributes=True) for p in series.points],
+        indices=[{"code": c, "name": n} for c, n in series.indices],
     )
 
 
@@ -1218,3 +1483,84 @@ async def get_flows(
 async def post_flows_ingest(session=Depends(get_db_session)) -> FlowsIngestResponse:
     r = await _fii_svc(session).ingest()
     return FlowsIngestResponse(asof=r.asof, upserted=r.upserted)
+
+
+@router.post("/corp-actions/ingest", response_model=CorpActionsIngestResponse)
+async def post_corp_actions_ingest(
+    from_year: int = Query(2015, ge=2000, le=2100),
+    session=Depends(get_db_session),
+) -> CorpActionsIngestResponse:
+    from app.application.services.corp_actions_service import CorpActionsService
+    from app.infrastructure.persistence.repositories import (
+        SqlAlchemySymbolRepository,
+        SqlAlchemySyncRunRepository,
+    )
+
+    r = await CorpActionsService(
+        session,
+        SqlAlchemySymbolRepository(session),
+        SqlAlchemySyncRunRepository(session),
+    ).ingest(from_year=from_year)
+    return CorpActionsIngestResponse(
+        actions=r.actions, symbols_touched=r.symbols_touched, rows_updated=r.rows_updated
+    )
+
+
+@router.post("/delivery/ingest", response_model=DeliveryIngestResponse)
+async def post_delivery_ingest(
+    days: int = Query(5, ge=1, le=60),
+    session=Depends(get_db_session),
+) -> DeliveryIngestResponse:
+    from datetime import date, timedelta
+
+    from app.application.services.delivery_ingest_service import DeliveryIngestService
+    from app.infrastructure.persistence.repositories import (
+        SqlAlchemySymbolRepository,
+        SqlAlchemySyncRunRepository,
+    )
+
+    to_date = date.today()
+    from_date = to_date - timedelta(days=days)
+    r = await DeliveryIngestService(
+        session,
+        SqlAlchemySymbolRepository(session),
+        SqlAlchemySyncRunRepository(session),
+    ).ingest_range(from_date, to_date)
+    return DeliveryIngestResponse(sessions=r.sessions, rows=r.rows)
+
+
+@router.post("/mcap/audit", response_model=McapAuditResponse)
+async def post_mcap_audit(
+    diverge_pct: float = Query(5.0, ge=0.5, le=50),
+    session=Depends(get_db_session),
+) -> McapAuditResponse:
+    from app.application.services.mcap_audit_service import McapAuditService
+    from app.infrastructure.persistence.repositories import SqlAlchemySyncRunRepository
+
+    r = await McapAuditService(session, SqlAlchemySyncRunRepository(session)).run(
+        diverge_pct=diverge_pct
+    )
+    return McapAuditResponse(checked=r.checked, flagged=r.flagged)
+
+
+@router.post("/fno/ingest", response_model=FnoIngestResponse)
+async def post_fno_ingest(
+    days: int = Query(5, ge=1, le=30),
+    session=Depends(get_db_session),
+) -> FnoIngestResponse:
+    from datetime import date, timedelta
+
+    from app.application.services.fno_ingest_service import FnoIngestService
+    from app.infrastructure.persistence.repositories import (
+        SqlAlchemySymbolRepository,
+        SqlAlchemySyncRunRepository,
+    )
+
+    to_date = date.today()
+    from_date = to_date - timedelta(days=days)
+    r = await FnoIngestService(
+        session,
+        SqlAlchemySymbolRepository(session),
+        SqlAlchemySyncRunRepository(session),
+    ).ingest_range(from_date, to_date)
+    return FnoIngestResponse(sessions=r.sessions, rows=r.rows)

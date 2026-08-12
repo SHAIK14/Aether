@@ -1,0 +1,17 @@
+/*
+ * BASELINE — chart stroke rules BEFORE series tokens (2026-08-11).
+ *
+ * Product chrome (unchanged by polish):
+ *   --accent: #d6ff00  (selection slabs only)
+ *   --text-muted / --track for gray chrome
+ *
+ * Old dual-chart strokes (DO NOT restore for light mode):
+ *   focus series → stroke="var(--accent)"   // lime — invisible on white
+ *   bench series → stroke="var(--muted)"    // weak gray
+ *
+ * Revert: delete --series-* from globals.css @theme; restore these stroke vars in charts.
+ *
+ * New tokens (added by polish pass) live in client/app/globals.css:
+ *   --series-focus / --series-bench / --series-rs / --series-crosshair
+ *   light+dark pairs; lime stays chrome-only.
+ */

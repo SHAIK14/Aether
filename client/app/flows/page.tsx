@@ -50,7 +50,7 @@ export default function FlowsPage() {
             type="button"
             onClick={() => void sync()}
             disabled={syncing}
-            className="rounded-lg bg-accent px-3 py-1.5 text-[12px] font-semibold text-accent-ink disabled:opacity-50"
+            className="rounded-lg is-cta-charcoal px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50"
           >
             {syncing ? "Pulling…" : "Sync NSE"}
           </button>

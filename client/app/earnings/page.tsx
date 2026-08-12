@@ -2,14 +2,48 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { EarningsMonthCalendar } from "@/components/earnings/EarningsMonthCalendar";
 import { DeskActions } from "@/components/ui/DeskActions";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type CorpDoc, type EarningsEvent } from "@/lib/api";
 import { downloadCsv } from "@/lib/exportDesk";
+import {
+  expanderShare,
+  fmtBroadcastAt,
+  fmtCr,
+  fmtMcap,
+  printWhy,
+  ymdLocal,
+} from "@/lib/earnings";
 import { StockLink } from "@/components/stock/StockLink";
-import { Q_COLOR, ymdLocal } from "@/lib/earnings";
 import { changeClass, fmtPct } from "@/lib/format";
 
 const QUALITY = ["excellent", "great", "good", "ok", "weak"] as const;
+const FILTER_KEYS = ["all", ...QUALITY, "unrated", "upcoming"] as const;
+
+type SortKey =
+  | "symbol"
+  | "when"
+  | "tag"
+  | "sales_yoy"
+  | "pat_yoy"
+  | "eps_yoy"
+  | "opm_yoy"
+  | "sales_qoq"
+  | "pat_qoq"
+  | "sales_cr"
+  | "pat_cr"
+  | "opm_pct"
+  | "mcap"
+  | "rs"
+  | "vs52w"
+  | "deliv"
+  | "sector";
+
+type SalesBand = "any" | "up" | "strong" | "weak";
+type OpmBand = "any" | "up" | "strong" | "weak";
+type McapBand = "any" | "500" | "1000" | "5000" | "10000";
+type StatusBand = "all" | "filed" | "upcoming";
 
 function monthBounds(anchor: Date): { from: string; to: string; label: string } {
   const y = anchor.getFullYear();
@@ -35,6 +69,91 @@ function pp(raw: string | null): string {
   return `${sign}${n.toFixed(1)}pp`;
 }
 
+function num(raw: string | number | null | undefined): number | null {
+  if (raw == null || raw === "") return null;
+  const n = typeof raw === "number" ? raw : parseFloat(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function chromePill(on: boolean) {
+  return {
+    background: on ? "var(--accent)" : "transparent",
+    color: on ? "var(--accent-ink)" : "rgba(255,255,255,0.72)",
+  };
+}
+
+function surfacePill(on: boolean) {
+  return on
+    ? undefined
+    : { background: "transparent", color: "var(--text-secondary)" };
+}
+
+function matchSalesBand(e: EarningsEvent, band: SalesBand): boolean {
+  if (band === "any") return true;
+  const v = num(e.sales_yoy);
+  if (v == null) return false;
+  if (band === "up") return v > 0;
+  if (band === "strong") return v >= 0.1;
+  return v <= -0.05;
+}
+
+function matchOpmBand(e: EarningsEvent, band: OpmBand): boolean {
+  if (band === "any") return true;
+  const v = num(e.opm_yoy_pp);
+  if (v == null) return false;
+  if (band === "up") return v > 0;
+  if (band === "strong") return v >= 1;
+  return v <= -1;
+}
+
+function matchMcap(e: EarningsEvent, band: McapBand): boolean {
+  if (band === "any") return true;
+  const v = num(e.market_cap_cr);
+  if (v == null) return false;
+  return v >= Number(band);
+}
+
+function sortValue(e: EarningsEvent, key: SortKey): string | number {
+  switch (key) {
+    case "symbol":
+      return e.symbol;
+    case "when":
+      return e.broadcast_at ?? e.broadcast_date;
+    case "tag":
+      return e.status === "scheduled" ? "upcoming" : e.quality ?? "zzz";
+    case "sales_yoy":
+      return num(e.sales_yoy) ?? -999;
+    case "pat_yoy":
+      return num(e.pat_yoy) ?? -999;
+    case "eps_yoy":
+      return num(e.eps_yoy) ?? -999;
+    case "opm_yoy":
+      return num(e.opm_yoy_pp) ?? -999;
+    case "sales_qoq":
+      return num(e.sales_qoq) ?? -999;
+    case "pat_qoq":
+      return num(e.pat_qoq) ?? -999;
+    case "sales_cr":
+      return num(e.sales_cr) ?? -999;
+    case "pat_cr":
+      return num(e.pat_cr) ?? -999;
+    case "opm_pct":
+      return num(e.opm_pct) ?? -999;
+    case "mcap":
+      return num(e.market_cap_cr) ?? -999;
+    case "rs":
+      return e.rs_rating ?? -999;
+    case "vs52w":
+      return num(e.pct_from_52w_high) ?? -999;
+    case "deliv":
+      return num(e.delivery_pct) ?? -999;
+    case "sector":
+      return e.sector ?? "";
+    default:
+      return 0;
+  }
+}
+
 export default function EarningsPage() {
   const [anchor, setAnchor] = useState(() => new Date());
   const [events, setEvents] = useState<EarningsEvent[]>([]);
@@ -43,10 +162,22 @@ export default function EarningsPage() {
   const [tab, setTab] = useState<"filed" | "docs">("filed");
   const [docs, setDocs] = useState<CorpDoc[]>([]);
   const [qFilter, setQFilter] = useState<string>("all");
+  const [salesBand, setSalesBand] = useState<SalesBand>("any");
+  const [opmBand, setOpmBand] = useState<OpmBand>("any");
+  const [sectorFilter, setSectorFilter] = useState("all");
+  const [mcapBand, setMcapBand] = useState<McapBand>("any");
+  const [statusBand, setStatusBand] = useState<StatusBand>("all");
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({
+    key: "when",
+    dir: "desc",
+  });
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncNote, setSyncNote] = useState<string | null>(null);
+  const [showFormula, setShowFormula] = useState(false);
+  const [calFollowFilters, setCalFollowFilters] = useState(true);
 
   const bounds = useMemo(() => monthBounds(anchor), [anchor]);
 
@@ -74,25 +205,55 @@ export default function EarningsPage() {
     void load();
   }, [load]);
 
-  const shown = useMemo(() => {
-    if (qFilter === "all") return events;
-    if (qFilter === "unrated") return events.filter((e) => !e.quality);
-    return events.filter((e) => e.quality === qFilter);
-  }, [events, qFilter]);
+  const sectors = useMemo(() => {
+    const s = new Set<string>();
+    for (const e of events) if (e.sector) s.add(e.sector);
+    return Array.from(s).sort();
+  }, [events]);
+
+  const filtersActive =
+    qFilter !== "all" ||
+    salesBand !== "any" ||
+    opmBand !== "any" ||
+    sectorFilter !== "all" ||
+    mcapBand !== "any" ||
+    statusBand !== "all";
+
+  const filtered = useMemo(() => {
+    return events.filter((e) => {
+      if (statusBand === "filed" && e.status === "scheduled") return false;
+      if (statusBand === "upcoming" && e.status !== "scheduled") return false;
+
+      if (qFilter === "upcoming") {
+        if (e.status !== "scheduled") return false;
+      } else if (qFilter === "unrated") {
+        if (e.status === "scheduled" || e.quality) return false;
+      } else if (qFilter !== "all") {
+        if (e.quality !== qFilter) return false;
+      }
+
+      if (!matchSalesBand(e, salesBand)) return false;
+      if (!matchOpmBand(e, opmBand)) return false;
+      if (sectorFilter !== "all" && e.sector !== sectorFilter) return false;
+      if (!matchMcap(e, mcapBand)) return false;
+      return true;
+    });
+  }, [events, qFilter, salesBand, opmBand, sectorFilter, mcapBand, statusBand]);
 
   const byDay = useMemo(() => {
+    const src = calFollowFilters && filtersActive ? filtered : events;
     const map = new Map<string, EarningsEvent[]>();
-    for (const e of shown) {
+    for (const e of src) {
       const list = map.get(e.broadcast_date) ?? [];
       list.push(e);
       map.set(e.broadcast_date, list);
     }
     return map;
-  }, [shown]);
+  }, [events, filtered, calFollowFilters, filtersActive]);
 
   const grid = useMemo(() => {
     const start = new Date(`${bounds.from}T00:00:00`);
-    const pad = (start.getDay() + 6) % 7; // Monday first
+    const pad = (start.getDay() + 6) % 7;
     const days: Array<{ iso: string; n: number } | null> = [];
     for (let i = 0; i < pad; i++) days.push(null);
     const last = new Date(`${bounds.to}T00:00:00`).getDate();
@@ -104,7 +265,33 @@ export default function EarningsPage() {
   }, [bounds.from, bounds.to]);
 
   const shiftMonth = (dir: number) => {
+    setSelectedDay(null);
     setAnchor((a) => new Date(a.getFullYear(), a.getMonth() + dir, 1));
+  };
+
+  const tableRows = useMemo(() => {
+    const base = selectedDay
+      ? filtered.filter((e) => e.broadcast_date === selectedDay)
+      : filtered;
+    const dir = sort.dir === "asc" ? 1 : -1;
+    return [...base].sort((a, b) => {
+      const av = sortValue(a, sort.key);
+      const bv = sortValue(b, sort.key);
+      if (typeof av === "string" && typeof bv === "string") {
+        return av.localeCompare(bv) * dir;
+      }
+      return ((av as number) - (bv as number)) * dir;
+    });
+  }, [filtered, selectedDay, sort]);
+
+  const expandPct = expanderShare(counts);
+  const filed = counts.filed ?? 0;
+  const upcoming = counts.upcoming ?? 0;
+
+  const clickSort = (key: SortKey) => {
+    setSort((s) =>
+      s.key === key ? { key, dir: s.dir === "desc" ? "asc" : "desc" } : { key, dir: "desc" }
+    );
   };
 
   const sync = async () => {
@@ -127,270 +314,532 @@ export default function EarningsPage() {
     }
   };
 
+  const Th = ({
+    k,
+    label,
+    num: isNum,
+    title,
+  }: {
+    k: SortKey;
+    label: string;
+    num?: boolean;
+    title?: string;
+  }) => {
+    const on = sort.key === k;
+    return (
+      <th
+        className={`${isNum ? "num" : ""} cursor-pointer select-none hover:text-primary`}
+        title={title}
+        onClick={() => clickSort(k)}
+      >
+        {label}
+        {on ? (sort.dir === "desc" ? " ↓" : " ↑") : ""}
+      </th>
+    );
+  };
+
   return (
     <AppShell dense>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <button type="button" className="rounded-lg border border-border px-2 py-1 text-sm" onClick={() => shiftMonth(-1)}>
-            ←
-          </button>
-          <span className="font-mono text-sm font-semibold">{bounds.label}</span>
-          <button type="button" className="rounded-lg border border-border px-2 py-1 text-sm" onClick={() => shiftMonth(1)}>
-            →
-          </button>
+      <div
+        className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5"
+        style={{ background: "var(--charcoal)", color: "#fff" }}
+      >
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">
+          Earnings
+        </span>
+
+        <div className="flex overflow-hidden rounded-md border border-white/15">
+          {(
+            [
+              ["filed", "Filed"],
+              ["docs", "PPT / call"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className="px-2.5 py-1.5 text-[12px] font-semibold"
+              style={chromePill(tab === id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-md border border-border p-0.5">
-            {(
-              [
-                ["filed", "Filed"],
-                ["docs", "PPT / call"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className="rounded px-2 py-0.5 text-[11px] font-semibold"
-                style={{
-                  background: tab === id ? "var(--accent)" : "transparent",
-                  color: tab === id ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => void sync()}
-            disabled={syncing}
-            className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink disabled:opacity-50"
-          >
-            {syncing ? "Pulling NSE…" : "Pull filings"}
-          </button>
+
+        <button
+          type="button"
+          onClick={() => void sync()}
+          disabled={syncing}
+          className="rounded-md px-2.5 py-1.5 text-[12px] font-semibold disabled:opacity-50"
+          style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+        >
+          {syncing ? "Pulling…" : "Pull filings"}
+        </button>
+
+        <div className="ml-auto">
           <DeskActions
-            symbols={shown.map((e) => e.symbol)}
+            symbols={tableRows.map((e) => e.symbol)}
             onExport={() =>
               downloadCsv(
                 `earnings-${bounds.from}`,
-                ["symbol", "date", "quality", "sales_yoy", "opm_yoy_pp", "sales_cr", "pat_cr", "sector"],
-                shown.map((e) => [
+                [
+                  "symbol",
+                  "name",
+                  "datetime",
+                  "quality",
+                  "why",
+                  "sales_yoy",
+                  "pat_yoy",
+                  "eps_yoy",
+                  "opm_yoy_pp",
+                  "sales_qoq",
+                  "pat_qoq",
+                  "sales_cr",
+                  "pat_cr",
+                  "opm_pct",
+                  "mcap_cr",
+                  "rs",
+                  "pct_52w",
+                  "delivery_pct",
+                  "sector",
+                  "industry",
+                  "source",
+                ],
+                tableRows.map((e) => [
                   e.symbol,
-                  e.broadcast_date,
-                  e.quality,
+                  e.name,
+                  e.broadcast_at ?? e.broadcast_date,
+                  e.status === "scheduled" ? "upcoming" : e.quality,
+                  printWhy(e.sales_yoy, e.opm_yoy_pp),
                   e.sales_yoy,
+                  e.pat_yoy,
+                  e.eps_yoy,
                   e.opm_yoy_pp,
+                  e.sales_qoq,
+                  e.pat_qoq,
                   e.sales_cr,
                   e.pat_cr,
+                  e.opm_pct,
+                  e.market_cap_cr,
+                  e.rs_rating,
+                  e.pct_from_52w_high,
+                  e.delivery_pct,
                   e.sector,
+                  e.industry,
+                  e.source,
                 ])
               )
             }
+            dense
           />
         </div>
       </div>
 
+      {syncNote && <p className="mt-2 font-data text-[11px] text-muted">{syncNote}</p>}
+      {error && <p className="mt-2 text-sm text-down">{error}</p>}
+
       {tab === "docs" && (
-        <section className="mt-4 overflow-hidden rounded-xl border border-border bg-surface">
-          <table className="w-full text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-border text-[10px] uppercase tracking-wide text-muted">
-                <th className="px-3 py-2">Symbol</th>
-                <th className="px-3 py-2">When</th>
-                <th className="px-3 py-2">Kind</th>
-                <th className="px-3 py-2">Title</th>
-                <th className="px-3 py-2">Links</th>
-              </tr>
-            </thead>
-            <tbody>
-              {docs.map((d) => (
-                <tr key={d.nse_url} className="border-b border-border/70">
-                  <td className="px-3 py-1.5 font-data font-semibold">
-                    <StockLink symbol={d.symbol} />
-                  </td>
-                  <td className="px-3 py-1.5 font-data text-[11px] text-muted">
-                    {d.broadcast_at ? d.broadcast_at.slice(0, 16).replace("T", " ") : "—"}
-                  </td>
-                  <td className="px-3 py-1.5 text-[11px] uppercase text-muted">{d.kind}</td>
-                  <td className="max-w-[420px] truncate px-3 py-1.5 text-[12px]" title={d.title}>
-                    {d.title}
-                  </td>
-                  <td className="px-3 py-1.5 text-[11px]">
-                    <a href={d.nse_url} target="_blank" rel="noreferrer" className="text-secondary hover:text-primary">
-                      NSE
-                    </a>
-                    {d.join_url && (
-                      <>
-                        {" · "}
-                        <a href={d.join_url} target="_blank" rel="noreferrer" className="text-secondary hover:text-primary">
-                          Join
-                        </a>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {!docs.length && (
+        <section className="mt-3 flex max-h-[calc(100vh-140px)] flex-col overflow-hidden rounded-xl border border-border bg-surface">
+          <div className="shrink-0 border-b border-border px-3 py-2">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+              Presentations & calls · {bounds.label}
+            </h2>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">
+            <table className="desk-table earnings-blotter">
+              <thead>
                 <tr>
-                  <td colSpan={5} className="px-3 py-6 text-[12px] text-muted">
-                    No presentations / calls this month. Pull filings to scan announcements.
-                  </td>
+                  <th>Symbol</th>
+                  <th>Date · time</th>
+                  <th>Kind</th>
+                  <th>Title</th>
+                  <th>Links</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {docs.map((d) => (
+                  <tr key={d.nse_url} style={{ cursor: "default" }}>
+                    <td>
+                      <StockLink symbol={d.symbol} />
+                    </td>
+                    <td className="font-data text-muted">
+                      {d.broadcast_at
+                        ? fmtBroadcastAt(d.broadcast_at, d.broadcast_at.slice(0, 10), false)
+                        : "—"}
+                    </td>
+                    <td className="text-[12px] uppercase text-muted">{d.kind}</td>
+                    <td className="max-w-[360px] truncate text-[13px]" title={d.title}>
+                      {d.title}
+                    </td>
+                    <td className="text-[12px]">
+                      <a href={d.nse_url} target="_blank" rel="noreferrer" className="text-secondary hover:text-primary">
+                        NSE
+                      </a>
+                      {d.join_url && (
+                        <>
+                          {" · "}
+                          <a href={d.join_url} target="_blank" rel="noreferrer" className="text-secondary hover:text-primary">
+                            Join
+                          </a>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!docs.length && (
+                  <tr style={{ cursor: "default" }}>
+                    <td colSpan={5} className="py-6 text-[13px] text-muted">
+                      No presentations / calls this month. Pull filings to scan announcements.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 
-      {syncNote && <p className="mt-2 text-[12px] text-muted">{syncNote}</p>}
-      {error && <p className="mt-2 text-sm text-down">{error}</p>}
-
       {tab === "filed" && (
-      <>
-      <div className="mt-3 flex flex-wrap gap-2 text-[12px] font-mono">
-        <button
-          type="button"
-          onClick={() => setQFilter("all")}
-          className="rounded-md border border-border px-2 py-0.5"
-          style={{ background: qFilter === "all" ? "var(--accent)" : "transparent" }}
-        >
-          {counts.total ?? 0} filed
-        </button>
-        {QUALITY.map((k) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setQFilter(k)}
-            className="rounded-md border px-2 py-0.5 capitalize"
-            style={{
-              borderColor: Q_COLOR[k],
-              color: Q_COLOR[k],
-              background: qFilter === k ? "var(--bg-selected)" : "transparent",
-            }}
-          >
-            {k} {counts[k] ?? 0}
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => setQFilter("unrated")}
-          className="rounded-md border border-border px-2 py-0.5 text-muted"
-        >
-          no YoY {counts.unrated ?? 0}
-        </button>
-      </div>
-
-      <div className="mt-4 grid grid-cols-7 gap-1.5">
-        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
-          <div key={d} className="px-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
-            {d}
-          </div>
-        ))}
-        {grid.map((cell, i) => {
-          if (!cell) return <div key={`p${i}`} />;
-          const dayEvents = byDay.get(cell.iso) ?? [];
-          return (
-            <div key={cell.iso} className="min-h-[88px] rounded-lg border border-border bg-surface p-1.5">
-              <div className="flex justify-between font-mono text-[11px] text-muted">
-                <span>{cell.n}</span>
-                {dayEvents.length > 0 && <span>{dayEvents.length}</span>}
-              </div>
-              <div className="mt-1 flex flex-wrap gap-0.5">
-                {dayEvents.slice(0, 8).map((e, i) => (
-                  <span
-                    key={`${e.symbol}-${e.broadcast_at ?? e.broadcast_date}-${e.period_end}-${i}`}
-                    className="rounded px-1 font-mono text-[10px]"
-                    style={{
-                      border: `1px solid ${e.quality ? Q_COLOR[e.quality] : "var(--border)"}`,
-                      color: "var(--text-primary)",
-                    }}
-                    title={e.symbol}
-                  >
-                    {e.symbol.slice(0, 8)}
-                  </span>
-                ))}
-                {dayEvents.length > 8 && (
-                  <span className="text-[10px] text-muted">+{dayEvents.length - 8}</span>
-                )}
+        <div className="mt-3 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2">
+            <div className="flex items-baseline gap-2">
+              <span className="font-data text-[18px] font-semibold leading-none text-primary">
+                {expandPct.toFixed(0)}%
+              </span>
+              <span className="text-[10px] text-muted">expanders</span>
+            </div>
+            <div className="h-4 w-px bg-border" />
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-data text-[11px]">
+              {QUALITY.map((k) => (
+                <span key={k} className="text-primary">
+                  <span className="capitalize text-muted">{k}</span> {counts[k] ?? 0}
+                </span>
+              ))}
+              <span className="text-muted">no YoY {counts.unrated ?? 0}</span>
+            </div>
+            <div className="min-w-30 flex-1">
+              <div className="h-1 overflow-hidden rounded-full bg-track">
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-300"
+                  style={{ width: `${expandPct}%`, opacity: 0.6 }}
+                />
               </div>
             </div>
-          );
-        })}
-      </div>
-
-      <div className="mt-5 overflow-x-auto">
-        <table className="w-full min-w-[900px] border-collapse text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-border text-[11px] uppercase tracking-wide text-muted">
-              <th className="py-2 pr-3">Symbol</th>
-              <th className="py-2 pr-3">Date</th>
-              <th className="py-2 pr-3">Period</th>
-              <th className="py-2 pr-3">Tag</th>
-              <th className="py-2 pr-3">Sales YoY</th>
-              <th className="py-2 pr-3">OPM YoY</th>
-              <th className="py-2 pr-3">Sales ₹Cr</th>
-              <th className="py-2 pr-3">PAT ₹Cr</th>
-              <th className="py-2 pr-3">Src</th>
-              <th className="py-2 pr-3">Sector</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && (
-              <tr>
-                <td colSpan={10} className="py-6 text-muted">
-                  Loading…
-                </td>
-              </tr>
-            )}
-            {!loading && shown.length === 0 && (
-              <tr>
-                <td colSpan={10} className="py-6 text-muted">
-                  No NSE broadcasts in this month. Pull filings (last 21 days) while results week is live.
-                </td>
-              </tr>
-            )}
-            {shown.map((e, i) => (
-              <tr
-                key={`${e.symbol}-${e.broadcast_at ?? e.broadcast_date}-${e.period_end}-${e.source}-${i}`}
-                className="border-b border-border/70"
-              >
-                <td className="py-1.5 pr-3 font-mono font-semibold">
-                  <StockLink symbol={e.symbol} />
-                </td>
-                <td className="py-1.5 pr-3 font-mono text-muted">{e.broadcast_date.slice(5)}</td>
-                <td className="py-1.5 pr-3 font-mono text-muted">
-                  {e.fiscal_quarter ?? e.period_end.slice(0, 7)}
-                </td>
-                <td className="py-1.5 pr-3">
-                  <span
-                    className="rounded px-1.5 py-0.5 text-[11px] capitalize"
-                    style={{
-                      color: e.quality ? Q_COLOR[e.quality] : "var(--text-muted)",
-                      border: `1px solid ${e.quality ? Q_COLOR[e.quality] : "var(--border)"}`,
-                    }}
+            <div className="flex flex-wrap gap-1">
+              {FILTER_KEYS.map((k) => {
+                const on = qFilter === k;
+                const label =
+                  k === "all"
+                    ? "all"
+                    : k === "unrated"
+                      ? `no YoY ${counts.unrated ?? 0}`
+                      : k === "upcoming"
+                        ? `upcoming ${counts.upcoming ?? 0}`
+                        : `${k} ${counts[k] ?? 0}`;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setQFilter(k)}
+                    className={`rounded-md border px-2 py-0.5 font-data text-[10px] font-semibold capitalize ${
+                      on ? "is-selected-slab" : ""
+                    } ${k === "upcoming" && !on ? "border-dashed border-border" : "border-border"}`}
+                    style={surfacePill(on)}
                   >
-                    {e.quality ?? "—"}
-                  </span>
-                </td>
-                <td className={`py-1.5 pr-3 font-mono ${e.sales_yoy ? changeClass(e.sales_yoy) : ""}`}>
-                  {yoyPct(e.sales_yoy)}
-                </td>
-                <td className={`py-1.5 pr-3 font-mono ${e.opm_yoy_pp ? changeClass(e.opm_yoy_pp) : ""}`}>
-                  {pp(e.opm_yoy_pp)}
-                </td>
-                <td className="py-1.5 pr-3 font-mono">{e.sales_cr ?? "—"}</td>
-                <td className="py-1.5 pr-3 font-mono">{e.pat_cr ?? "—"}</td>
-                <td className="py-1.5 pr-3 font-mono text-[11px] text-muted">{e.source}</td>
-                <td className="py-1.5 pr-3 text-muted">{e.sector ?? "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {formula && <p className="mt-3 max-w-3xl text-[11px] leading-relaxed text-muted">{formula}</p>}
-      </>
+                    {label}
+                  </button>
+                );
+              })}
+              {selectedDay && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDay(null)}
+                  className="rounded-md border border-border px-2 py-0.5 font-data text-[10px] text-secondary hover:text-primary"
+                >
+                  Clear day ×
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Table filter bank — owns the blotter; calendar can follow */}
+          <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border bg-surface px-3 py-2">
+            <FilterSelect
+              label="Status"
+              value={statusBand}
+              onChange={(v) => setStatusBand(v as StatusBand)}
+              options={[
+                ["all", "All"],
+                ["filed", "Filed"],
+                ["upcoming", "Upcoming"],
+              ]}
+            />
+            <FilterSelect
+              label="Sales YoY"
+              value={salesBand}
+              onChange={(v) => setSalesBand(v as SalesBand)}
+              options={[
+                ["any", "Any"],
+                ["up", "> 0"],
+                ["strong", "≥ 10%"],
+                ["weak", "≤ −5%"],
+              ]}
+            />
+            <FilterSelect
+              label="OPM Δ"
+              value={opmBand}
+              onChange={(v) => setOpmBand(v as OpmBand)}
+              options={[
+                ["any", "Any"],
+                ["up", "> 0"],
+                ["strong", "≥ +1pp"],
+                ["weak", "≤ −1pp"],
+              ]}
+            />
+            <FilterSelect
+              label="Mcap ₹Cr"
+              value={mcapBand}
+              onChange={(v) => setMcapBand(v as McapBand)}
+              options={[
+                ["any", "Any"],
+                ["500", "≥ 500"],
+                ["1000", "≥ 1,000"],
+                ["5000", "≥ 5,000"],
+                ["10000", "≥ 10,000"],
+              ]}
+            />
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sector</span>
+              <select
+                value={sectorFilter}
+                onChange={(e) => setSectorFilter(e.target.value)}
+                className="rounded-md border border-border bg-page px-2 py-1 font-data text-[12px]"
+              >
+                <option value="all">All</option>
+                {sectors.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ml-auto flex items-center gap-2 pb-1 text-[11px] text-secondary">
+              <input
+                type="checkbox"
+                checked={calFollowFilters}
+                onChange={(e) => setCalFollowFilters(e.target.checked)}
+              />
+              Calendar follows table filters
+            </label>
+            {filtersActive && (
+              <button
+                type="button"
+                className="rounded-md border border-border px-2 py-1 text-[11px] text-secondary hover:text-primary"
+                onClick={() => {
+                  setQFilter("all");
+                  setSalesBand("any");
+                  setOpmBand("any");
+                  setSectorFilter("all");
+                  setMcapBand("any");
+                  setStatusBand("all");
+                }}
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
+
+          {loading ? (
+            <DeskLoader label="Loading calendar" />
+          ) : (
+            <EarningsMonthCalendar
+              label={bounds.label}
+              from={bounds.from}
+              grid={grid}
+              byDay={byDay}
+              selectedDay={selectedDay}
+              onSelectDay={setSelectedDay}
+              onShiftMonth={(d) => shiftMonth(d)}
+              filed={filed}
+              upcoming={upcoming}
+            />
+          )}
+
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface lg:max-h-[min(560px,calc(100vh-380px))]">
+            <div className="shrink-0 border-b border-border px-3 py-2">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                {selectedDay ? `${selectedDay} · ` : ""}
+                Blotter · {tableRows.length}
+                {filtersActive ? " · filtered" : ""}
+              </h2>
+              <p className="text-[11px] text-muted">
+                Tag = sales YoY + OPM Δ · Why shows those two · click headers to sort · green/red only on signed %
+              </p>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto">
+              {!loading && (
+                <table className="desk-table earnings-blotter">
+                  <thead>
+                    <tr>
+                      <Th k="symbol" label="Symbol" />
+                      <th>Name</th>
+                      <Th k="when" label="Date · time" title="NSE broadcast IST" />
+                      <th>Qtr</th>
+                      <Th k="tag" label="Tag" title="print_quality(sales YoY, OPM Δ)" />
+                      <th title="Sales YoY · OPM Δ that drove the tag">Why</th>
+                      <Th k="sales_yoy" label="Sales YoY" num />
+                      <Th k="pat_yoy" label="PAT YoY" num />
+                      <Th k="eps_yoy" label="EPS YoY" num />
+                      <Th k="opm_yoy" label="OPM Δ" num title="YoY change in OPM, percentage points" />
+                      <Th k="sales_qoq" label="Sales QoQ" num />
+                      <Th k="pat_qoq" label="PAT QoQ" num />
+                      <Th k="opm_pct" label="OPM %" num />
+                      <Th k="sales_cr" label="Sales ₹Cr" num />
+                      <Th k="pat_cr" label="PAT ₹Cr" num />
+                      <Th k="mcap" label="Mcap" num />
+                      <Th k="rs" label="RS" num />
+                      <Th k="vs52w" label="vs 52W" num />
+                      <Th k="deliv" label="Deliv%" num />
+                      <Th k="sector" label="Sector" />
+                      <th>Industry</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tableRows.length === 0 && (
+                      <tr style={{ cursor: "default" }}>
+                        <td colSpan={21} className="py-6 text-muted">
+                          {selectedDay
+                            ? "No filings match these filters on the selected day."
+                            : filtersActive
+                              ? "No filings match these filters."
+                              : "No NSE broadcasts in this month. Pull filings while results week is live."}
+                        </td>
+                      </tr>
+                    )}
+                    {tableRows.map((e, i) => {
+                      const upcomingRow = e.status === "scheduled";
+                      return (
+                        <tr
+                          key={`${e.symbol}-${e.broadcast_at ?? e.broadcast_date}-${e.period_end}-${e.source}-${i}`}
+                          style={{ cursor: "default" }}
+                          className={upcomingRow ? "opacity-80" : undefined}
+                        >
+                          <td>
+                            <StockLink symbol={e.symbol} />
+                          </td>
+                          <td className="max-w-40 truncate text-secondary" title={e.name}>
+                            {e.name}
+                          </td>
+                          <td className="font-data text-muted whitespace-nowrap">
+                            {upcomingRow ? (
+                              <span className="italic">{fmtBroadcastAt(e.broadcast_at, e.broadcast_date, true)}</span>
+                            ) : (
+                              fmtBroadcastAt(e.broadcast_at, e.broadcast_date, false)
+                            )}
+                          </td>
+                          <td className="font-data text-muted">
+                            {upcomingRow ? "—" : (e.fiscal_quarter ?? e.period_end.slice(0, 7))}
+                          </td>
+                          <td className="font-data capitalize text-secondary">
+                            {upcomingRow ? (
+                              <span className="italic text-muted">upcoming</span>
+                            ) : (
+                              (e.quality ?? "—")
+                            )}
+                          </td>
+                          <td className="font-data text-[11px] text-muted whitespace-nowrap">
+                            {upcomingRow ? "—" : printWhy(e.sales_yoy, e.opm_yoy_pp)}
+                          </td>
+                          <td className={`num font-data ${e.sales_yoy ? changeClass(e.sales_yoy) : "text-muted"}`}>
+                            {upcomingRow ? "—" : yoyPct(e.sales_yoy)}
+                          </td>
+                          <td className={`num font-data ${e.pat_yoy ? changeClass(e.pat_yoy) : "text-muted"}`}>
+                            {upcomingRow ? "—" : yoyPct(e.pat_yoy)}
+                          </td>
+                          <td className={`num font-data ${e.eps_yoy ? changeClass(e.eps_yoy) : "text-muted"}`}>
+                            {upcomingRow ? "—" : yoyPct(e.eps_yoy)}
+                          </td>
+                          <td className={`num font-data ${e.opm_yoy_pp ? changeClass(e.opm_yoy_pp) : "text-muted"}`}>
+                            {upcomingRow ? "—" : pp(e.opm_yoy_pp)}
+                          </td>
+                          <td className={`num font-data ${e.sales_qoq ? changeClass(e.sales_qoq) : "text-muted"}`}>
+                            {upcomingRow ? "—" : yoyPct(e.sales_qoq)}
+                          </td>
+                          <td className={`num font-data ${e.pat_qoq ? changeClass(e.pat_qoq) : "text-muted"}`}>
+                            {upcomingRow ? "—" : yoyPct(e.pat_qoq)}
+                          </td>
+                          <td className="num font-data">
+                            {upcomingRow || e.opm_pct == null ? "—" : `${parseFloat(e.opm_pct).toFixed(1)}%`}
+                          </td>
+                          <td className="num font-data">{upcomingRow ? "—" : fmtCr(e.sales_cr)}</td>
+                          <td className="num font-data">{upcomingRow ? "—" : fmtCr(e.pat_cr)}</td>
+                          <td className="num font-data">{fmtMcap(e.market_cap_cr)}</td>
+                          <td className="num font-data">{e.rs_rating ?? "—"}</td>
+                          <td
+                            className={`num font-data ${
+                              e.pct_from_52w_high ? changeClass(e.pct_from_52w_high) : "text-muted"
+                            }`}
+                          >
+                            {e.pct_from_52w_high != null ? fmtPct(e.pct_from_52w_high) : "—"}
+                          </td>
+                          <td className="num font-data text-muted">
+                            {e.delivery_pct != null ? `${parseFloat(e.delivery_pct).toFixed(0)}%` : "—"}
+                          </td>
+                          <td className="max-w-28 truncate text-muted">{e.sector ?? "—"}</td>
+                          <td className="max-w-32 truncate text-muted">{e.industry ?? "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+
+          {formula && (
+            <div className="text-[11px] text-muted">
+              <button
+                type="button"
+                className="font-semibold uppercase tracking-wide hover:text-primary"
+                onClick={() => setShowFormula((v) => !v)}
+              >
+                {showFormula ? "Hide" : "Show"} grade formula
+              </button>
+              {showFormula && <p className="mt-1 max-w-3xl leading-relaxed">{formula}</p>}
+            </div>
+          )}
+        </div>
       )}
     </AppShell>
+  );
+}
+
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: [string, string][];
+}) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="rounded-md border border-border bg-page px-2 py-1 font-data text-[12px]"
+      >
+        {options.map(([v, lab]) => (
+          <option key={v} value={v}>
+            {lab}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from datetime import time as dtime
@@ -17,6 +18,8 @@ WARM_URL = "https://www.nseindia.com/companies-listing/corporate-filings-financi
 RESULTS_URL = "https://www.nseindia.com/api/corporates-financial-results"
 ANN_URL = "https://www.nseindia.com/api/corporate-announcements"
 ANN_WARM = "https://www.nseindia.com/companies-listing/corporate-filings-announcements"
+
+_RESULTS_TEXT = re.compile(r"financial result|quarter ended|un-?audited|audited financial", re.I)
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +212,70 @@ class NseFilingsClient:
                     seq_number=str(row["seq_id"]) if row.get("seq_id") is not None else None,
                     consolidated=True,
                     relating_to=row.get("attchmntText"),
+                )
+            )
+        return out
+
+    def list_board_meeting_results(self, since: date) -> list[NseResultFiling]:
+        """'Outcome of Board Meeting' announcements whose text names a results
+        period (most companies still file results this way, not just the
+        'Integrated Filing- Financial' wire). These are PDF-only (no XBRL) —
+        callers get NseFilingsError('pdf-not-xbrl') on download, which the
+        results service already treats as "record the filing, no numeric
+        levels" (same fallback as any other non-XBRL filing)."""
+        today = date.today()
+        qs = (
+            f"index=equities&from_date={since.strftime('%d-%m-%Y')}"
+            f"&to_date={today.strftime('%d-%m-%Y')}"
+        )
+        with httpx.Client(
+            headers={**self._headers, "Referer": ANN_WARM},
+            follow_redirects=True,
+            timeout=self._timeout,
+        ) as client:
+            self._warmed = False
+            for url in ("https://www.nseindia.com", ANN_WARM):
+                try:
+                    client.get(url)
+                except httpx.HTTPError:
+                    pass
+            resp = client.get(f"{ANN_URL}?{qs}")
+            if resp.status_code in {401, 403}:
+                client.get("https://www.nseindia.com")
+                resp = client.get(f"{ANN_URL}?{qs}")
+            if resp.status_code != 200:
+                raise NseFilingsError(f"announcements HTTP {resp.status_code}")
+            raw = resp.json()
+        if not isinstance(raw, list):
+            raise NseFilingsError("announcements unexpected shape")
+        out: list[NseResultFiling] = []
+        for row in raw:
+            desc = (row.get("desc") or "").strip().lower()
+            if desc != "outcome of board meeting":
+                continue
+            text = row.get("attchmntText") or ""
+            if not _RESULTS_TEXT.search(text):
+                continue
+            symbol = (row.get("symbol") or "").strip().upper()
+            att = (row.get("attchmntFile") or "").strip()
+            if not symbol or not att:
+                continue
+            b_at = _parse_broadcast(row.get("an_dt") or row.get("exchdisstime"))
+            period_end = _parse_period_from_text(text)
+            if period_end is None and b_at is not None:
+                period_end = infer_quarter_end(b_at.date())
+            if period_end is None:
+                continue
+            out.append(
+                NseResultFiling(
+                    symbol=symbol,
+                    period_end=period_end,
+                    period_type="Q",
+                    broadcast_at=b_at,
+                    xbrl_url=att,
+                    seq_number=str(row["seq_id"]) if row.get("seq_id") is not None else None,
+                    consolidated=True,
+                    relating_to=text,
                 )
             )
         return out

@@ -44,11 +44,10 @@ export function MarketHealth({ compact }: { compact?: boolean }) {
                 key={id}
                 type="button"
                 onClick={() => setUni(id)}
-                className="rounded px-2 py-0.5 text-[11px] font-semibold"
-                style={{
-                  background: on ? "var(--accent)" : "transparent",
-                  color: on ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
+                className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                  on ? "is-selected-slab" : ""
+                }`}
+                style={on ? undefined : { color: "var(--text-secondary)" }}
               >
                 {label}
               </button>

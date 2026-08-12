@@ -53,6 +53,9 @@ class SymbolMetaModel(Base):
     source: Mapped[str] = mapped_column(String(64), nullable=False, default="tradingview")
     # Yahoo / fundamentals enrichment (does not replace Screener taxonomy)
     market_cap_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True, index=True)
+    issued_shares: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    nse_mcap_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    mcap_divergence_pct: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
     shares_outstanding: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     float_shares: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     enterprise_value_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
@@ -65,6 +68,9 @@ class SymbolMetaModel(Base):
     yahoo_industry: Mapped[str | None] = mapped_column(String(128), nullable=True)
     fundamentals_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
     fundamentals_asof: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    held_insiders_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    held_institutions_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    is_fno: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -92,6 +98,9 @@ class DailyPriceModel(Base):
     volume: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     prev_close: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
     change_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    adj_factor: Mapped[float] = mapped_column(Numeric(18, 10), nullable=False, default=1)
+    delivery_qty: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    delivery_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     symbol: Mapped[SymbolModel] = relationship(back_populates="prices")
@@ -119,6 +128,8 @@ class DailyMetricsModel(Base):
     peer_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
     peer_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     close: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
+    acc_dis: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    acc_dis_ratio: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -300,6 +311,182 @@ class FiiDailyModel(Base):
     dii_net_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     provisional: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="nse")
+
+
+class CorpActionModel(Base):
+    __tablename__ = "corp_actions"
+    __table_args__ = (
+        UniqueConstraint("symbol", "ex_date", "kind", "raw_subject", name="uq_corp_actions_row"),
+        Index("ix_corp_actions_symbol_ex", "symbol", "ex_date"),
+        Index("ix_corp_actions_ex", "ex_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    symbol_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("symbols.id", ondelete="SET NULL"), nullable=True
+    )
+    ex_date: Mapped[date] = mapped_column(Date, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    ratio_num: Mapped[float | None] = mapped_column(Numeric(18, 6), nullable=True)
+    ratio_den: Mapped[float | None] = mapped_column(Numeric(18, 6), nullable=True)
+    face_from: Mapped[float | None] = mapped_column(Numeric(18, 6), nullable=True)
+    face_to: Mapped[float | None] = mapped_column(Numeric(18, 6), nullable=True)
+    cash_amount: Mapped[float | None] = mapped_column(Numeric(18, 6), nullable=True)
+    issue_price: Mapped[float | None] = mapped_column(Numeric(18, 6), nullable=True)
+    price_factor: Mapped[float] = mapped_column(Numeric(18, 10), nullable=False)
+    raw_subject: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="tej")
+
+
+class FnoDailyModel(Base):
+    __tablename__ = "fno_daily"
+    __table_args__ = (
+        UniqueConstraint("trade_date", "symbol", name="uq_fno_daily_date_symbol"),
+        Index("ix_fno_daily_symbol_date", "symbol", "trade_date"),
+    )
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    symbol_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("symbols.id", ondelete="CASCADE"), primary_key=True
+    )
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    futures_oi: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    options_oi: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    total_oi: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    futures_oi_chg: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    options_oi_chg: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    call_oi: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    put_oi: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    in_ban: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # % of near+next-month futures OI already in the next-month contract, and
+    # the max-pain strike/expiry for the nearest options expiry -- both
+    # derived from the same UDiFF bhavcopy row already fetched for OI, see
+    # fno.py's _rollover_pct/_max_pain.
+    rollover_pct: Mapped[float | None] = mapped_column(Numeric(6, 2), nullable=True)
+    max_pain_strike: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    max_pain_expiry: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class ShareholdingPeriodModel(Base):
+    """NSE Shareholding Pattern (SHP), historized per quarter — not overwritten."""
+
+    __tablename__ = "shareholding_period"
+    __table_args__ = (
+        UniqueConstraint("symbol_id", "period_end", name="uq_shp_symbol_period"),
+        Index("ix_shp_symbol_period", "symbol_id", "period_end"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    symbol_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("symbols.id", ondelete="CASCADE"), nullable=False
+    )
+    period_end: Mapped[date] = mapped_column(Date, nullable=False)
+    broadcast_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # All *_pct fields are 0-100 (percent), matching delivery_pct / held_insiders_pct convention.
+    promoter_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    promoter_pledge_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    fii_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    dii_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    public_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    non_institutions_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    # Distinct entity counts, straight from the filing's own NumberOfShareholders
+    # fact per institutional sub-category -- not derived/estimated. See
+    # shp_xbrl.py's holder_count() for the aggregate-vs-sum-of-components logic.
+    fii_holder_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    dii_holder_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    xbrl_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BoardMeetingModel(Base):
+    """NSE 'Board Meeting Intimation' — real, official forward-looking results
+    dates a company itself announced (not predicted/inferred). Refreshed on
+    every poll; re-fetching a forward window keeps reschedules current."""
+
+    __tablename__ = "board_meetings"
+    __table_args__ = (
+        UniqueConstraint("symbol_id", "meeting_date", name="uq_board_meeting_symbol_date"),
+        Index("ix_board_meeting_date", "meeting_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    symbol_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("symbols.id", ondelete="CASCADE"), nullable=False
+    )
+    meeting_date: Mapped[date] = mapped_column(Date, nullable=False)
+    purpose: Mapped[str] = mapped_column(String(256), nullable=False)
+    announced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attachment_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class InsiderTradeModel(Base):
+    """SEBI PIT Regulation 7 disclosures (promoter/insider share transactions)
+    -- official NSE `corporates-pit` feed, not a derived/predicted signal.
+    `nse_disclosure_id` (NSE's own `did`) is the natural key; rows are
+    immutable filings so this is insert-only (upsert only guards re-polling
+    the same window twice), unlike SHP's per-period historization."""
+
+    __tablename__ = "insider_trades"
+    __table_args__ = (
+        UniqueConstraint("nse_disclosure_id", name="uq_insider_trade_disclosure_id"),
+        Index("ix_insider_trade_symbol_date", "symbol_id", "intimation_date"),
+        Index("ix_insider_trade_date", "intimation_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    symbol_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("symbols.id", ondelete="CASCADE"), nullable=False
+    )
+    nse_disclosure_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    acquirer_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    person_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    transaction_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    acq_mode: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    security_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # NSE's `buyQuantity`/`buyValue`/`sellquantity`/`sellValue` fields are
+    # always 0 on this feed for Reg 7(2) rows -- the real transaction size is
+    # `secAcq`/`secVal` (quantity/value of the disclosed transaction,
+    # direction given by `transaction_type`), verified against live NSE data.
+    security_quantity: Mapped[float | None] = mapped_column(Numeric(20, 2), nullable=True)
+    security_value: Mapped[float | None] = mapped_column(Numeric(20, 2), nullable=True)
+    before_shares_no: Mapped[float | None] = mapped_column(Numeric(20, 2), nullable=True)
+    before_shares_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    after_shares_no: Mapped[float | None] = mapped_column(Numeric(20, 2), nullable=True)
+    after_shares_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    intimation_date: Mapped[date] = mapped_column(Date, nullable=False)
+    filed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    xbrl_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SectorIndexModel(Base):
+    """Equal-weight synthetic index per NSE Sector (~22) or Screener industry
+    (~58), from taxonomy.py, one row per trading day. Cap-segment benchmarks
+    (Nifty 50/500/Midcap150/Smallcap250, same computation) stored under
+    level='benchmark' so they're methodologically consistent with the sector
+    legs, not a different official index series -- lets Sector Rotation
+    (RS-Ratio/RS-Momentum) compare apples to apples over years of history
+    instead of index_prices' ~1 month.
+
+    `level` is part of the primary key (not just `sector`+`trading_date`)
+    because real name collisions exist between the NSE-sector and
+    Screener-industry taxonomies (e.g. "Construction", "Power" appear at
+    both levels) -- see migration 015."""
+
+    __tablename__ = "sector_index_daily"
+    __table_args__ = (
+        Index("ix_sector_index_level_date", "level", "trading_date"),
+    )
+
+    level: Mapped[str] = mapped_column(String(16), primary_key=True, default="sector")
+    sector: Mapped[str] = mapped_column(String(128), primary_key=True)
+    trading_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    index_value: Mapped[float] = mapped_column(Numeric(18, 6), nullable=False)
+    member_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class SyncRunModel(Base):

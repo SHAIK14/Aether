@@ -14,7 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.persistence.models import (
     DailyMetricsModel,
     DailyPriceModel,
+    FnoDailyModel,
     FundamentalsPeriodModel,
+    InsiderTradeModel,
+    ShareholdingPeriodModel,
     SymbolMetaModel,
     SymbolModel,
 )
@@ -86,6 +89,20 @@ CLAUSE_IDS = frozenset(
         "year_eps_up",
         "sales_cagr_min",
         "opm_ttm_min",
+        "delivery_pct_min",
+        "mcap_div_max",
+        "acc_dis_min",
+        "is_fno",
+        "pledge_pct_max",
+        "pcr_min",
+        "pcr_max",
+        "fno_ban",
+        "inst_qoq_min",
+        "insider_net_90d_min",
+        "rollover_pct_min",
+        "max_pain_dist_pct_max",
+        "fii_holder_min",
+        "dii_holder_min",
     }
 )
 
@@ -102,8 +119,13 @@ def _yoy(now: Decimal | None, then: Decimal | None) -> Decimal | None:
     return (now / then) - Decimal(1)
 
 
+_MIN_SALES_CR = Decimal("1")
+
+
 def _opm(sales: Decimal | None, op: Decimal | None) -> Decimal | None:
-    if sales is None or op is None or sales == 0:
+    # Below ~₹1 Cr quarterly sales, op/sales is numerically unstable — undefined,
+    # not just small. See earnings_calendar_service._opm for the same fix.
+    if sales is None or op is None or abs(sales) < _MIN_SALES_CR:
         return None
     return (op / sales) * Decimal("100")
 
@@ -178,6 +200,19 @@ class ScanHit:
     roe: Decimal | None
     roce: Decimal | None
     de: Decimal | None
+    delivery_pct: Decimal | None = None
+    mcap_divergence_pct: Decimal | None = None
+    acc_dis: str | None = None
+    is_fno: bool | None = None
+    promoter_pledge_pct: Decimal | None = None
+    pcr: Decimal | None = None
+    fno_ban: bool | None = None
+    inst_qoq_pp: Decimal | None = None
+    insider_net_90d_cr: Decimal | None = None
+    rollover_pct: Decimal | None = None
+    max_pain_strike: Decimal | None = None
+    fii_holder_count: int | None = None
+    dii_holder_count: int | None = None
 
 
 @dataclass(slots=True)
@@ -241,9 +276,12 @@ class ScannerService:
                 raise ValueError(f"unknown index universe: {index}")
             base = [(sid, row) for sid, row in base if sid in ids]
         prints = await self._prints({sid for sid, _ in base})
+        shp = await self._shp({sid for sid, _ in base})
+        fno = await self._fno({sid for sid, _ in base})
+        insider = await self._insider({sid for sid, _ in base})
         hits: list[ScanHit] = []
         for sid, row in base:
-            feat = prints.get(sid, {})
+            feat = {**prints.get(sid, {}), **shp.get(sid, {}), **fno.get(sid, {}), **insider.get(sid, {})}
             if not groups_match(groups, row, feat):
                 continue
             hits.append(_hit(row, feat))
@@ -274,7 +312,7 @@ class ScannerService:
             return {}
         rows = (
             await self._session.execute(
-                select(DailyPriceModel.symbol_id, DailyPriceModel.close).where(
+                select(DailyPriceModel.symbol_id, (DailyPriceModel.close * DailyPriceModel.adj_factor)).where(
                     DailyPriceModel.trading_date == day
                 )
             )
@@ -309,8 +347,8 @@ class ScannerService:
         hilo = (
             select(
                 DailyPriceModel.symbol_id.label("sid"),
-                func.max(DailyPriceModel.high).label("h52"),
-                func.min(DailyPriceModel.low).label("l52"),
+                func.max(DailyPriceModel.high * DailyPriceModel.adj_factor).label("h52"),
+                func.min(DailyPriceModel.low * DailyPriceModel.adj_factor).label("l52"),
             )
             .where(DailyPriceModel.trading_date >= start)
             .where(DailyPriceModel.trading_date <= asof)
@@ -345,6 +383,8 @@ class ScannerService:
                 SymbolMetaModel.beta,
                 SymbolMetaModel.float_shares,
                 SymbolMetaModel.shares_outstanding,
+                SymbolMetaModel.mcap_divergence_pct,
+                SymbolMetaModel.is_fno,
                 DailyMetricsModel.close,
                 DailyMetricsModel.rs_rating,
                 DailyMetricsModel.peer_rank,
@@ -352,10 +392,12 @@ class ScannerService:
                 DailyMetricsModel.ema_50,
                 DailyMetricsModel.sma_50,
                 DailyMetricsModel.sma_200,
+                DailyMetricsModel.acc_dis,
                 DailyPriceModel.change_pct,
                 DailyPriceModel.volume,
                 DailyPriceModel.open,
                 DailyPriceModel.prev_close,
+                DailyPriceModel.delivery_pct,
                 hilo.c.h52,
                 hilo.c.l52,
                 vol20.c.v20,
@@ -444,6 +486,10 @@ class ScannerService:
                             and sma200 is not None
                             and ema20 >= ema50 >= sma200
                         ),
+                        "deliv": _d(r.delivery_pct),
+                        "mcap_div": _d(r.mcap_divergence_pct),
+                        "acc_dis": r.acc_dis,
+                        "is_fno": bool(r.is_fno) if r.is_fno is not None else False,
                     },
                 )
             )
@@ -461,6 +507,87 @@ class ScannerService:
         for row in rows:
             by.setdefault(row.symbol_id, []).append(row)
         return {sid: _print_feat(plist) for sid, plist in by.items()}
+
+    async def _shp(self, ids: set[UUID]) -> dict[UUID, dict]:
+        """Latest + prior NSE Shareholding Pattern rows per symbol (pledge_pct,
+        QoQ institutional sponsorship change)."""
+        if not ids:
+            return {}
+        rows = (
+            await self._session.execute(
+                select(ShareholdingPeriodModel).where(ShareholdingPeriodModel.symbol_id.in_(ids))
+            )
+        ).scalars().all()
+        by_sym: dict[UUID, list[ShareholdingPeriodModel]] = {}
+        for row in rows:
+            by_sym.setdefault(row.symbol_id, []).append(row)
+        out: dict[UUID, dict] = {}
+        for sid, plist in by_sym.items():
+            plist.sort(key=lambda r: r.period_end, reverse=True)
+            cur = plist[0]
+            prior = plist[1] if len(plist) > 1 else None
+            inst_qoq = None
+            if prior is not None:
+                cur_inst = (_d(cur.fii_pct) or Decimal(0)) + (_d(cur.dii_pct) or Decimal(0))
+                prior_inst = (_d(prior.fii_pct) or Decimal(0)) + (_d(prior.dii_pct) or Decimal(0))
+                inst_qoq = cur_inst - prior_inst
+            out[sid] = {
+                "pledge_pct": _d(cur.promoter_pledge_pct),
+                "shp_promoter_pct": _d(cur.promoter_pct),
+                "inst_qoq_pp": inst_qoq,
+                "fii_holder_count": cur.fii_holder_count,
+                "dii_holder_count": cur.dii_holder_count,
+            }
+        return out
+
+    async def _insider(self, ids: set[UUID]) -> dict[UUID, dict]:
+        """Net insider/promoter buy value (PIT Reg. 7 disclosures), trailing 90 days, in Cr."""
+        if not ids:
+            return {}
+        window_start = date.today() - timedelta(days=90)
+        rows = (
+            await self._session.execute(
+                select(
+                    InsiderTradeModel.symbol_id,
+                    InsiderTradeModel.transaction_type,
+                    InsiderTradeModel.security_value,
+                )
+                .where(InsiderTradeModel.symbol_id.in_(ids))
+                .where(InsiderTradeModel.intimation_date >= window_start)
+                .where(InsiderTradeModel.transaction_type.in_(("Buy", "Sell")))
+            )
+        ).all()
+        net: dict[UUID, Decimal] = {}
+        for sid, ttype, value in rows:
+            v = _d(value) or Decimal(0)
+            signed = v if ttype == "Buy" else -v
+            net[sid] = net.get(sid, Decimal(0)) + signed
+        return {sid: {"insider_net_90d_cr": val / Decimal(1_00_00_000)} for sid, val in net.items()}
+
+    async def _fno(self, ids: set[UUID]) -> dict[UUID, dict]:
+        """Latest F&O OI row per symbol (PCR etc)."""
+        if not ids:
+            return {}
+        rows = (
+            await self._session.execute(
+                select(FnoDailyModel).where(FnoDailyModel.symbol_id.in_(ids))
+            )
+        ).scalars().all()
+        latest: dict[UUID, FnoDailyModel] = {}
+        for row in rows:
+            cur = latest.get(row.symbol_id)
+            if cur is None or row.trade_date > cur.trade_date:
+                latest[row.symbol_id] = row
+        out: dict[UUID, dict] = {}
+        for sid, r in latest.items():
+            pcr = (_d(r.put_oi) / _d(r.call_oi)) if r.call_oi else None
+            out[sid] = {
+                "pcr": pcr,
+                "fno_ban": bool(r.in_ban),
+                "rollover_pct": _d(r.rollover_pct),
+                "max_pain_strike": _d(r.max_pain_strike),
+            }
+        return out
 
 
 def _best(rows: list[FundamentalsPeriodModel], ptype: str) -> list[FundamentalsPeriodModel]:
@@ -529,7 +656,10 @@ def _print_feat(rows: list[FundamentalsPeriodModel]) -> dict:
     opm_ttm = (ttm_op / ttm_s * Decimal("100")) if last4 and ttm_s else None
     y_sales = [s for y in ys if (s := _d(y.sales_cr)) is not None]
     cagr = None
-    if len(y_sales) >= 3 and y_sales[0] > 0:
+    # Same undefined-CAGR case as stock_dossier_service._cagr: a negative
+    # end value makes float ** fractional return a complex number, and
+    # Decimal(str(complex)) then raises InvalidOperation. Guard both ends.
+    if len(y_sales) >= 3 and y_sales[0] > 0 and y_sales[-1] > 0:
         years = len(y_sales) - 1
         cagr = Decimal(str((float(y_sales[-1] / y_sales[0]) ** (1 / years) - 1) * 100))
     return {
@@ -768,6 +898,53 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             return feat.get("sales_cagr") is not None and feat["sales_cagr"] >= Decimal(str(v or 0))
         case "opm_ttm_min":
             return feat.get("opm_ttm") is not None and feat["opm_ttm"] >= Decimal(str(v or 0))
+        case "delivery_pct_min":
+            return row.get("deliv") is not None and row["deliv"] >= Decimal(str(v or 0))
+        case "mcap_div_max":
+            d = row.get("mcap_div")
+            return d is not None and d <= Decimal(str(v or 0))
+        case "acc_dis_min":
+            letter = (row.get("acc_dis") or "").upper()
+            need = str(v or "C").strip().upper()[:1]
+            order = "ABCDE"
+            if letter not in order or need not in order:
+                return False
+            return order.index(letter) <= order.index(need)
+        case "is_fno":
+            return bool(row.get("is_fno"))
+        case "pledge_pct_max":
+            p = feat.get("pledge_pct")
+            return p is not None and p <= Decimal(str(v or 0))
+        case "pcr_min":
+            p = feat.get("pcr")
+            return p is not None and p >= Decimal(str(v or 0))
+        case "pcr_max":
+            p = feat.get("pcr")
+            return p is not None and p <= Decimal(str(v or 0))
+        case "fno_ban":
+            return bool(feat.get("fno_ban"))
+        case "inst_qoq_min":
+            q = feat.get("inst_qoq_pp")
+            return q is not None and q >= Decimal(str(v or 0))
+        case "insider_net_90d_min":
+            n = feat.get("insider_net_90d_cr")
+            return n is not None and n >= Decimal(str(v or 0))
+        case "rollover_pct_min":
+            rp = feat.get("rollover_pct")
+            return rp is not None and rp >= Decimal(str(v or 0))
+        case "max_pain_dist_pct_max":
+            mp = feat.get("max_pain_strike")
+            close = row.get("close")
+            if mp is None or not close:
+                return False
+            dist = abs(close - mp) / close * 100
+            return dist <= Decimal(str(v or 0))
+        case "fii_holder_min":
+            n = feat.get("fii_holder_count")
+            return n is not None and n >= int(v or 0)
+        case "dii_holder_min":
+            n = feat.get("dii_holder_count")
+            return n is not None and n >= int(v or 0)
         case _:
             return False
 
@@ -915,4 +1092,17 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         roe=feat.get("roe"),
         roce=feat.get("roce"),
         de=feat.get("de"),
+        delivery_pct=row.get("deliv"),
+        mcap_divergence_pct=row.get("mcap_div"),
+        acc_dis=row.get("acc_dis"),
+        is_fno=row.get("is_fno"),
+        promoter_pledge_pct=feat.get("pledge_pct"),
+        pcr=feat.get("pcr"),
+        fno_ban=feat.get("fno_ban"),
+        inst_qoq_pp=feat.get("inst_qoq_pp"),
+        insider_net_90d_cr=feat.get("insider_net_90d_cr"),
+        rollover_pct=feat.get("rollover_pct"),
+        max_pain_strike=feat.get("max_pain_strike"),
+        fii_holder_count=feat.get("fii_holder_count"),
+        dii_holder_count=feat.get("dii_holder_count"),
     )

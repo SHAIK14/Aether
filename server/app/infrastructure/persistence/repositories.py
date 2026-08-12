@@ -201,6 +201,8 @@ class SqlAlchemySymbolMetaRepository:
                 "yahoo_industry": stmt.excluded.yahoo_industry,
                 "fundamentals_source": stmt.excluded.fundamentals_source,
                 "fundamentals_asof": stmt.excluded.fundamentals_asof,
+                "held_insiders_pct": stmt.excluded.held_insiders_pct,
+                "held_institutions_pct": stmt.excluded.held_institutions_pct,
                 "updated_at": func.now(),
             },
         )
@@ -354,6 +356,7 @@ class SqlAlchemyDailyPriceRepository:
                 DailyPriceModel.change_pct,
                 DailyPriceModel.volume,
                 DailyPriceModel.close,
+                DailyPriceModel.delivery_pct,
             )
             .join(SymbolModel, DailyPriceModel.symbol_id == SymbolModel.id)
             .outerjoin(SymbolMetaModel, SymbolMetaModel.symbol_id == SymbolModel.id)
@@ -379,6 +382,7 @@ class SqlAlchemyDailyPriceRepository:
                     volume=int(row.volume),
                     close=Decimal(str(row.close)),
                     circuit=_is_likely_circuit(pct),
+                    delivery_pct=Decimal(str(row.delivery_pct)) if row.delivery_pct is not None else None,
                 )
             )
         return movers
@@ -442,6 +446,7 @@ class SqlAlchemyDailyPriceRepository:
                 SymbolMetaModel.sector,
                 SymbolMetaModel.market_cap_cr,
                 DailyPriceModel.close,
+                DailyPriceModel.adj_factor,
                 DailyPriceModel.volume,
                 DailyPriceModel.change_pct,
                 DailyMetricsModel.rs_rating,
@@ -493,9 +498,10 @@ class SqlAlchemyDailyPriceRepository:
                     }
                 )
         else:
+            # Multi-session returns use split/bonus-adjusted closes (adj_factor).
             base_stmt = select(
                 DailyPriceModel.symbol_id,
-                DailyPriceModel.close,
+                (DailyPriceModel.close * DailyPriceModel.adj_factor).label("close"),
             ).where(DailyPriceModel.trading_date == base)
             base_map = {
                 row.symbol_id: row.close
@@ -505,15 +511,16 @@ class SqlAlchemyDailyPriceRepository:
                 base_close = base_map.get(r.symbol_id)
                 if base_close is None or Decimal(str(base_close)) == 0:
                     continue
-                close = float(r.close)
+                close_raw = float(r.close)
+                close_adj = close_raw * float(getattr(r, "adj_factor", 1) or 1)
                 vol = int(r.volume)
-                tv_cr = close * vol / 1e7
+                tv_cr = close_raw * vol / 1e7
                 if min_tv > 0 and tv_cr < min_tv:
                     continue
                 mcap = float(r.market_cap_cr) if r.market_cap_cr is not None else None
                 if min_mcap > 0 and (mcap is None or mcap < min_mcap):
                     continue
-                ret = (close / float(base_close) - 1.0) * 100.0
+                ret = (close_adj / float(base_close) - 1.0) * 100.0
                 members.append(
                     {
                         "symbol": r.symbol,
@@ -899,7 +906,7 @@ class SqlAlchemyDailyPriceRepository:
         high_sq = (
             select(
                 DailyPriceModel.symbol_id,
-                func.max(DailyPriceModel.high).label("high_52w"),
+                func.max(DailyPriceModel.high * DailyPriceModel.adj_factor).label("high_52w"),
             )
             .where(DailyPriceModel.trading_date >= start)
             .where(DailyPriceModel.trading_date <= trading_date)
@@ -911,7 +918,7 @@ class SqlAlchemyDailyPriceRepository:
                 SymbolModel.symbol,
                 SymbolModel.name,
                 DailyPriceModel.change_pct,
-                DailyPriceModel.close,
+                (DailyPriceModel.close * DailyPriceModel.adj_factor).label("close"),
                 DailyPriceModel.volume,
                 high_sq.c.high_52w,
             )
@@ -959,7 +966,7 @@ class SqlAlchemyDailyPriceRepository:
         high_sq = (
             select(
                 DailyPriceModel.symbol_id,
-                func.max(DailyPriceModel.high).label("high_52w"),
+                func.max(DailyPriceModel.high * DailyPriceModel.adj_factor).label("high_52w"),
             )
             .where(DailyPriceModel.trading_date >= start)
             .where(DailyPriceModel.trading_date <= trading_date)
@@ -972,7 +979,7 @@ class SqlAlchemyDailyPriceRepository:
                 SymbolModel.name,
                 SymbolMetaModel.sector,
                 SymbolMetaModel.industry,
-                DailyPriceModel.close,
+                (DailyPriceModel.close * DailyPriceModel.adj_factor).label("close"),
                 DailyPriceModel.change_pct,
                 high_sq.c.high_52w,
             )
@@ -1167,7 +1174,7 @@ class SqlAlchemyDailyMetricsRepository:
         high_sq = (
             select(
                 DailyPriceModel.symbol_id,
-                func.max(DailyPriceModel.high).label("high_52w"),
+                func.max(DailyPriceModel.high * DailyPriceModel.adj_factor).label("high_52w"),
             )
             .where(DailyPriceModel.trading_date >= start)
             .where(DailyPriceModel.trading_date <= asof)
@@ -1181,7 +1188,7 @@ class SqlAlchemyDailyMetricsRepository:
             return (
                 select(
                     DailyPriceModel.symbol_id,
-                    DailyPriceModel.close.label(label),
+                    (DailyPriceModel.close * DailyPriceModel.adj_factor).label(label),
                 )
                 .where(DailyPriceModel.trading_date == d)
                 .subquery()
@@ -1195,7 +1202,7 @@ class SqlAlchemyDailyMetricsRepository:
             SymbolModel.name,
             SymbolMetaModel.sector,
             SymbolMetaModel.industry,
-            DailyPriceModel.close,
+            (DailyPriceModel.close * DailyPriceModel.adj_factor).label("close"),
             DailyPriceModel.change_pct,
             high_sq.c.high_52w,
             DailyMetricsModel.rs_rating,

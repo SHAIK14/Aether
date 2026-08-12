@@ -144,6 +144,7 @@ export type Mover = {
   volume: number;
   close: string;
   circuit?: boolean;
+  delivery_pct?: string | null;
 };
 
 export type PulseResponse = {
@@ -489,6 +490,13 @@ export const api = {
     ),
 
   stock: (symbol: string) => fetchApi<StockDossier>(`/api/v1/stocks/${encodeURIComponent(symbol)}`),
+  rsLine: (symbol: string, sessions = 126, index = "NIFTY50") =>
+    fetchApi<RsLineResponse>(
+      withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/rs-line`, {
+        sessions: String(sessions),
+        index,
+      })
+    ),
 
   stockSearch: (q: string) =>
     fetchApi<StockSearchResponse>(withParams("/api/v1/stocks/search", { q })),
@@ -515,6 +523,55 @@ export const api = {
         universe: opts?.universe,
         sessions: opts?.sessions != null ? String(opts.sessions) : undefined,
       })
+    ),
+
+  sectorRotation: (opts?: {
+    windowSessions?: number;
+    momentumSessions?: number;
+    trailPoints?: number;
+    emaPeriods?: number;
+    interval?: string;
+    benchmark?: string;
+    level?: string;
+  }) =>
+    fetchApi<SectorRotationResponse>(
+      withParams("/api/v1/analytics/sector-rotation", {
+        window_sessions: opts?.windowSessions != null ? String(opts.windowSessions) : undefined,
+        momentum_sessions: opts?.momentumSessions != null ? String(opts.momentumSessions) : undefined,
+        trail_points: opts?.trailPoints != null ? String(opts.trailPoints) : undefined,
+        ema_periods: opts?.emaPeriods != null ? String(opts.emaPeriods) : undefined,
+        interval: opts?.interval,
+        benchmark: opts?.benchmark,
+        level: opts?.level,
+      })
+    ),
+
+  sectorRotationStocks: (opts: {
+    parent: string;
+    parentLevel?: string;
+    windowSessions?: number;
+    momentumSessions?: number;
+    trailPoints?: number;
+    emaPeriods?: number;
+    interval?: string;
+    benchmark?: string;
+  }) =>
+    fetchApi<SectorRotationResponse>(
+      withParams("/api/v1/analytics/sector-rotation/stocks", {
+        parent: opts.parent,
+        parent_level: opts.parentLevel,
+        window_sessions: opts.windowSessions != null ? String(opts.windowSessions) : undefined,
+        momentum_sessions: opts.momentumSessions != null ? String(opts.momentumSessions) : undefined,
+        trail_points: opts.trailPoints != null ? String(opts.trailPoints) : undefined,
+        ema_periods: opts.emaPeriods != null ? String(opts.emaPeriods) : undefined,
+        interval: opts.interval,
+        benchmark: opts.benchmark,
+      })
+    ),
+
+  businessCycle: (opts?: { benchmark?: string }) =>
+    fetchApi<BusinessCycleResponse>(
+      withParams("/api/v1/analytics/business-cycle", { benchmark: opts?.benchmark })
     ),
 
   indices: (opts?: { kind?: string; window?: string }) =>
@@ -589,11 +646,19 @@ export type EarningsEvent = {
   operating_profit_cr: string | null;
   pat_cr: string | null;
   eps_basic: string | null;
+  opm_pct: string | null;
   sales_yoy: string | null;
+  pat_yoy: string | null;
+  eps_yoy: string | null;
+  sales_qoq: string | null;
+  pat_qoq: string | null;
   opm_yoy_pp: string | null;
   quality: string | null;
   source: string;
   status: string;
+  rs_rating: number | null;
+  pct_from_52w_high: string | null;
+  delivery_pct: string | null;
 };
 
 export type EarningsCalendarResponse = {
@@ -653,6 +718,16 @@ export type GrowthBox = {
   y5: string | null;
 };
 
+export type InsiderTrade = {
+  intimation_date: string;
+  acquirer_name: string;
+  person_category: string | null;
+  transaction_type: string | null;
+  acq_mode: string | null;
+  security_quantity: string | null;
+  security_value: string | null;
+};
+
 export type StockDossier = {
   symbol: string;
   name: string;
@@ -663,22 +738,70 @@ export type StockDossier = {
   close: string | null;
   change_pct: string | null;
   volume: number | null;
+  delivery_pct?: string | null;
   high_52w: string | null;
   low_52w: string | null;
   pct_from_52w_high: string | null;
   market_cap_cr: string | null;
+  mcap_divergence_pct?: string | null;
   trailing_pe: string | null;
   price_to_book: string | null;
   dividend_yield: string | null;
   beta: string | null;
   book_value: string | null;
   rs_rating: number | null;
+  acc_dis?: string | null;
+  acc_dis_ratio?: string | null;
   sma_50: string | null;
   sma_200: string | null;
   above_sma50: boolean | null;
   above_sma200: boolean | null;
   peer_rank: number | null;
   peer_count: number | null;
+  held_insiders_pct?: string | null;
+  held_institutions_pct?: string | null;
+  shp_period_end?: string | null;
+  shp_promoter_pct?: string | null;
+  shp_promoter_pledge_pct?: string | null;
+  shp_fii_pct?: string | null;
+  shp_dii_pct?: string | null;
+  shp_public_pct?: string | null;
+  shp_prior_period_end?: string | null;
+  shp_promoter_qoq_pp?: string | null;
+  shp_fii_qoq_pp?: string | null;
+  shp_dii_qoq_pp?: string | null;
+  shp_fii_holder_count?: number | null;
+  shp_dii_holder_count?: number | null;
+  fno_in_ban?: boolean;
+  is_fno?: boolean;
+  fno_futures_oi?: number | null;
+  fno_options_oi?: number | null;
+  fno_total_oi?: number | null;
+  fno_futures_oi_chg?: number | null;
+  fno_call_oi?: number | null;
+  fno_put_oi?: number | null;
+  fno_pcr?: string | null;
+  fno_rollover_pct?: string | null;
+  fno_max_pain_strike?: string | null;
+  fno_max_pain_expiry?: string | null;
+  nse_sector?: string | null;
+  cycle_phases?: string[];
+  cycle_gics_analogue?: string | null;
+  rotation_quadrant?: "leading" | "weakening" | "lagging" | "improving" | null;
+  rotation_rs_ratio?: string | null;
+  rotation_rs_momentum?: string | null;
+  next_board_meeting_date?: string | null;
+  next_board_meeting_purpose?: string | null;
+  insider_buy_value_90d?: string | null;
+  insider_sell_value_90d?: string | null;
+  insider_net_value_90d?: string | null;
+  insider_buyer_count_90d?: number;
+  insider_seller_count_90d?: number;
+  insider_last_date?: string | null;
+  insider_last_transaction_type?: string | null;
+  insider_last_person_category?: string | null;
+  insider_last_acquirer_name?: string | null;
+  insider_recent?: InsiderTrade[];
   quarters: StatementPeriod[];
   annuals: StatementPeriod[];
   ttm: StatementPeriod | null;
@@ -689,6 +812,25 @@ export type StockDossier = {
   roe_last: string | null;
   de_last: string | null;
   note: string;
+};
+
+export type RsLinePoint = {
+  date: string;
+  ratio: string;
+  stock_close: string;
+  index_close: string;
+  stock_rebased: string;
+  index_rebased: string;
+};
+
+export type RsLineResponse = {
+  symbol: string;
+  index_code: string;
+  index_name: string;
+  formula: string;
+  rising: boolean | null;
+  points: RsLinePoint[];
+  indices: { code: string; name: string }[];
 };
 
 export type ScanHit = {
@@ -721,6 +863,19 @@ export type ScanHit = {
   roe: string | null;
   roce: string | null;
   de: string | null;
+  delivery_pct?: string | null;
+  mcap_divergence_pct?: string | null;
+  acc_dis?: string | null;
+  is_fno?: boolean | null;
+  promoter_pledge_pct?: string | null;
+  pcr?: string | null;
+  fno_ban?: boolean | null;
+  inst_qoq_pp?: string | null;
+  insider_net_90d_cr?: string | null;
+  rollover_pct?: string | null;
+  max_pain_strike?: string | null;
+  fii_holder_count?: number | null;
+  dii_holder_count?: number | null;
 };
 
 export type ScanTaxonomy = {
@@ -850,6 +1005,54 @@ export type InternalsResponse = {
   ma_read: string;
   ma_lines: MaBreadthLine[];
   series: InternalsDay[];
+};
+
+export type RotationPoint = {
+  trading_date: string;
+  rs_ratio: number;
+  rs_momentum: number | null;
+};
+
+export type SectorRotation = {
+  sector: string;
+  quadrant: "leading" | "weakening" | "lagging" | "improving" | null;
+  rs_ratio: number | null;
+  rs_momentum: number | null;
+  member_count: number;
+  crossed: boolean;
+  trail: RotationPoint[];
+};
+
+export type SectorRotationResponse = {
+  asof: string | null;
+  window_sessions: number;
+  momentum_sessions: number;
+  benchmark: string;
+  available_benchmarks: string[];
+  level: string;
+  available_levels: string[];
+  interval: string;
+  available_intervals: string[];
+  formula: string;
+  sectors: SectorRotation[];
+};
+
+export type SectorCycleTag = {
+  sector: string;
+  quadrant: "leading" | "weakening" | "lagging" | "improving" | null;
+  phases: string[];
+  gics_analogue: string | null;
+};
+
+export type BusinessCycleResponse = {
+  asof: string | null;
+  benchmark: string;
+  dominant_phase: string | null;
+  phase_tally: Record<string, number>;
+  leading_count: number;
+  unclassified_leading: string[];
+  sectors: SectorCycleTag[];
+  methodology: string;
 };
 
 export type MaBreadthLine = {

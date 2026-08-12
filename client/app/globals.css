@@ -6,10 +6,13 @@ html[data-theme="light"] {
   --bg-page: #f3f3f1;
   --bg-surface: #ffffff;
   --bg-hover: #ecece8;
-  /* Soft wash only — never put lime text on this */
-  --bg-selected: #eef5c8;
-  --border: #e6e6e2;
-  --border-strong: #d0d0cc;
+  /* Ink wash on white — never lime tint */
+  --bg-selected: #ecece8;
+  --select-surface-bg: var(--bg-hover);
+  --select-surface-ring: var(--text-primary);
+  --select-surface-fg: var(--text-primary);
+  --border: #d4d4d0;
+  --border-strong: #b8b8b4;
   --text-primary: #121212;
   --text-secondary: #4a4a46;
   --text-muted: #5c5c58;
@@ -19,6 +22,11 @@ html[data-theme="light"] {
   --up: #0f8a4b;
   --down: #c9143a;
   --track: #e0e0dc;
+  /* Chart series — never use --accent as a thin stroke on light */
+  --series-focus: #1a5cff;
+  --series-bench: #5c6570;
+  --series-rs: #0f8a6b;
+  --series-crosshair: color-mix(in srgb, #121212 35%, transparent);
   --header-h: 64px;
   color-scheme: light;
 }
@@ -28,6 +36,9 @@ html[data-theme="dark"] {
   --bg-surface: #161616;
   --bg-hover: #1e1e1e;
   --bg-selected: #2a2a18;
+  --select-surface-bg: var(--accent);
+  --select-surface-ring: transparent;
+  --select-surface-fg: var(--accent-ink);
   --border: #2a2a2a;
   --border-strong: #3a3a3a;
   --text-primary: #f5f5f2;
@@ -39,6 +50,10 @@ html[data-theme="dark"] {
   --up: #3dd68c;
   --down: #ff5a6a;
   --track: #222222;
+  --series-focus: #5eb0ff;
+  --series-bench: #9aa3ad;
+  --series-rs: #3dd6b0;
+  --series-crosshair: color-mix(in srgb, #f5f5f2 50%, transparent);
   color-scheme: dark;
 }
 
@@ -57,6 +72,9 @@ html[data-theme="dark"] {
   --color-up: var(--up);
   --color-down: var(--down);
   --color-track: var(--track);
+  --color-series-focus: var(--series-focus);
+  --color-series-bench: var(--series-bench);
+  --color-series-rs: var(--series-rs);
   --font-body: var(--font-outfit);
   --font-data: var(--font-ibm-plex-mono);
 }
@@ -114,6 +132,20 @@ body {
   white-space: nowrap;
 }
 
+/* Earnings blotter — denser desk, readable type */
+.earnings-blotter {
+  font-size: 13px;
+}
+
+.earnings-blotter th,
+.earnings-blotter td {
+  padding: 8px 10px;
+}
+
+.earnings-blotter th {
+  font-size: 11px;
+}
+
 .data-table tbody tr,
 .desk-table tbody tr {
   cursor: pointer;
@@ -125,36 +157,150 @@ body {
   background: var(--bg-hover);
 }
 
-/* Selection = solid accent slab + dark ink (readable in light + dark) */
+/* Selection on white = ink ring + wash · on dark = lime slab */
 .data-table tbody tr.selected,
 .desk-table tbody tr.selected {
-  background: var(--accent) !important;
-  color: var(--accent-ink);
+  background: var(--select-surface-bg) !important;
+  color: var(--select-surface-fg);
+  box-shadow: inset 0 0 0 2px var(--select-surface-ring);
 }
 
-.data-table tbody tr.selected td,
-.desk-table tbody tr.selected td,
-.data-table tbody tr.selected .text-primary,
-.desk-table tbody tr.selected .text-primary,
-.data-table tbody tr.selected .text-secondary,
-.desk-table tbody tr.selected .text-secondary,
-.data-table tbody tr.selected .text-muted,
-.desk-table tbody tr.selected .text-muted,
-.data-table tbody tr.selected .text-accent,
-.desk-table tbody tr.selected .text-accent,
-.data-table tbody tr.selected .text-up,
-.desk-table tbody tr.selected .text-up,
-.data-table tbody tr.selected .text-down,
-.desk-table tbody tr.selected .text-down {
+html[data-theme="light"] .data-table tbody tr.selected td,
+html[data-theme="light"] .desk-table tbody tr.selected td,
+html[data-theme="light"] .data-table tbody tr.selected .text-primary,
+html[data-theme="light"] .desk-table tbody tr.selected .text-primary {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="light"] .data-table tbody tr.selected .text-secondary,
+html[data-theme="light"] .desk-table tbody tr.selected .text-secondary {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme="light"] .data-table tbody tr.selected .text-muted,
+html[data-theme="light"] .desk-table tbody tr.selected .text-muted {
+  color: var(--text-muted) !important;
+}
+
+html[data-theme="light"] .data-table tbody tr.selected .text-up,
+html[data-theme="light"] .desk-table tbody tr.selected .text-up {
+  color: var(--up) !important;
+}
+
+html[data-theme="light"] .data-table tbody tr.selected .text-down,
+html[data-theme="light"] .desk-table tbody tr.selected .text-down {
+  color: var(--down) !important;
+}
+
+html[data-theme="dark"] .data-table tbody tr.selected td,
+html[data-theme="dark"] .desk-table tbody tr.selected td,
+html[data-theme="dark"] .data-table tbody tr.selected .text-primary,
+html[data-theme="dark"] .desk-table tbody tr.selected .text-primary,
+html[data-theme="dark"] .data-table tbody tr.selected .text-secondary,
+html[data-theme="dark"] .desk-table tbody tr.selected .text-secondary,
+html[data-theme="dark"] .data-table tbody tr.selected .text-muted,
+html[data-theme="dark"] .desk-table tbody tr.selected .text-muted,
+html[data-theme="dark"] .data-table tbody tr.selected .text-accent,
+html[data-theme="dark"] .desk-table tbody tr.selected .text-accent,
+html[data-theme="dark"] .data-table tbody tr.selected .text-up,
+html[data-theme="dark"] .desk-table tbody tr.selected .text-up,
+html[data-theme="dark"] .data-table tbody tr.selected .text-down,
+html[data-theme="dark"] .desk-table tbody tr.selected .text-down {
   color: var(--accent-ink) !important;
 }
 
-/* Chips / crumbs that use solid accent slab */
+/* Chips / list rows on white surface */
 .is-selected-slab {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--select-surface-bg);
+  color: var(--select-surface-fg);
+  box-shadow: inset 0 0 0 2px var(--select-surface-ring);
+}
+
+html[data-theme="dark"] .is-selected-slab {
+  box-shadow: none;
 }
 
 .is-selected-slab * {
   color: inherit;
+}
+
+/* Nav + filter pills on white header / surface */
+.is-nav-active {
+  background: var(--select-surface-bg);
+  color: var(--select-surface-fg);
+  box-shadow: inset 0 0 0 2px var(--select-surface-ring);
+}
+
+html[data-theme="dark"] .is-nav-active {
+  box-shadow: none;
+}
+
+/* Primary CTA on white — charcoal, not lime */
+.is-cta-charcoal {
+  background: var(--charcoal);
+  color: #fff;
+}
+
+/* Lime only on charcoal chrome */
+.is-chrome-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* —— DeskLoader — charcoal Æ + one spin, no card —— */
+.desk-loader-mark {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+}
+
+.desk-loader-core {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  background: var(--charcoal);
+  color: #f5f5f2;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+.desk-loader-spin {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  border-top-color: var(--text-primary);
+  animation: desk-loader-spin 0.75s linear infinite;
+}
+
+@keyframes desk-loader-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desk-loader-spin {
+    animation: none;
+    border-top-color: var(--text-muted);
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

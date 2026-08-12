@@ -107,11 +107,14 @@ class DailyMetricsComputeService:
         return result.scalar_one_or_none()
 
     async def _load_closes(self, start: date, asof: date) -> pd.DataFrame:
+        # Split/bonus/rights/div-adjusted: close * adj_factor (1.0 when no actions).
+        adj_close = (DailyPriceModel.close * DailyPriceModel.adj_factor).label("close")
         stmt = (
             select(
                 DailyPriceModel.symbol_id,
                 DailyPriceModel.trading_date,
-                DailyPriceModel.close,
+                adj_close,
+                DailyPriceModel.volume,
             )
             .where(DailyPriceModel.trading_date >= start)
             .where(DailyPriceModel.trading_date <= asof)
@@ -120,9 +123,10 @@ class DailyMetricsComputeService:
         result = await self._session.execute(stmt)
         rows = result.all()
         if not rows:
-            return pd.DataFrame(columns=["symbol_id", "trading_date", "close"])
-        df = pd.DataFrame(rows, columns=["symbol_id", "trading_date", "close"])
+            return pd.DataFrame(columns=["symbol_id", "trading_date", "close", "volume"])
+        df = pd.DataFrame(rows, columns=["symbol_id", "trading_date", "close", "volume"])
         df["close"] = df["close"].astype(float)
+        df["volume"] = df["volume"].fillna(0).astype(int)
         return df
 
     async def _load_industry_map(self) -> dict[UUID, str | None]:
@@ -146,6 +150,8 @@ class DailyMetricsComputeService:
                 "peer_rank": stmt.excluded.peer_rank,
                 "peer_count": stmt.excluded.peer_count,
                 "close": stmt.excluded.close,
+                "acc_dis": stmt.excluded.acc_dis,
+                "acc_dis_ratio": stmt.excluded.acc_dis_ratio,
             },
         )
         await self._session.execute(stmt)
@@ -156,6 +162,8 @@ def _compute_metric_rows(
     asof: date,
     industry_map: dict[UUID, str | None],
 ) -> list[dict]:
+    from app.application.services.acc_dis import acc_dis_from_series
+
     records: list[dict] = []
     for symbol_id, g in closes.groupby("symbol_id", sort=False):
         g = g.sort_values("trading_date")
@@ -163,6 +171,11 @@ def _compute_metric_rows(
             # require a bar on asof date
             continue
         prices = g["close"].to_numpy(dtype=float)
+        vols = (
+            g["volume"].fillna(0).astype(int).tolist()
+            if "volume" in g.columns
+            else [0] * len(prices)
+        )
         n = len(prices)
         close = float(prices[-1])
 
@@ -172,6 +185,7 @@ def _compute_metric_rows(
         sma_200 = float(prices[-200:].mean()) if n >= 200 else None
 
         rs_raw = _rs_raw(prices) if n >= MIN_BARS_FOR_RS else None
+        letter, ratio = acc_dis_from_series(list(prices), vols)
 
         records.append(
             {
@@ -183,6 +197,8 @@ def _compute_metric_rows(
                 "sma_200": sma_200,
                 "rs_raw": rs_raw,
                 "industry": industry_map.get(symbol_id),
+                "acc_dis": letter,
+                "acc_dis_ratio": float(ratio) if ratio is not None else None,
             }
         )
 
@@ -228,6 +244,8 @@ def _compute_metric_rows(
                 "peer_rank": int(row.peer_rank) if pd.notna(row.peer_rank) else None,
                 "peer_count": int(row.peer_count) if pd.notna(row.peer_count) else None,
                 "close": _dec4(row.close),
+                "acc_dis": row.acc_dis if pd.notna(row.acc_dis) else None,
+                "acc_dis_ratio": _dec4(row.acc_dis_ratio) if pd.notna(row.acc_dis_ratio) else None,
             }
         )
     return out

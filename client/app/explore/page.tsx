@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { ExploreTabs } from "@/components/explore/ExploreTabs";
+import { DeskLoader, DeskLoaderBlock } from "@/components/ui/DeskLoader";
 import { api, type ExploreView, type IndustrySummary, type SectorSummary, type StockRow } from "@/lib/api";
 import { StockLink } from "@/components/stock/StockLink";
 import { changeClass, fmtPct, fmtPrice } from "@/lib/format";
@@ -88,6 +90,7 @@ export default function ExplorePage() {
   if (error && !sectors.length) {
     return (
       <AppShell>
+        <ExploreTabs />
         <div className="rounded-lg border border-border bg-surface p-12 text-center shadow-sm">
           <p className="text-secondary">{error}</p>
         </div>
@@ -100,14 +103,12 @@ export default function ExplorePage() {
 
   return (
     <AppShell>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-primary">Drill</h1>
-          <p className="mt-0.5 text-sm text-secondary">
-            Sector → industry → stock · {viewLabel}
-            <span className="ml-2 text-secondary">· {mappedTotal.toLocaleString("en-IN")} NSE symbols</span>
-          </p>
-        </div>
+      <ExploreTabs />
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <p className="text-sm text-secondary">
+          Sector → industry → stock · {viewLabel}
+          <span className="ml-2">· {mappedTotal.toLocaleString("en-IN")} NSE symbols</span>
+        </p>
         <div className="flex rounded-md border border-border bg-surface p-0.5 text-sm">
           <button
             type="button"
@@ -170,11 +171,7 @@ export default function ExplorePage() {
       </div>
 
       {loading ? (
-        <div className="grid gap-4 lg:grid-cols-3">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-96 animate-pulse rounded-lg bg-surface" />
-          ))}
-        </div>
+        <DeskLoaderBlock label="Loading drill" className="min-h-[24rem]" />
       ) : (
         <div className="grid gap-4 lg:grid-cols-3">
           <Panel title={`Sectors (${sectors.length})`}>
@@ -206,7 +203,9 @@ export default function ExplorePage() {
             {!selectedSector ? (
               <EmptyHint>Click a sector on the left</EmptyHint>
             ) : loadingIndustries ? (
-              <EmptyHint>Loading industries…</EmptyHint>
+              <EmptyHint>
+                <DeskLoader label="Industries" variant="inline" />
+              </EmptyHint>
             ) : industries.length === 0 ? (
               <EmptyHint>No industries in this sector</EmptyHint>
             ) : (
@@ -244,7 +243,9 @@ export default function ExplorePage() {
               {!selectedIndustry ? (
                 <EmptyHint>Click an industry in the middle</EmptyHint>
               ) : loadingStocks ? (
-                <EmptyHint>Loading stocks…</EmptyHint>
+                <EmptyHint>
+                  <DeskLoader label="Stocks" variant="inline" />
+                </EmptyHint>
               ) : stocks.length === 0 ? (
                 <EmptyHint>No stocks found for this industry</EmptyHint>
               ) : (

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type Mover, type PulseResponse } from "@/lib/api";
 import { changeClass, fmtDateShort, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
 
@@ -76,11 +77,10 @@ export default function MoversPage() {
                     setSelected(next[0] ?? null);
                   }
                 }}
-                className="rounded px-2.5 py-0.5 text-[11px] font-semibold capitalize"
-                style={{
-                  background: side === s ? "var(--accent)" : "transparent",
-                  color: side === s ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
+                className={`rounded px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                  side === s ? "is-selected-slab" : ""
+                }`}
+                style={side === s ? undefined : { color: "var(--text-secondary)" }}
               >
                 {s}
               </button>
@@ -142,7 +142,7 @@ export default function MoversPage() {
         )}
 
         {error && <p className="text-sm text-down">{error}</p>}
-        {loading && !data && <p className="text-sm text-secondary">Loading…</p>}
+        {loading && !data && <DeskLoader label="Loading movers" />}
 
         <div className="grid gap-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(240px,0.7fr)]">
           <section className="max-h-[calc(100vh-170px)] overflow-auto rounded-xl border border-border bg-surface">
@@ -157,6 +157,7 @@ export default function MoversPage() {
                   <th className="num">Close</th>
                   <th className="num">Chg%</th>
                   <th className="num">Vol</th>
+                  <th className="num">Deliv%</th>
                 </tr>
               </thead>
               <tbody>
@@ -167,11 +168,6 @@ export default function MoversPage() {
                       key={m.symbol}
                       className={on ? "selected" : ""}
                       onClick={() => setSelected(m)}
-                      style={
-                        on
-                          ? { background: "var(--accent)", color: "var(--accent-ink)" }
-                          : undefined
-                      }
                     >
                       <td className="font-data text-muted">{m.rank}</td>
                       <td>
@@ -185,6 +181,9 @@ export default function MoversPage() {
                         {fmtPct(m.change_pct)}
                       </td>
                       <td className="num font-data text-secondary">{fmtVolume(m.volume)}</td>
+                      <td className="num font-data text-secondary">
+                        {m.delivery_pct != null ? `${parseFloat(m.delivery_pct).toFixed(1)}` : "—"}
+                      </td>
                     </tr>
                   );
                 })}
@@ -196,7 +195,9 @@ export default function MoversPage() {
             {focus ? (
               <>
                 <p className="text-[10px] font-semibold uppercase text-muted">Focus</p>
-                <h3 className="font-data text-xl font-bold">{focus.symbol}</h3>
+                <h3 className="font-data text-xl font-bold">
+                  <StockLink symbol={focus.symbol} className="font-data text-xl font-bold hover:underline" />
+                </h3>
                 <p className="text-[12px] text-secondary">{focus.name}</p>
                 <p className="mt-1 text-[11px] text-muted">
                   {[focus.sector, focus.industry].filter(Boolean).join(" · ") || "—"}
@@ -212,6 +213,11 @@ export default function MoversPage() {
                     <span>₹{fmtPrice(focus.close)}</span>
                     <span>Vol {fmtVolume(focus.volume)}</span>
                   </div>
+                  {focus.delivery_pct != null && (
+                    <div className="mt-1 text-[11px] text-white/60">
+                      Delivery {parseFloat(focus.delivery_pct).toFixed(1)}%
+                    </div>
+                  )}
                 </div>
                 {focus.circuit && (
                   <p className="mt-2 text-[11px] font-medium text-down">Near / on circuit</p>

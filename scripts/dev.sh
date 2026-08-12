@@ -13,8 +13,8 @@ cd server
 pip install -q -r requirements.txt
 alembic upgrade head
 
-echo "→ Seed demo data"
-python scripts/seed_demo.py
+echo "→ Seed universe"
+python scripts/seed_universe.py
 
 echo "→ Start API (background)"
 uvicorn app.main:app --reload --port 8001 &

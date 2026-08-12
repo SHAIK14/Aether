@@ -171,7 +171,7 @@ function AdLine({
       {ghost && (
         <path d={ghost} fill="none" stroke="currentColor" strokeOpacity={0.22} strokeWidth={1.25} vectorEffect="non-scaling-stroke" />
       )}
-      <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.75} vectorEffect="non-scaling-stroke" />
+      <path d={line} fill="none" stroke="var(--series-focus)" strokeWidth={1.75} vectorEffect="non-scaling-stroke" />
     </>
   );
 }
@@ -345,7 +345,7 @@ export function SparkAd({ series, className }: { series: InternalsDay[]; classNa
   if (!pts) return null;
   return (
     <svg viewBox="0 0 120 24" className={className} preserveAspectRatio="none">
-      <path d={pts} fill="none" stroke="var(--accent)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      <path d={pts} fill="none" stroke="var(--series-focus)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

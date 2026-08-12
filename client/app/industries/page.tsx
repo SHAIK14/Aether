@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type IndustryDay, type IndustryDayStock } from "@/lib/api";
 import { exportPulseCsv } from "@/lib/exportDesk";
 import { changeClass, fmtDateShort, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
@@ -204,9 +206,10 @@ export default function DeskPage() {
                       setRankBy(m.key);
                       void load({ mode: m.key });
                     }}
-                    className="rounded px-2.5 py-1 text-[12px] font-semibold"
+                    className={`rounded px-2.5 py-1 text-[12px] font-semibold ${
+                      rankBy === m.key ? "is-selected-slab" : ""
+                    }`}
                     style={{
-                      background: rankBy === m.key ? "var(--accent)" : "transparent",
                       color: rankBy === m.key ? "var(--accent-ink)" : "var(--text-secondary)",
                     }}
                   >
@@ -226,10 +229,11 @@ export default function DeskPage() {
                       setMinPct(p);
                       void load({ pct: p });
                     }}
-                    className="rounded-md border px-2.5 py-1 font-data text-[12px]"
+                    className={`rounded-md border px-2.5 py-1 font-data text-[12px] ${
+                      minPct === p ? "is-selected-slab" : ""
+                    }`}
                     style={{
                       borderColor: minPct === p ? "var(--accent-ink)" : "var(--border)",
-                      background: minPct === p ? "var(--accent)" : "transparent",
                       color: minPct === p ? "var(--accent-ink)" : "var(--text-secondary)",
                     }}
                   >
@@ -308,17 +312,18 @@ export default function DeskPage() {
         </div>
 
         {error && <p className="text-sm text-down">{error}</p>}
-        {loading && !rows.length && <p className="text-sm text-secondary">Loading industries…</p>}
+        {loading && !rows.length && <DeskLoader label="Loading industries" />}
 
-        <div className="grid gap-3 lg:grid-cols-[160px_minmax(0,1.35fr)_minmax(300px,0.95fr)]">
-          <aside className="max-h-[calc(100vh-200px)] overflow-y-auto rounded-xl border border-border bg-surface p-2">
+        <div className="grid h-[calc(100vh-200px)] min-h-[420px] gap-3 lg:grid-cols-[140px_minmax(0,1.2fr)_minmax(380px,1.1fr)]">
+          <aside className="h-full overflow-y-auto rounded-xl border border-border bg-surface p-2">
             <h2 className="px-2 py-2 text-sm font-semibold text-primary">Sectors</h2>
             <button
               type="button"
               onClick={() => setSectorFilter("all")}
-              className="mb-0.5 w-full rounded-md px-2 py-2 text-left text-[13px] font-medium"
+              className={`mb-0.5 w-full rounded-md px-2 py-2 text-left text-[13px] font-medium ${
+                sectorFilter === "all" ? "is-selected-slab" : ""
+              }`}
               style={{
-                background: sectorFilter === "all" ? "var(--accent)" : "transparent",
                 color: sectorFilter === "all" ? "var(--accent-ink)" : "var(--text-secondary)",
               }}
             >
@@ -332,9 +337,10 @@ export default function DeskPage() {
                   key={s}
                   type="button"
                   onClick={() => setSectorFilter(s)}
-                  className="mb-0.5 w-full truncate rounded-md px-2 py-2 text-left text-[13px] font-medium"
+                  className={`mb-0.5 w-full truncate rounded-md px-2 py-2 text-left text-[13px] font-medium ${
+                    on ? "is-selected-slab" : ""
+                  }`}
                   style={{
-                    background: on ? "var(--accent)" : "transparent",
                     color: on ? "var(--accent-ink)" : "var(--text-secondary)",
                   }}
                   title={s}
@@ -345,10 +351,11 @@ export default function DeskPage() {
             })}
           </aside>
 
-          <section className="max-h-[calc(100vh-200px)] overflow-auto rounded-xl border border-border bg-surface">
-            <div className="sticky top-0 z-[2] border-b border-border bg-surface px-3 py-2.5">
+          <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+            <div className="shrink-0 border-b border-border bg-surface px-3 py-2.5">
               <h2 className="text-sm font-semibold text-primary">Industries</h2>
             </div>
+            <div className="min-h-0 flex-1 overflow-auto">
             <table className="desk-table">
               <thead>
                 <tr>
@@ -372,11 +379,6 @@ export default function DeskPage() {
                       key={row.industry}
                       className={on ? "selected" : ""}
                       onClick={() => setSelected(row)}
-                      style={
-                        on
-                          ? { background: "var(--accent)", color: "var(--accent-ink)" }
-                          : undefined
-                      }
                     >
                       <td className="font-data text-muted">{row.rank}</td>
                       <td className="max-w-[200px] truncate font-medium">{row.industry}</td>
@@ -408,9 +410,10 @@ export default function DeskPage() {
                 No industries match these filters.
               </p>
             )}
+            </div>
           </section>
 
-          <aside className="flex max-h-[calc(100vh-200px)] flex-col gap-2 overflow-hidden">
+          <aside className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
             {focus && (
               <div className="shrink-0 rounded-xl border border-border bg-surface p-3">
                 <h3 className="text-lg font-semibold leading-tight tracking-tight">{focus.industry}</h3>
@@ -431,27 +434,13 @@ export default function DeskPage() {
               </div>
             )}
 
-            <StockPanel
-              title="Drivers in this industry"
+            <PulseStockBlotter
               retLabel={retLabel}
-              rows={drivers}
-              empty="No names pass the cutoff."
-              emphasize
-              filename={`aether-drivers-${focus?.industry ?? "none"}-${tradingDate ?? "asof"}.csv`}
-            />
-            <StockPanel
-              title="Overall top"
-              retLabel={retLabel}
-              rows={overallGainers.slice(0, 15)}
-              empty="No overall gainers."
-              filename={`aether-overall-${tradingDate ?? "asof"}.csv`}
-            />
-            <StockPanel
-              title="Weak in this industry"
-              retLabel={retLabel}
-              rows={weakInGroup}
-              empty="No weak names."
-              filename={`aether-weak-${focus?.industry ?? "none"}-${tradingDate ?? "asof"}.csv`}
+              drivers={drivers}
+              overall={overallGainers.slice(0, 40)}
+              weak={weakInGroup}
+              industry={focus?.industry ?? null}
+              tradingDate={tradingDate}
             />
           </aside>
         </div>
@@ -530,62 +519,144 @@ function FocusMetric({
   );
 }
 
-function StockPanel({
-  title,
+function PulseStockBlotter({
   retLabel,
-  rows,
-  empty,
-  emphasize,
-  filename,
+  drivers,
+  overall,
+  weak,
+  industry,
+  tradingDate,
 }: {
-  title: string;
   retLabel: string;
-  rows: IndustryDayStock[];
-  empty: string;
-  emphasize?: boolean;
-  filename: string;
+  drivers: IndustryDayStock[];
+  overall: IndustryDayStock[];
+  weak: IndustryDayStock[];
+  industry: string | null;
+  tradingDate: string | undefined;
 }) {
+  type Tab = "drivers" | "overall" | "weak";
+  const [tab, setTab] = useState<Tab>("drivers");
+
+  useEffect(() => {
+    setTab("drivers");
+  }, [industry]);
+
+  const tabs: { id: Tab; label: string; rows: IndustryDayStock[]; empty: string; file: string }[] = [
+    {
+      id: "drivers",
+      label: "Drivers",
+      rows: drivers,
+      empty: "No names pass the cutoff.",
+      file: `aether-drivers-${industry ?? "none"}-${tradingDate ?? "asof"}.csv`,
+    },
+    {
+      id: "overall",
+      label: "Overall",
+      rows: overall,
+      empty: "No overall gainers.",
+      file: `aether-overall-${tradingDate ?? "asof"}.csv`,
+    },
+    {
+      id: "weak",
+      label: "Weak",
+      rows: weak,
+      empty: "No weak names.",
+      file: `aether-weak-${industry ?? "none"}-${tradingDate ?? "asof"}.csv`,
+    },
+  ];
+
+  const active = tabs.find((t) => t.id === tab) ?? tabs[0];
+
   return (
     <section
       className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface"
-      style={emphasize ? { borderColor: "var(--accent)" } : undefined}
+      style={tab === "drivers" ? { borderColor: "var(--accent-ink)" } : undefined}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-        <h2 className="text-sm font-semibold text-primary">{title}</h2>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5">
+        <div className="flex overflow-hidden rounded-md border border-border">
+          {tabs.map((t) => {
+            const on = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`px-2.5 py-1 text-[12px] font-semibold ${
+                  on ? "is-selected-slab" : ""
+                }`}
+                style={{
+                  color: on ? "var(--accent-ink)" : "var(--text-secondary)",
+                }}
+              >
+                {t.label}
+                <span className="ml-1 font-data text-[10px] opacity-70">{t.rows.length}</span>
+              </button>
+            );
+          })}
+        </div>
         <DeskActions
-          symbols={rows.map((r) => r.symbol)}
-          onExport={() => exportPulseCsv(filename, rows, retLabel)}
+          symbols={active.rows.map((r) => r.symbol)}
+          onExport={() => exportPulseCsv(active.file, active.rows, retLabel)}
           dense
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {!rows.length ? (
-          <p className="px-3 py-4 text-center text-[12px] text-secondary">{empty}</p>
+      {/* Fixed body: height comes from parent column, not from row count */}
+      <div className="min-h-0 flex-1 overflow-auto">
+        {!active.rows.length ? (
+          <p className="flex h-full items-center justify-center px-3 text-center text-[12px] text-secondary">
+            {active.empty}
+          </p>
         ) : (
-          <ul className="divide-y divide-border">
-            {rows.map((r) => (
-              <li key={r.symbol} className="flex items-baseline justify-between gap-2 px-3 py-1.5">
-                <div className="min-w-0">
-                  <div className="font-data text-[13px] font-bold">{r.symbol}</div>
-                  <div className="truncate text-[10px] text-secondary">{r.name}</div>
-                </div>
-                <div className="shrink-0 text-right font-data text-[11px]">
-                  <div className="flex items-baseline justify-end gap-2">
-                    <span className={changeClass(r.change_pct)}>
-                      {retLabel} {fmtPct(r.change_pct)}
-                    </span>
-                    <span className="text-secondary">RS {r.rs_rating ?? "—"}</span>
-                  </div>
-                  <div className="text-[10px] text-secondary">
-                    {r.close != null ? fmtPrice(r.close) : "—"}
-                    {r.volume != null ? ` · ${fmtVolume(r.volume)}` : ""}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <StockBlotterTable retLabel={retLabel} rows={active.rows} rowKey={tab} />
         )}
       </div>
     </section>
+  );
+}
+
+function StockBlotterTable({
+  retLabel,
+  rows,
+  rowKey,
+}: {
+  retLabel: string;
+  rows: IndustryDayStock[];
+  rowKey: string;
+}) {
+  return (
+    <table className="desk-table">
+      <thead>
+        <tr>
+          <th className="num">#</th>
+          <th>Symbol</th>
+          <th>Name</th>
+          <th className="num">{retLabel}</th>
+          <th className="num">RS</th>
+          <th className="num">Close</th>
+          <th className="num">Vol</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={`${rowKey}-${r.symbol}`} style={{ cursor: "default" }}>
+            <td className="num font-data text-muted">{i + 1}</td>
+            <td className="font-data text-[13px] font-bold">
+              <StockLink symbol={r.symbol} />
+            </td>
+            <td className="max-w-[140px] truncate text-[12px] text-secondary" title={r.name}>
+              {r.name}
+            </td>
+            <td className={`num font-data font-semibold ${changeClass(r.change_pct)}`}>
+              {fmtPct(r.change_pct)}
+            </td>
+            <td className="num font-data">{r.rs_rating ?? "—"}</td>
+            <td className="num font-data">{r.close != null ? fmtPrice(r.close) : "—"}</td>
+            <td className="num font-data text-secondary">
+              {r.volume != null ? fmtVolume(r.volume) : "—"}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

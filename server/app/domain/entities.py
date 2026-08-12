@@ -17,6 +17,16 @@ class SyncJobType(StrEnum):
     NSE_DEALS = "nse_deals"
     NSE_DOCS = "nse_docs"
     NSE_FII = "nse_fii"
+    CORP_ACTIONS = "corp_actions"
+    NSE_DELIVERY = "nse_delivery"
+    NSE_ISSUED = "nse_issued"
+    NSE_FNO = "nse_fno"
+    NSE_SHP = "nse_shp"
+    NSE_UNIVERSE = "nse_universe"
+    NSE_BOARD_MEETINGS = "nse_board_meetings"
+    NSE_FNO_BAN = "nse_fno_ban"
+    SECTOR_INDEX = "sector_index"
+    NSE_INSIDER_TRADING = "nse_insider_trading"
 
 
 class SyncJobStatus(StrEnum):
@@ -73,6 +83,7 @@ class MoverRow:
     close: Decimal
     industry: str | None = None
     circuit: bool = False
+    delivery_pct: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
