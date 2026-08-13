@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { ChartGrid } from "@/components/charts/ChartGrid";
+import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { api, type ScanHit, type ScanSlice } from "@/lib/api";
@@ -21,7 +23,7 @@ import {
   type ScanClause,
   type ScanGroup,
 } from "@/lib/scanAtoms";
-import { PRESETS } from "@/lib/scanPresets";
+import { PRESETS, PRESET_FOLDERS } from "@/lib/scanPresets";
 import {
   deleteScan,
   listScans,
@@ -48,6 +50,8 @@ export default function ScanPage() {
   const [sectors, setSectors] = useState<ScanSlice[]>([]);
   const [industries, setIndustries] = useState<ScanSlice[]>([]);
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" }>({ key: "rs", dir: "desc" });
+  const [viewMode, setViewMode] = useState<"table" | "charts">("table");
+  const [filtersOpen, setFiltersOpen] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -321,6 +325,15 @@ export default function ScanPage() {
     setSort((s) => (s.key === key ? { key, dir: s.dir === "desc" ? "asc" : "desc" } : { key, dir: "desc" }));
   };
 
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
+  useEffect(() => {
+    setPage(0);
+  }, [rows, sort]);
+  const pageCount = Math.max(1, Math.ceil(view.length / pageSize));
+  const pageClamped = Math.min(page, pageCount - 1);
+  const pageRows = view.slice(pageClamped * pageSize, pageClamped * pageSize + pageSize);
+
   return (
     <AppShell dense>
       <FilterPalette
@@ -375,13 +388,15 @@ export default function ScanPage() {
               className="rounded border border-border bg-surface px-2 py-1 text-[12px]"
             >
               <option value="">Open…</option>
-              <optgroup label="Famous screens">
-                {PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </optgroup>
+              {PRESET_FOLDERS.map((folder) => (
+                <optgroup key={folder} label={folder}>
+                  {PRESETS.filter((p) => p.folder === folder).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
               {saved.length > 0 && (
                 <optgroup label="Saved">
                   {saved.map((s) => (
@@ -437,6 +452,25 @@ export default function ScanPage() {
           </div>
         </header>
 
+        {!filtersOpen && (
+          <div
+            className="flex shrink-0 items-center justify-between rounded-lg px-3 py-2"
+            style={{ background: "var(--charcoal)", color: "#f5f5f2" }}
+          >
+            <span className="text-[12px] text-white/60">
+              {clauseCount(groups)} filter{clauseCount(groups) === 1 ? "" : "s"} applied · {hits.toLocaleString("en-IN")} hits
+            </span>
+            <button
+              type="button"
+              onClick={() => setFiltersOpen(true)}
+              className="text-[12px] font-semibold"
+              style={{ color: "var(--accent)" }}
+            >
+              Show filters
+            </button>
+          </div>
+        )}
+        {filtersOpen && (
         <FilterBank onAdd={addClause} live={on} onOpenPalette={() => setPalette(true)}>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5 text-[11px] text-white/40">
@@ -500,9 +534,48 @@ export default function ScanPage() {
             </div>
           </div>
         </FilterBank>
+        )}
 
-        <section className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-surface">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
               {error && <p className="px-3 py-2 text-sm text-down">{error}</p>}
+
+              <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
+                <button
+                  type="button"
+                  title="Table"
+                  onClick={() => {
+                    setViewMode("table");
+                    setFiltersOpen(true);
+                  }}
+                  className="flex items-center justify-center rounded-md px-2.5 py-1.5"
+                  style={{
+                    background: viewMode === "table" ? "var(--accent)" : "transparent",
+                    color: viewMode === "table" ? "var(--accent-ink)" : "var(--text-secondary)",
+                  }}
+                >
+                  <IconTable />
+                </button>
+                <button
+                  type="button"
+                  title="Charts"
+                  onClick={() => {
+                    setViewMode("charts");
+                    setFiltersOpen(false);
+                  }}
+                  className="flex items-center justify-center rounded-md px-2.5 py-1.5"
+                  style={{
+                    background: viewMode === "charts" ? "var(--accent)" : "transparent",
+                    color: viewMode === "charts" ? "var(--accent-ink)" : "var(--text-secondary)",
+                  }}
+                >
+                  <IconCandles />
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-hidden">
+                {viewMode === "charts" ? (
+                  <ChartGrid items={view.map((r) => ({ symbol: r.symbol, label: r.rs_rating != null ? `RS ${r.rs_rating}` : undefined }))} />
+                ) : (
               <div className="h-full overflow-auto">
                 <table className="desk-table">
                   <thead>
@@ -586,9 +659,9 @@ export default function ScanPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {view.map((r, i) => (
+                    {pageRows.map((r, i) => (
                       <tr key={r.symbol}>
-                        <td className="font-data text-muted">{i + 1}</td>
+                        <td className="font-data text-muted">{pageClamped * pageSize + i + 1}</td>
                         <td>
                           <StockLink symbol={r.symbol} />
                         </td>
@@ -651,6 +724,55 @@ export default function ScanPage() {
                     )}
                   </tbody>
                 </table>
+              </div>
+              )}
+              </div>
+
+              <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-2 py-1.5">
+                <span className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    disabled={pageClamped <= 0}
+                    className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 font-data text-[12px] font-semibold text-secondary hover:text-primary disabled:opacity-30 disabled:hover:text-secondary"
+                  >
+                    ‹ Prev
+                  </button>
+                  <span className="font-data text-[11px] text-muted">
+                    {view.length === 0 ? 0 : pageClamped * pageSize + 1}-{Math.min((pageClamped + 1) * pageSize, view.length)} of{" "}
+                    {view.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                    disabled={pageClamped >= pageCount - 1}
+                    className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 font-data text-[12px] font-semibold text-secondary hover:text-primary disabled:opacity-30 disabled:hover:text-secondary"
+                  >
+                    Next ›
+                  </button>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-muted">Rows</span>
+                  <div className="flex overflow-hidden rounded-md border border-border">
+                    {[25, 50, 100, 200].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => {
+                          setPageSize(n);
+                          setPage(0);
+                        }}
+                        className="px-2 py-1 font-data text-[11px] font-semibold"
+                        style={{
+                          background: pageSize === n ? "var(--accent)" : "transparent",
+                          color: pageSize === n ? "var(--accent-ink)" : "var(--text-secondary)",
+                        }}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
         </section>
       </div>

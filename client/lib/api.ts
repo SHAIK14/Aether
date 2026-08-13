@@ -498,6 +498,13 @@ export const api = {
       })
     ),
 
+  priceHistory: (symbol: string, sessions = 252) =>
+    fetchApi<PriceHistoryResponse>(
+      withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/price-history`, {
+        sessions: String(sessions),
+      })
+    ),
+
   stockSearch: (q: string) =>
     fetchApi<StockSearchResponse>(withParams("/api/v1/stocks/search", { q })),
 
@@ -572,6 +579,11 @@ export const api = {
   businessCycle: (opts?: { benchmark?: string }) =>
     fetchApi<BusinessCycleResponse>(
       withParams("/api/v1/analytics/business-cycle", { benchmark: opts?.benchmark })
+    ),
+
+  sectorOverview: (opts?: { level?: string }) =>
+    fetchApi<SectorOverviewResponse>(
+      withParams("/api/v1/analytics/sector-overview", { level: opts?.level })
     ),
 
   indices: (opts?: { kind?: string; window?: string }) =>
@@ -801,6 +813,7 @@ export type StockDossier = {
   insider_last_transaction_type?: string | null;
   insider_last_person_category?: string | null;
   insider_last_acquirer_name?: string | null;
+  insider_cluster_count_15d?: number;
   insider_recent?: InsiderTrade[];
   quarters: StatementPeriod[];
   annuals: StatementPeriod[];
@@ -812,6 +825,26 @@ export type StockDossier = {
   roe_last: string | null;
   de_last: string | null;
   note: string;
+};
+
+export type PricePoint = {
+  trading_date: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume: number;
+  sma_50: string | null;
+  sma_150: string | null;
+  sma_200: string | null;
+  pocket_pivot: boolean;
+  buyable_gap_up: boolean;
+  stage2_breakout: boolean;
+};
+
+export type PriceHistoryResponse = {
+  symbol: string;
+  points: PricePoint[];
 };
 
 export type RsLinePoint = {
@@ -876,6 +909,23 @@ export type ScanHit = {
   max_pain_strike?: string | null;
   fii_holder_count?: number | null;
   dii_holder_count?: number | null;
+  insider_cluster_count?: number;
+  above_sma150?: boolean | null;
+  trend_stack?: boolean | null;
+  updown_vol_ratio?: string | null;
+  atr14?: string | null;
+  no_demand?: boolean;
+  no_supply?: boolean;
+  pocket_pivot?: boolean;
+  buyable_gap_up?: boolean;
+  bb_width_pct?: string | null;
+  bb_squeeze?: boolean;
+  atr_pct?: string | null;
+  sma150_rising?: boolean;
+  vcp_contractions?: number;
+  vcp_ready?: boolean;
+  stage2_breakout_recent?: boolean;
+  stage2_days_since?: number | null;
 };
 
 export type ScanTaxonomy = {
@@ -1053,6 +1103,32 @@ export type BusinessCycleResponse = {
   unclassified_leading: string[];
   sectors: SectorCycleTag[];
   methodology: string;
+};
+
+export type SectorOverviewRow = {
+  sector: string;
+  member_count: number;
+  close: string | null;
+  chg_1d_pct: string | null;
+  chg_5d_pct: string | null;
+  chg_22d_pct: string | null;
+  chg_66d_pct: string | null;
+  rsi14: string | null;
+  pe_median: string | null;
+  avg_turnover_5d_cr: string | null;
+  avg_turnover_22d_cr: string | null;
+  turnover_surge_pct: string | null;
+  breadth_5d_up: number;
+  breadth_5d_total: number;
+  conviction_score_5d: string | null;
+  conviction_score_22d: string | null;
+};
+
+export type SectorOverviewResponse = {
+  asof: string | null;
+  level: string;
+  methodology: string;
+  sectors: SectorOverviewRow[];
 };
 
 export type MaBreadthLine = {

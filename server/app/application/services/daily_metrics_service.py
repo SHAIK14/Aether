@@ -108,12 +108,19 @@ class DailyMetricsComputeService:
 
     async def _load_closes(self, start: date, asof: date) -> pd.DataFrame:
         # Split/bonus/rights/div-adjusted: close * adj_factor (1.0 when no actions).
+        # High/low/open adjusted the same way so ATR/gap math stays on a consistent basis.
         adj_close = (DailyPriceModel.close * DailyPriceModel.adj_factor).label("close")
+        adj_high = (DailyPriceModel.high * DailyPriceModel.adj_factor).label("high")
+        adj_low = (DailyPriceModel.low * DailyPriceModel.adj_factor).label("low")
+        adj_open = (DailyPriceModel.open * DailyPriceModel.adj_factor).label("open")
         stmt = (
             select(
                 DailyPriceModel.symbol_id,
                 DailyPriceModel.trading_date,
                 adj_close,
+                adj_high,
+                adj_low,
+                adj_open,
                 DailyPriceModel.volume,
             )
             .where(DailyPriceModel.trading_date >= start)
@@ -122,10 +129,12 @@ class DailyMetricsComputeService:
         )
         result = await self._session.execute(stmt)
         rows = result.all()
+        cols = ["symbol_id", "trading_date", "close", "high", "low", "open", "volume"]
         if not rows:
-            return pd.DataFrame(columns=["symbol_id", "trading_date", "close", "volume"])
-        df = pd.DataFrame(rows, columns=["symbol_id", "trading_date", "close", "volume"])
-        df["close"] = df["close"].astype(float)
+            return pd.DataFrame(columns=cols)
+        df = pd.DataFrame(rows, columns=cols)
+        for c in ("close", "high", "low", "open"):
+            df[c] = df[c].astype(float)
         df["volume"] = df["volume"].fillna(0).astype(int)
         return df
 
@@ -146,7 +155,21 @@ class DailyMetricsComputeService:
                 "ema_20": stmt.excluded.ema_20,
                 "ema_50": stmt.excluded.ema_50,
                 "sma_50": stmt.excluded.sma_50,
+                "sma_150": stmt.excluded.sma_150,
+                "updown_vol_ratio_50": stmt.excluded.updown_vol_ratio_50,
+                "atr14": stmt.excluded.atr14,
+                "no_demand": stmt.excluded.no_demand,
+                "no_supply": stmt.excluded.no_supply,
+                "pocket_pivot": stmt.excluded.pocket_pivot,
+                "buyable_gap_up": stmt.excluded.buyable_gap_up,
+                "bb_width_pct": stmt.excluded.bb_width_pct,
+                "bb_squeeze": stmt.excluded.bb_squeeze,
                 "sma_200": stmt.excluded.sma_200,
+                "sma150_rising": stmt.excluded.sma150_rising,
+                "vcp_contractions": stmt.excluded.vcp_contractions,
+                "vcp_ready": stmt.excluded.vcp_ready,
+                "stage2_breakout_recent": stmt.excluded.stage2_breakout_recent,
+                "stage2_days_since": stmt.excluded.stage2_days_since,
                 "peer_rank": stmt.excluded.peer_rank,
                 "peer_count": stmt.excluded.peer_count,
                 "close": stmt.excluded.close,
@@ -171,6 +194,9 @@ def _compute_metric_rows(
             # require a bar on asof date
             continue
         prices = g["close"].to_numpy(dtype=float)
+        highs = g["high"].to_numpy(dtype=float) if "high" in g.columns else prices
+        lows = g["low"].to_numpy(dtype=float) if "low" in g.columns else prices
+        opens = g["open"].to_numpy(dtype=float) if "open" in g.columns else prices
         vols = (
             g["volume"].fillna(0).astype(int).tolist()
             if "volume" in g.columns
@@ -182,19 +208,48 @@ def _compute_metric_rows(
         ema_20 = _last_ema(prices, 20) if n >= 20 else None
         ema_50 = _last_ema(prices, 50) if n >= 50 else None
         sma_50 = float(prices[-50:].mean()) if n >= 50 else None
+        sma_150 = float(prices[-150:].mean()) if n >= 150 else None
         sma_200 = float(prices[-200:].mean()) if n >= 200 else None
 
         rs_raw = _rs_raw(prices) if n >= MIN_BARS_FOR_RS else None
         letter, ratio = acc_dis_from_series(list(prices), vols)
+        updown_ratio = _updown_vol_ratio(prices, vols)
+        atr14 = _atr14(highs, lows, prices)
+        no_demand, no_supply = _no_demand_supply(prices, vols)
+        pocket_pivot = _pocket_pivot(prices, vols)
+        buyable_gap_up = _buyable_gap_up(opens, prices, atr14)
+        bb_width_pct, bb_squeeze = _bb_squeeze(prices)
+        sma150_rising = _sma_rising(prices)
+        vcp_contractions, vcp_final_leg_pct = _vcp_contractions(highs, lows, vols)
+        vcp_ready = (
+            vcp_contractions >= 2 and vcp_final_leg_pct is not None and vcp_final_leg_pct < 10
+            if vcp_contractions
+            else False
+        )
+        stage2_breakout_recent, stage2_days_since = _stage2_transition(prices, vols)
 
         records.append(
             {
                 "symbol_id": symbol_id,
                 "close": close,
+                "atr14": atr14,
+                "no_demand": no_demand,
+                "no_supply": no_supply,
+                "pocket_pivot": pocket_pivot,
+                "buyable_gap_up": buyable_gap_up,
+                "bb_width_pct": bb_width_pct,
+                "bb_squeeze": bb_squeeze,
                 "ema_20": ema_20,
                 "ema_50": ema_50,
                 "sma_50": sma_50,
+                "sma_150": sma_150,
                 "sma_200": sma_200,
+                "sma150_rising": sma150_rising,
+                "vcp_contractions": vcp_contractions,
+                "vcp_ready": vcp_ready,
+                "stage2_breakout_recent": stage2_breakout_recent,
+                "stage2_days_since": stage2_days_since,
+                "updown_vol_ratio_50": updown_ratio,
                 "rs_raw": rs_raw,
                 "industry": industry_map.get(symbol_id),
                 "acc_dis": letter,
@@ -240,7 +295,27 @@ def _compute_metric_rows(
                 "ema_20": _dec4(row.ema_20) if pd.notna(row.ema_20) else None,
                 "ema_50": _dec4(row.ema_50) if pd.notna(row.ema_50) else None,
                 "sma_50": _dec4(row.sma_50) if pd.notna(row.sma_50) else None,
+                "sma_150": _dec4(row.sma_150) if pd.notna(row.sma_150) else None,
+                "updown_vol_ratio_50": (
+                    _dec4(row.updown_vol_ratio_50) if pd.notna(row.updown_vol_ratio_50) else None
+                ),
+                "atr14": _dec4(row.atr14) if pd.notna(row.atr14) else None,
+                "no_demand": bool(row.no_demand) if pd.notna(row.no_demand) else None,
+                "no_supply": bool(row.no_supply) if pd.notna(row.no_supply) else None,
+                "pocket_pivot": bool(row.pocket_pivot) if pd.notna(row.pocket_pivot) else None,
+                "buyable_gap_up": bool(row.buyable_gap_up) if pd.notna(row.buyable_gap_up) else None,
+                "bb_width_pct": _dec4(row.bb_width_pct) if pd.notna(row.bb_width_pct) else None,
+                "bb_squeeze": bool(row.bb_squeeze) if pd.notna(row.bb_squeeze) else None,
                 "sma_200": _dec4(row.sma_200) if pd.notna(row.sma_200) else None,
+                "sma150_rising": bool(row.sma150_rising) if pd.notna(row.sma150_rising) else None,
+                "vcp_contractions": int(row.vcp_contractions) if pd.notna(row.vcp_contractions) else None,
+                "vcp_ready": bool(row.vcp_ready) if pd.notna(row.vcp_ready) else None,
+                "stage2_breakout_recent": (
+                    bool(row.stage2_breakout_recent) if pd.notna(row.stage2_breakout_recent) else None
+                ),
+                "stage2_days_since": (
+                    int(row.stage2_days_since) if pd.notna(row.stage2_days_since) else None
+                ),
                 "peer_rank": int(row.peer_rank) if pd.notna(row.peer_rank) else None,
                 "peer_count": int(row.peer_count) if pd.notna(row.peer_count) else None,
                 "close": _dec4(row.close),
@@ -276,9 +351,219 @@ def _rs_raw(prices) -> float | None:
     return float(weighted / wsum)
 
 
+def _atr14(highs, lows, closes, window: int = 14) -> float | None:
+    """Average True Range, simple (not Wilder-smoothed) mean over `window`
+    sessions -- transparent, not a clone of any proprietary variant."""
+    n = len(closes)
+    if n < window + 1:
+        return None
+    trs = []
+    for i in range(n - window, n):
+        h, lo, pc = highs[i], lows[i], closes[i - 1]
+        trs.append(max(h - lo, abs(h - pc), abs(lo - pc)))
+    return float(sum(trs) / len(trs))
+
+
+def _no_demand_supply(prices, vols, window: int = 20) -> tuple[bool | None, bool | None]:
+    """Today's volume vs the prior `window` days' average (today excluded).
+    No-Demand: up-day on below-average volume (real demand didn't show up).
+    No-Supply: down-day on below-average volume (real supply pressure absent)."""
+    n = len(prices)
+    if n < window + 2:
+        return None, None
+    avg_vol = sum(vols[n - 1 - window : n - 1]) / window
+    today_vol = vols[n - 1]
+    chg = prices[n - 1] - prices[n - 2]
+    if avg_vol <= 0:
+        return None, None
+    return bool(chg > 0 and today_vol < avg_vol), bool(chg < 0 and today_vol < avg_vol)
+
+
+def _pocket_pivot(prices, vols, window: int = 10) -> bool | None:
+    """Kacher & Morales: today's up-day volume exceeds the highest down-day
+    volume of the prior `window` sessions -- an early accumulation signal
+    that fires while a stock is still inside its base, before a breakout."""
+    n = len(prices)
+    if n < window + 2:
+        return None
+    if prices[n - 1] - prices[n - 2] <= 0:
+        return False
+    down_vols = [vols[i] for i in range(n - 1 - window, n - 1) if prices[i] - prices[i - 1] < 0]
+    if not down_vols:
+        return None
+    return bool(vols[n - 1] > max(down_vols))
+
+
+def _buyable_gap_up(opens, closes, atr14: float | None) -> bool | None:
+    """Kacher & Morales: gap >= 0.75x the 14-session ATR on the gap day, and
+    the stock holds its gap (close doesn't give back more than ~2% of the
+    open) -- our own simplified proxy for "holds the low", not exact."""
+    n = len(closes)
+    if n < 2 or atr14 is None or atr14 <= 0:
+        return None
+    prev_close = closes[n - 2]
+    gap = opens[n - 1] - prev_close
+    if gap < 0.75 * atr14:
+        return False
+    return bool(closes[n - 1] >= opens[n - 1] * 0.98)
+
+
+def _bb_squeeze(prices, window: int = 20, lookback: int = 126) -> tuple[float | None, bool | None]:
+    """Bollinger band-width % = (upper - lower) / middle * 100, 20-session
+    2-std bands. Squeeze = today's width sits at/below the 10th percentile
+    of its own trailing `lookback` sessions -- volatility contracted to a
+    multi-month low, often preceding an expansion (direction-agnostic)."""
+    n = len(prices)
+    if n < window + 20:
+        return None, None
+    s = pd.Series(prices)
+    ma = s.rolling(window).mean()
+    std = s.rolling(window).std()
+    width_pct = ((ma + 2 * std) - (ma - 2 * std)) / ma * 100
+    width = width_pct.dropna()
+    if width.empty:
+        return None, None
+    today_width = float(width.iloc[-1])
+    trailing = width.iloc[-lookback:] if len(width) >= lookback else width
+    threshold = float(trailing.quantile(0.10))
+    return today_width, bool(today_width <= threshold)
+
+
 def _last_ema(prices, span: int) -> float:
     s = pd.Series(prices)
     return float(s.ewm(span=span, adjust=False).mean().iloc[-1])
+
+
+def _sma_rising(prices, window: int = 150, lookback: int = 20) -> bool | None:
+    """Weinstein's "30-week MA turning up" Stage-2 criterion, computed
+    directly off the same close series: today's `window`-session SMA is
+    higher than it was `lookback` sessions ago (~1 month for lookback=20).
+    A flat/declining 150-SMA with price merely poking above it is Stage 1
+    (basing) or Stage 3 (topping), not a real Stage 2 advance."""
+    n = len(prices)
+    if n < window + lookback:
+        return None
+    sma_now = float(prices[-window:].mean())
+    sma_then = float(prices[-window - lookback : -lookback].mean())
+    return bool(sma_now > sma_then)
+
+
+def _vcp_contractions(highs, lows, vols, *, pivot_window: int = 3, lookback: int = 130) -> tuple[int, float | None]:
+    """Minervini-style VCP: find alternating swing highs/lows over the
+    trailing `lookback` sessions (a bar is a pivot if it's the max/min of
+    its own +/- `pivot_window` neighborhood), turn consecutive High->Low
+    pairs into "legs" (% range + average volume during the leg), then count
+    how many of the most recent legs form a tightening streak -- each leg's
+    range AND average volume smaller than the leg before it. Real pattern
+    detection off price/volume, not a proxy threshold. Returns
+    (contractions, final_leg_pct_range)."""
+    n = len(highs)
+    if n < lookback:
+        return 0, None
+    start = n - lookback
+    sub_h = highs[start:]
+    sub_l = lows[start:]
+    sub_v = vols[start:] if len(vols) >= n else [0] * (n - start)
+    m = len(sub_h)
+    if m < pivot_window * 2 + 4:
+        return 0, None
+
+    pivots: list[tuple[int, str, float]] = []
+    for i in range(pivot_window, m - pivot_window):
+        win_h = sub_h[i - pivot_window : i + pivot_window + 1]
+        win_l = sub_l[i - pivot_window : i + pivot_window + 1]
+        if sub_h[i] >= max(win_h):
+            pivots.append((i, "H", sub_h[i]))
+        elif sub_l[i] <= min(win_l):
+            pivots.append((i, "L", sub_l[i]))
+
+    cleaned: list[tuple[int, str, float]] = []
+    for p in pivots:
+        if cleaned and cleaned[-1][1] == p[1]:
+            if (p[1] == "H" and p[2] > cleaned[-1][2]) or (p[1] == "L" and p[2] < cleaned[-1][2]):
+                cleaned[-1] = p
+            continue
+        cleaned.append(p)
+    if len(cleaned) < 4:
+        return 0, None
+
+    legs: list[tuple[float, float]] = []
+    for a, b in zip(cleaned, cleaned[1:]):
+        if a[1] == "H" and b[1] == "L" and a[2] > 0:
+            leg_pct = (a[2] - b[2]) / a[2] * 100
+            span = sub_v[a[0] : b[0] + 1]
+            leg_vol = sum(span) / len(span) if len(span) else 0.0
+            legs.append((leg_pct, leg_vol))
+    if len(legs) < 2:
+        return 0, None
+
+    contractions = 1
+    for i in range(len(legs) - 1, 0, -1):
+        cur_pct, cur_vol = legs[i]
+        prev_pct, prev_vol = legs[i - 1]
+        if cur_pct < prev_pct and cur_vol < prev_vol:
+            contractions += 1
+        else:
+            break
+    return contractions, legs[-1][0]
+
+
+def _stage2_transition(
+    prices,
+    vols,
+    *,
+    window: int = 10,
+    avg_window: int = 20,
+    vol_mult: float = 1.5,
+) -> tuple[bool, int | None]:
+    """O'Neil/Weinstein's Stage 1->2 breakout moment: price crosses from NOT
+    fully above SMA50/150/200 to fully above all three, on a day whose
+    volume is >= `vol_mult` x its own trailing `avg_window`-day average
+    (the reclaim day's volume expansion is what separates a real breakout
+    from a listless drift above the base). Scans the trailing `window`
+    sessions for that crossing. Returns (fired, sessions_since)."""
+    n = len(prices)
+    if n < 200 + window + avg_window:
+        return False, None
+    s = pd.Series(prices)
+    sma50 = s.rolling(50).mean()
+    sma150 = s.rolling(150).mean()
+    sma200 = s.rolling(200).mean()
+    stack_above = (s > sma50) & (s > sma150) & (s > sma200)
+    vol_s = pd.Series(vols[-len(s):]) if len(vols) >= len(s) else pd.Series(vols)
+    avg_vol = vol_s.rolling(avg_window).mean().shift(1)
+
+    for offset in range(0, window):
+        i = n - 1 - offset
+        if i < 1:
+            break
+        if bool(stack_above.iloc[i]) and not bool(stack_above.iloc[i - 1]):
+            av = avg_vol.iloc[i]
+            v = vol_s.iloc[i] if i < len(vol_s) else None
+            if av and av > 0 and v is not None and v >= vol_mult * av:
+                return True, offset
+    return False, None
+
+
+def _updown_vol_ratio(prices, vols, window: int = 50) -> float | None:
+    """IBD-style: sum(volume on up-days) / sum(volume on down-days), trailing
+    `window` sessions. Flat days (close == prev close) count toward neither
+    side, same convention IBD itself uses."""
+    n = len(prices)
+    if n < window + 1:
+        return None
+    up_vol = 0.0
+    down_vol = 0.0
+    for i in range(n - window, n):
+        chg = prices[i] - prices[i - 1]
+        v = float(vols[i]) if i < len(vols) else 0.0
+        if chg > 0:
+            up_vol += v
+        elif chg < 0:
+            down_vol += v
+    if down_vol <= 0:
+        return None
+    return up_vol / down_vol
 
 
 def _dec4(v) -> Decimal:

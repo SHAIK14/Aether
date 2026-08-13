@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
+import { PriceChart } from "@/components/stock/PriceChart";
 import { TickerJump } from "@/components/stock/TickerJump";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import {
@@ -155,6 +156,7 @@ export default function StockPage() {
       {data && (
         <div className="flex flex-col gap-3">
           <HeaderStrip d={data} />
+          <PriceChart symbol={symbol} />
           {rsLine && rsLine.points.length > 10 && (
             <RsLinePanel
               series={rsLine}
@@ -207,7 +209,7 @@ export default function StockPage() {
             </div>
           )}
           {data.insider_recent && data.insider_recent.length > 0 && (
-            <InsiderActivityCard rows={data.insider_recent} />
+            <InsiderActivityCard rows={data.insider_recent} clusterCount={data.insider_cluster_count_15d ?? 0} />
           )}
           <StatementTable
             title="Quarters · ₹ Cr"
@@ -419,12 +421,22 @@ function Chip({ k, v, tone }: { k: string; v: string; tone?: string | null }) {
   );
 }
 
-function InsiderActivityCard({ rows }: { rows: InsiderTrade[] }) {
+function InsiderActivityCard({ rows, clusterCount }: { rows: InsiderTrade[]; clusterCount: number }) {
   return (
     <section className="rounded-xl border border-border bg-surface p-3">
-      <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">
-        Insider activity · SEBI PIT Reg. 7
-      </h2>
+      <div className="flex items-center justify-between">
+        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">
+          Insider activity · SEBI PIT Reg. 7
+        </h2>
+        {clusterCount >= 3 && (
+          <span
+            className="rounded-md px-2 py-0.5 font-data text-[10px] font-semibold text-up"
+            title="3+ distinct insiders on genuine open-market purchases within 15 days — Lakonishok & Lee 2001: predicts ~2x the abnormal return of a single buyer"
+          >
+            {clusterCount} insiders buying · last 15d
+          </span>
+        )}
+      </div>
       <ul className="mt-2 space-y-1.5 font-data text-[12px]">
         {rows.map((r, i) => {
           const isBuy = r.transaction_type === "Buy";

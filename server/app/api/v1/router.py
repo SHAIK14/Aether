@@ -59,8 +59,12 @@ from app.api.v1.schemas import (
     InsiderTradeSchema,
     BusinessCycleResponse,
     SectorCycleTagSchema,
+    SectorOverviewResponse,
+    SectorOverviewRowSchema,
     RsLineResponse,
     RsLinePointSchema,
+    PriceHistoryResponse,
+    PricePointSchema,
     SectorRotationResponse,
     SectorRotationSchema,
     RotationPointSchema,
@@ -711,6 +715,55 @@ async def sector_rotation_stocks(
     )
 
 
+@router.get("/analytics/sector-overview", response_model=SectorOverviewResponse)
+async def sector_overview(
+    level: str = Query("sector", description="sector (~22 NSE sectors) · industry (~58 Screener industries)"),
+    session=Depends(get_db_session),
+) -> SectorOverviewResponse:
+    """Sector Indices desk table: breadth, our own transparent volume-weighted
+    conviction score, turnover + surge, sector RSI, sector median PE, and
+    1D/5D/22D/66D returns per sector/industry. See sector_overview_service.py
+    for the exact (disclosed) formulas."""
+    from app.application.services.sector_overview_service import SectorOverviewService
+
+    svc = SectorOverviewService(session)
+    asof = await svc.latest_date(level if level in ("sector", "industry") else "sector")
+    rows = await svc.overview(level=level)
+    return SectorOverviewResponse(
+        asof=asof,
+        level=level if level in ("sector", "industry") else "sector",
+        methodology=(
+            "conviction_score = sum over the trailing window of (daily_return% x day's volume / "
+            "window avg volume), per stock, summed across the sector's constituents -- rewards moves "
+            "on above-average volume; flat/low-volume drift contributes ~0. 5D > 22D means recent "
+            "activity is outpacing the trailing-month baseline (accelerating). breadth_5d = count of "
+            "constituents up over the trailing 5 sessions. turnover_surge_pct = 5D avg turnover vs "
+            "22D avg turnover, % change. Not a copy of any competitor's black-box score."
+        ),
+        sectors=[
+            SectorOverviewRowSchema(
+                sector=r.sector,
+                member_count=r.member_count,
+                close=r.close,
+                chg_1d_pct=r.chg_1d_pct,
+                chg_5d_pct=r.chg_5d_pct,
+                chg_22d_pct=r.chg_22d_pct,
+                chg_66d_pct=r.chg_66d_pct,
+                rsi14=r.rsi14,
+                pe_median=r.pe_median,
+                avg_turnover_5d_cr=r.avg_turnover_5d_cr,
+                avg_turnover_22d_cr=r.avg_turnover_22d_cr,
+                turnover_surge_pct=r.turnover_surge_pct,
+                breadth_5d_up=r.breadth_5d_up,
+                breadth_5d_total=r.breadth_5d_total,
+                conviction_score_5d=r.conviction_score_5d,
+                conviction_score_22d=r.conviction_score_22d,
+            )
+            for r in rows
+        ],
+    )
+
+
 @router.get("/analytics/business-cycle", response_model=BusinessCycleResponse)
 async def business_cycle(
     benchmark: str = Query("NIFTY500", description="Cap-segment/breadth benchmark code, e.g. NIFTY500"),
@@ -1215,6 +1268,7 @@ async def get_stock_dossier(
         insider_last_transaction_type=d.insider_last_transaction_type,
         insider_last_person_category=d.insider_last_person_category,
         insider_last_acquirer_name=d.insider_last_acquirer_name,
+        insider_cluster_count_15d=d.insider_cluster_count_15d,
         insider_recent=[
             InsiderTradeSchema(
                 intimation_date=r.intimation_date,
@@ -1264,6 +1318,25 @@ async def get_rs_line(
         rising=series.rising,
         points=[RsLinePointSchema.model_validate(p, from_attributes=True) for p in series.points],
         indices=[{"code": c, "name": n} for c, n in series.indices],
+    )
+
+
+@router.get("/stocks/{symbol}/price-history", response_model=PriceHistoryResponse)
+async def get_price_history(
+    symbol: str,
+    sessions: int = Query(252, ge=30, le=1000),
+    session=Depends(get_db_session),
+) -> PriceHistoryResponse:
+    from app.application.services.price_history_service import PriceHistoryService
+    from app.infrastructure.persistence.repositories import SqlAlchemySymbolRepository
+
+    row = await SqlAlchemySymbolRepository(session).get_by_symbol(symbol)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"{symbol.upper()} not in NSE universe")
+    points = await PriceHistoryService(session).series(row.id, sessions=sessions)
+    return PriceHistoryResponse(
+        symbol=row.symbol,
+        points=[PricePointSchema.model_validate(p, from_attributes=True) for p in points],
     )
 
 

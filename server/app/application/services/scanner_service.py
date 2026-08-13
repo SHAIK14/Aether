@@ -27,8 +27,16 @@ CLAUSE_IDS = frozenset(
         "rs_min",
         "rs_max",
         "above_sma50",
+        "above_sma150",
         "above_sma200",
         "ma_stack",
+        "trend_stack",
+        "updown_vol_ratio_min",
+        "no_demand",
+        "no_supply",
+        "pocket_pivot",
+        "buyable_gap_up",
+        "bb_squeeze",
         "vs_sma50_min",
         "vs_sma200_min",
         "near_52w",
@@ -99,10 +107,17 @@ CLAUSE_IDS = frozenset(
         "fno_ban",
         "inst_qoq_min",
         "insider_net_90d_min",
+        "insider_cluster_min",
+        "adr_max",
         "rollover_pct_min",
         "max_pain_dist_pct_max",
         "fii_holder_min",
         "dii_holder_min",
+        "sma150_rising",
+        "vs_sma150_max",
+        "vcp_ready",
+        "vcp_contractions_min",
+        "stage2_breakout_recent",
     }
 )
 
@@ -192,6 +207,7 @@ class ScanHit:
     beta: Decimal | None
     peer_rank: int | None
     above_sma50: bool | None
+    above_sma150: bool | None
     above_sma200: bool | None
     above_ema20: bool | None
     sales_yoy: Decimal | None
@@ -213,6 +229,22 @@ class ScanHit:
     max_pain_strike: Decimal | None = None
     fii_holder_count: int | None = None
     dii_holder_count: int | None = None
+    insider_cluster_count: int = 0
+    trend_stack: bool | None = None
+    updown_vol_ratio: Decimal | None = None
+    atr14: Decimal | None = None
+    no_demand: bool = False
+    no_supply: bool = False
+    pocket_pivot: bool = False
+    buyable_gap_up: bool = False
+    bb_width_pct: Decimal | None = None
+    bb_squeeze: bool = False
+    atr_pct: Decimal | None = None
+    sma150_rising: bool = False
+    vcp_contractions: int = 0
+    vcp_ready: bool = False
+    stage2_breakout_recent: bool = False
+    stage2_days_since: int | None = None
 
 
 @dataclass(slots=True)
@@ -391,7 +423,21 @@ class ScannerService:
                 DailyMetricsModel.ema_20,
                 DailyMetricsModel.ema_50,
                 DailyMetricsModel.sma_50,
+                DailyMetricsModel.sma_150,
                 DailyMetricsModel.sma_200,
+                DailyMetricsModel.updown_vol_ratio_50,
+                DailyMetricsModel.atr14,
+                DailyMetricsModel.no_demand,
+                DailyMetricsModel.no_supply,
+                DailyMetricsModel.pocket_pivot,
+                DailyMetricsModel.buyable_gap_up,
+                DailyMetricsModel.bb_width_pct,
+                DailyMetricsModel.bb_squeeze,
+                DailyMetricsModel.sma150_rising,
+                DailyMetricsModel.vcp_contractions,
+                DailyMetricsModel.vcp_ready,
+                DailyMetricsModel.stage2_breakout_recent,
+                DailyMetricsModel.stage2_days_since,
                 DailyMetricsModel.acc_dis,
                 DailyPriceModel.change_pct,
                 DailyPriceModel.volume,
@@ -422,6 +468,7 @@ class ScannerService:
             h52 = _d(r.h52)
             l52 = _d(r.l52)
             sma50 = _d(r.sma_50)
+            sma150 = _d(r.sma_150)
             sma200 = _d(r.sma_200)
             ema20 = _d(r.ema_20)
             ema50 = _d(r.ema_50)
@@ -441,6 +488,11 @@ class ScannerService:
             pct52l = (close / l52 - Decimal(1)) * Decimal("100") if close and l52 else None
             vs50 = ((close / sma50) - Decimal(1)) * Decimal("100") if close and sma50 else None
             vs200 = ((close / sma200) - Decimal(1)) * Decimal("100") if close and sma200 else None
+            above150 = (close > sma150) if close is not None and sma150 is not None else None
+            stack_50_150_200 = (
+                (sma50 > sma150 > sma200) if sma50 is not None and sma150 is not None and sma200 is not None else None
+            )
+            vs150 = ((close / sma150) - Decimal(1)) * Decimal("100") if close and sma150 else None
             out.append(
                 (
                     r.id,
@@ -468,6 +520,26 @@ class ScannerService:
                         "pct52l": pct52l,
                         "vs50": vs50,
                         "vs200": vs200,
+                        "vs150": vs150,
+                        "sma150": sma150,
+                        "sma150_rising": bool(r.sma150_rising) if r.sma150_rising is not None else False,
+                        "vcp_contractions": r.vcp_contractions or 0,
+                        "vcp_ready": bool(r.vcp_ready) if r.vcp_ready is not None else False,
+                        "stage2_breakout_recent": (
+                            bool(r.stage2_breakout_recent) if r.stage2_breakout_recent is not None else False
+                        ),
+                        "stage2_days_since": r.stage2_days_since,
+                        "updown_vol_ratio": _d(r.updown_vol_ratio_50),
+                        "atr14": _d(r.atr14),
+                        "atr_pct": (
+                            (_d(r.atr14) / close * 100) if r.atr14 is not None and close else None
+                        ),
+                        "no_demand": bool(r.no_demand) if r.no_demand is not None else False,
+                        "no_supply": bool(r.no_supply) if r.no_supply is not None else False,
+                        "pocket_pivot": bool(r.pocket_pivot) if r.pocket_pivot is not None else False,
+                        "buyable_gap_up": bool(r.buyable_gap_up) if r.buyable_gap_up is not None else False,
+                        "bb_width_pct": _d(r.bb_width_pct),
+                        "bb_squeeze": bool(r.bb_squeeze) if r.bb_squeeze is not None else False,
                         "vol": vol,
                         "rvol": rvol,
                         "tv": tv,
@@ -478,7 +550,9 @@ class ScannerService:
                         "above20": close is not None and ema20 is not None and close > ema20,
                         "above_ema50": close is not None and ema50 is not None and close > ema50,
                         "above50": close is not None and sma50 is not None and close > sma50,
+                        "above150": above150,
                         "above200": close is not None and sma200 is not None and close > sma200,
+                        "trend_stack": stack_50_150_200,
                         "new52": close is not None and h52 is not None and close >= h52,
                         "stack": (
                             ema20 is not None
@@ -541,16 +615,38 @@ class ScannerService:
         return out
 
     async def _insider(self, ids: set[UUID]) -> dict[UUID, dict]:
-        """Net insider/promoter buy value (PIT Reg. 7 disclosures), trailing 90 days, in Cr."""
+        """Net insider/promoter buy value (PIT Reg. 7 disclosures), trailing 90 days, in Cr,
+        plus a cluster-buying count: distinct insiders who bought in the trailing 15 days.
+
+        Cluster buying is real, sourced research (Lakonishok & Lee 2001 and replications):
+        3+ unrelated insiders buying the same stock within ~15 days predicts roughly 2x the
+        abnormal return of a single insider buying alone -- the individual private reasons
+        cancel out and what's left is shared conviction. Not our own invented heuristic.
+
+        Cluster count is restricted to `acq_mode == "Market Purchase"` -- caught live
+        before shipping: without this filter, mass same-day corporate events (88 employees
+        exercising ESOP grants same-day; 18 promoter-group members doing an internal
+        Inter-se-Transfer) inflated the count to meaningless numbers. Neither is
+        independent conviction buying -- one is a scheduled HR event, the other is
+        family/related-party reshuffling with no new capital committed. "Market Purchase"
+        is the closest NSE analogue to the open-market Form-4 purchases the Lakonishok &
+        Lee research actually studied. Verified against real data: this correctly surfaces
+        genuine multi-buyer clusters (e.g. 9 distinct open-market buyers on one stock in a
+        15-day window) instead of corporate-action noise.
+        """
         if not ids:
             return {}
         window_start = date.today() - timedelta(days=90)
+        cluster_start = date.today() - timedelta(days=15)
         rows = (
             await self._session.execute(
                 select(
                     InsiderTradeModel.symbol_id,
                     InsiderTradeModel.transaction_type,
                     InsiderTradeModel.security_value,
+                    InsiderTradeModel.acquirer_name,
+                    InsiderTradeModel.intimation_date,
+                    InsiderTradeModel.acq_mode,
                 )
                 .where(InsiderTradeModel.symbol_id.in_(ids))
                 .where(InsiderTradeModel.intimation_date >= window_start)
@@ -558,11 +654,21 @@ class ScannerService:
             )
         ).all()
         net: dict[UUID, Decimal] = {}
-        for sid, ttype, value in rows:
+        cluster_buyers: dict[UUID, set[str]] = {}
+        for sid, ttype, value, acquirer, intim, acq_mode in rows:
             v = _d(value) or Decimal(0)
             signed = v if ttype == "Buy" else -v
             net[sid] = net.get(sid, Decimal(0)) + signed
-        return {sid: {"insider_net_90d_cr": val / Decimal(1_00_00_000)} for sid, val in net.items()}
+            if ttype == "Buy" and intim >= cluster_start and (acq_mode or "").strip() == "Market Purchase":
+                cluster_buyers.setdefault(sid, set()).add(acquirer)
+        sids = set(net) | set(cluster_buyers)
+        return {
+            sid: {
+                "insider_net_90d_cr": (net.get(sid, Decimal(0)) / Decimal(1_00_00_000)) if sid in net else None,
+                "insider_cluster_count": len(cluster_buyers.get(sid, ())),
+            }
+            for sid in sids
+        }
 
     async def _fno(self, ids: set[UUID]) -> dict[UUID, dict]:
         """Latest F&O OI row per symbol (PCR etc)."""
@@ -755,12 +861,38 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             return bool(row["above50"])
         case "above_sma200":
             return bool(row["above200"])
+        case "above_sma150":
+            return bool(row.get("above150"))
         case "ma_stack":
             return bool(row["stack"])
+        case "trend_stack":
+            return bool(row.get("trend_stack"))
+        case "updown_vol_ratio_min":
+            return row.get("updown_vol_ratio") is not None and row["updown_vol_ratio"] >= Decimal(str(v or 0))
+        case "no_demand":
+            return bool(row.get("no_demand"))
+        case "no_supply":
+            return bool(row.get("no_supply"))
+        case "pocket_pivot":
+            return bool(row.get("pocket_pivot"))
+        case "buyable_gap_up":
+            return bool(row.get("buyable_gap_up"))
+        case "bb_squeeze":
+            return bool(row.get("bb_squeeze"))
         case "vs_sma50_min":
             return _pct_clause(row.get("vs50"), v)
         case "vs_sma200_min":
             return _pct_clause(row.get("vs200"), v)
+        case "vs_sma150_max":
+            return _pct_clause(row.get("vs150"), v, op="le")
+        case "sma150_rising":
+            return bool(row.get("sma150_rising"))
+        case "vcp_ready":
+            return bool(row.get("vcp_ready"))
+        case "vcp_contractions_min":
+            return (row.get("vcp_contractions") or 0) >= int(v or 0)
+        case "stage2_breakout_recent":
+            return bool(row.get("stage2_breakout_recent"))
         case "near_52w":
             return row["pct52"] is not None and row["pct52"] >= Decimal(str(-(v or 0)))
         case "near_52w_low":
@@ -809,6 +941,8 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             return row.get("tv") is not None and row["tv"] >= Decimal(str(v or 0))
         case "adr_min":
             return row.get("adr") is not None and row["adr"] >= Decimal(str(v or 0))
+        case "adr_max":
+            return row.get("adr") is not None and row["adr"] <= Decimal(str(v or 0))
         case "above_ema20":
             return bool(row.get("above20"))
         case "new_52w":
@@ -929,6 +1063,9 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
         case "insider_net_90d_min":
             n = feat.get("insider_net_90d_cr")
             return n is not None and n >= Decimal(str(v or 0))
+        case "insider_cluster_min":
+            c = feat.get("insider_cluster_count")
+            return c is not None and c >= int(v or 0)
         case "rollover_pct_min":
             rp = feat.get("rollover_pct")
             return rp is not None and rp >= Decimal(str(v or 0))
@@ -960,6 +1097,7 @@ BAND_KEYS = {
     "from_low": "pct52l",
     "float_pct": "float_pct",
     "adr": "adr",
+    "atr_pct": "atr_pct",
 }
 GROWTH_KEYS = {
     ("sales", "yoy"): ("sales_yoy", True),
@@ -1081,10 +1219,26 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         rvol=row.get("rvol"),
         tv_cr=row.get("tv"),
         adr=row.get("adr"),
+        atr_pct=row.get("atr_pct"),
         beta=row.get("beta"),
         peer_rank=row.get("peer"),
         above_sma50=row["above50"],
+        above_sma150=row.get("above150"),
         above_sma200=row["above200"],
+        trend_stack=row.get("trend_stack"),
+        updown_vol_ratio=row.get("updown_vol_ratio"),
+        atr14=row.get("atr14"),
+        no_demand=bool(row.get("no_demand")),
+        no_supply=bool(row.get("no_supply")),
+        pocket_pivot=bool(row.get("pocket_pivot")),
+        buyable_gap_up=bool(row.get("buyable_gap_up")),
+        bb_width_pct=row.get("bb_width_pct"),
+        bb_squeeze=bool(row.get("bb_squeeze")),
+        sma150_rising=bool(row.get("sma150_rising")),
+        vcp_contractions=row.get("vcp_contractions") or 0,
+        vcp_ready=bool(row.get("vcp_ready")),
+        stage2_breakout_recent=bool(row.get("stage2_breakout_recent")),
+        stage2_days_since=row.get("stage2_days_since"),
         above_ema20=row.get("above20"),
         sales_yoy=feat.get("sales_yoy"),
         pat_yoy=feat.get("pat_yoy"),
@@ -1101,6 +1255,7 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         fno_ban=feat.get("fno_ban"),
         inst_qoq_pp=feat.get("inst_qoq_pp"),
         insider_net_90d_cr=feat.get("insider_net_90d_cr"),
+        insider_cluster_count=feat.get("insider_cluster_count") or 0,
         rollover_pct=feat.get("rollover_pct"),
         max_pain_strike=feat.get("max_pain_strike"),
         fii_holder_count=feat.get("fii_holder_count"),

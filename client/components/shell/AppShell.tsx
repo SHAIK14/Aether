@@ -12,6 +12,7 @@ const MONITOR: NavItem[] = [
   { href: "/industries", label: "Industry Pulse", blurb: "Session / week heat · Hot %" },
   { href: "/groups", label: "Groups", blurb: "6-month industry rank · 1 = best" },
   { href: "/analytics", label: "Sector", blurb: "Near 52W · stock RS · Above MA" },
+  { href: "/sectors", label: "Sector Indices", blurb: "Breadth · conviction score · turnover · RSI · PE" },
   { href: "/breadth", label: "Breadth", blurb: "A/D line · NH/NL · McClellan" },
   { href: "/rotation", label: "Rotation", blurb: "RS-Ratio / RS-Momentum quadrants" },
 ];
@@ -173,7 +174,7 @@ export function AppShell({
   return (
     <div className="min-h-screen bg-page text-primary">
       <header className="sticky top-0 z-50 overflow-visible border-b border-border bg-surface">
-        <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 overflow-visible px-4 md:h-16 md:gap-4 md:px-6">
+        <div className="flex h-14 w-full items-center gap-3 overflow-visible px-4 md:h-16 md:gap-4 md:px-6">
           <Link href="/" className="flex shrink-0 items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-charcoal text-sm font-bold text-accent">
               Æ
@@ -271,7 +272,7 @@ export function AppShell({
         </div>
       </header>
 
-      <main className={`mx-auto max-w-[1600px] ${dense ? "p-2 md:p-3" : "px-4 py-4 md:px-6 md:py-5"}`}>
+      <main className={`w-full ${dense ? "p-2 md:p-3" : "px-4 py-4 md:px-6 md:py-5"}`}>
         {children}
       </main>
     </div>

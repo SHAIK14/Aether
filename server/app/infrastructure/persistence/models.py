@@ -124,7 +124,30 @@ class DailyMetricsModel(Base):
     ema_20: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
     ema_50: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
     sma_50: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
+    sma_150: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
     sma_200: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
+    # IBD-style: sum(volume on up-days) / sum(volume on down-days), trailing 50 sessions.
+    # >1.0 = net buying pressure, <1.0 = net selling. Real, mechanically-exact, not a proxy.
+    updown_vol_ratio_50: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
+    # Pattern-detection signals, all derived from the same daily_prices series
+    # already loaded for RS/MA -- see daily_metrics_service.py for definitions
+    # and sourcing (Kacher & Morales for pocket_pivot/buyable_gap_up, our own
+    # transparent formulas for the rest).
+    atr14: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
+    no_demand: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    no_supply: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    pocket_pivot: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    buyable_gap_up: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    bb_width_pct: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
+    bb_squeeze: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Weinstein Stage 2 + Minervini VCP + O'Neil base-breakout signals -- see
+    # daily_metrics_service.py (_sma_rising/_vcp_contractions/_stage2_transition)
+    # for the exact, disclosed detection logic.
+    sma150_rising: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    vcp_contractions: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vcp_ready: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    stage2_breakout_recent: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    stage2_days_since: Mapped[int | None] = mapped_column(Integer, nullable=True)
     peer_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
     peer_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     close: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)

@@ -75,7 +75,7 @@ export const GROWTH_METRICS = ["sales", "pat", "eps", "opm"] as const;
 export const GROWTH_PERIODS = ["yoy", "qoq"] as const;
 export const STREAK_METRICS = ["sales", "pat", "eps", "opm", "pat_pos"] as const;
 
-export type BandField = "rs" | "price" | "mcap" | "pe" | "rvol" | "from_high" | "from_low" | "float_pct" | "adr";
+export type BandField = "rs" | "price" | "mcap" | "pe" | "rvol" | "from_high" | "from_low" | "float_pct" | "adr" | "atr_pct";
 
 export type Widget =
   | { kind: "ret"; cat: string; label: string; hint: string; sort?: string }
@@ -95,6 +95,7 @@ export const WIDGETS: Widget[] = [
   { kind: "band", cat: "Price & volume", field: "from_low", label: "% from 52W low", hint: "% above low", lo: 0, hi: 40, unit: "%", sort: "vs52" },
   { kind: "band", cat: "Price & volume", field: "rvol", label: "RVOL", hint: "Vol / 20d avg", lo: 1, hi: 10, sort: "rvol" },
   { kind: "band", cat: "Price & volume", field: "adr", label: "ADR", hint: "20d avg (H−L)/C", lo: 2, hi: 12, unit: "%", sort: "adr" },
+  { kind: "band", cat: "Price & volume", field: "atr_pct", label: "ATR%", hint: "ATR14 / close — true-range volatility, gap-aware unlike ADR", lo: 1, hi: 8, unit: "%", sort: "atr_pct" },
   { kind: "min", cat: "Price & volume", clause: "tv20_min", label: "20d turnover ≥", hint: "Avg close×vol / 1e7", suggest: 5, unit: "Cr", sort: "tv" },
   { kind: "min", cat: "Price & volume", clause: "vol_min", label: "Volume ≥", hint: "Shares today", suggest: 100000, sort: "vol" },
   { kind: "min", cat: "Price & volume", clause: "delivery_pct_min", label: "Delivery % ≥", hint: "NSE DELIV_PER", suggest: 40, unit: "%", sort: "deliv" },
@@ -110,9 +111,22 @@ export const WIDGETS: Widget[] = [
   { kind: "flag", cat: "Technicals", clause: "above_ema20", label: "Above EMA20", hint: "Close > EMA20" },
   { kind: "flag", cat: "Technicals", clause: "above_ema50", label: "Above EMA50", hint: "Close > EMA50 — we do not store EMA200" },
   { kind: "flag", cat: "Technicals", clause: "above_sma50", label: "Above SMA50", hint: "Close > SMA50" },
+  { kind: "flag", cat: "Technicals", clause: "above_sma150", label: "Above SMA150", hint: "Close > SMA150" },
   { kind: "flag", cat: "Technicals", clause: "above_sma200", label: "Above SMA200", hint: "Close > SMA200" },
   { kind: "flag", cat: "Technicals", clause: "ma_stack", label: "MA stack", hint: "EMA20 ≥ EMA50 ≥ SMA200" },
+  { kind: "flag", cat: "Technicals", clause: "trend_stack", label: "Trend stack (Minervini)", hint: "SMA50 > SMA150 > SMA200 — Stage 2 trend structure criterion" },
+  { kind: "min", cat: "Technicals", clause: "updown_vol_ratio_min", label: "Up/Down Vol ≥", hint: "Sum(up-day volume) / Sum(down-day volume), trailing 50 sessions — IBD convention, >1 = net buying pressure", suggest: 1.5 },
+  { kind: "flag", cat: "Price & volume", clause: "pocket_pivot", label: "Pocket Pivot", hint: "Kacher & Morales — today's up-volume beats the highest down-day volume of the last 10 sessions, fires while still inside the base" },
+  { kind: "flag", cat: "Price & volume", clause: "buyable_gap_up", label: "Buyable Gap-Up", hint: "Kacher & Morales — gap ≥0.75× ATR14 on ≥1.5x volume, holds the gap" },
+  { kind: "flag", cat: "Price & volume", clause: "bb_squeeze", label: "Volatility Squeeze", hint: "Bollinger band-width at/near a 6-month low — volatility contraction, direction-agnostic" },
+  { kind: "flag", cat: "Price & volume", clause: "no_demand", label: "No-Demand day", hint: "Up-day on below-average volume — real demand didn't show up" },
+  { kind: "flag", cat: "Price & volume", clause: "no_supply", label: "No-Supply day", hint: "Down-day on below-average volume — real supply pressure absent" },
   { kind: "min", cat: "Technicals", clause: "peer_rank_max", label: "Industry rank ≤", hint: "1 = best vs peers (RS)", suggest: 10, sort: "peer" },
+  { kind: "flag", cat: "Technicals", clause: "sma150_rising", label: "SMA150 rising", hint: "Weinstein Stage 2 — 150-SMA today higher than 20 sessions ago, i.e. the 30-week MA is actually turning up, not flat/declining" },
+  { kind: "min", cat: "Technicals", clause: "vs_sma150_max", label: "Extension above SMA150 ≤", hint: "(close/SMA150 − 1)×100 — caps how far price has already run, avoids chasing a Stage-3 blow-off", suggest: 25, unit: "%" },
+  { kind: "flag", cat: "Technicals", clause: "vcp_ready", label: "VCP ready", hint: "Real contraction-count detector — ≥2 successive legs each tighter in range AND lighter in volume than the last, final leg <10% deep" },
+  { kind: "min", cat: "Technicals", clause: "vcp_contractions_min", label: "VCP contractions ≥", hint: "Count of successive tightening legs detected (0 = none found)", suggest: 2 },
+  { kind: "flag", cat: "Technicals", clause: "stage2_breakout_recent", label: "Stage 1→2 breakout (10d)", hint: "Price crossed from below to fully above SMA50/150/200 within the last 10 sessions, on ≥1.5× volume the reclaim day — catches the turn as it happens" },
 
   { kind: "growth", cat: "Print", label: "Growth", hint: "Sales / PAT / EPS / OPM · YoY or QoQ" },
   { kind: "streak", cat: "Print", label: "Streak", hint: "Rising last N quarters, or PAT +ve" },
@@ -135,6 +149,7 @@ export const WIDGETS: Widget[] = [
   { kind: "min", cat: "Quality", clause: "pledge_pct_max", label: "Pledge % ≤", hint: "NSE SHP promoter pledge — missing data fails clause", suggest: 5, unit: "%" },
   { kind: "min", cat: "Quality", clause: "inst_qoq_min", label: "Inst QoQ ≥", hint: "FII+DII pp change vs prior quarter — needs 2 quarters on file", suggest: 0, unit: "pp" },
   { kind: "min", cat: "Quality", clause: "insider_net_90d_min", label: "Insider net buy ≥", hint: "SEBI PIT Reg. 7 promoter/insider Buy − Sell value, trailing 90 days", suggest: 0, unit: "Cr" },
+  { kind: "min", cat: "Quality", clause: "insider_cluster_min", label: "Insider cluster ≥", hint: "Distinct insiders on genuine open-market purchases, trailing 15 days — Lakonishok & Lee 2001: 3+ predicts ~2x the abnormal return of a single buyer", suggest: 3 },
   { kind: "min", cat: "Quality", clause: "rollover_pct_min", label: "F&O rollover ≥", hint: "% of near+next futures OI already in next-month contract", suggest: 30, unit: "%" },
   { kind: "min", cat: "Quality", clause: "max_pain_dist_pct_max", label: "Max pain dist ≤", hint: "|close − max pain strike| / close, nearest options expiry", suggest: 3, unit: "%" },
   { kind: "min", cat: "Quality", clause: "fii_holder_min", label: "FII holders ≥", hint: "Distinct FII/FPI entities, from the latest SHP filing's own shareholder count", suggest: 20 },
@@ -234,6 +249,8 @@ export const LEGACY_LABEL: Record<string, string> = {
   mcap_min: "Mcap ≥",
   mcap_max: "Mcap ≤",
   above_sma200: "Above SMA200",
+  above_sma150: "Above SMA150",
   above_sma50: "Above SMA50",
   ma_stack: "MA stack",
+  trend_stack: "Trend stack (Minervini)",
 };

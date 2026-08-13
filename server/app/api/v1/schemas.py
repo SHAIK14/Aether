@@ -98,6 +98,32 @@ class SectorRotationResponse(BaseModel):
     sectors: list[SectorRotationSchema] = Field(default_factory=list)
 
 
+class SectorOverviewRowSchema(BaseModel):
+    sector: str
+    member_count: int
+    close: Decimal | None = None
+    chg_1d_pct: Decimal | None = None
+    chg_5d_pct: Decimal | None = None
+    chg_22d_pct: Decimal | None = None
+    chg_66d_pct: Decimal | None = None
+    rsi14: Decimal | None = None
+    pe_median: Decimal | None = None
+    avg_turnover_5d_cr: Decimal | None = None
+    avg_turnover_22d_cr: Decimal | None = None
+    turnover_surge_pct: Decimal | None = None
+    breadth_5d_up: int = 0
+    breadth_5d_total: int = 0
+    conviction_score_5d: Decimal | None = None
+    conviction_score_22d: Decimal | None = None
+
+
+class SectorOverviewResponse(BaseModel):
+    asof: date | None = None
+    level: str = "sector"
+    methodology: str = ""
+    sectors: list[SectorOverviewRowSchema] = Field(default_factory=list)
+
+
 class SectorCycleTagSchema(BaseModel):
     sector: str
     quadrant: str | None = None
@@ -669,10 +695,13 @@ class ScanHitSchema(BaseModel):
     rvol: Decimal | None = None
     tv_cr: Decimal | None = None
     adr: Decimal | None = None
+    atr_pct: Decimal | None = None
     beta: Decimal | None = None
     peer_rank: int | None = None
     above_sma50: bool | None = None
+    above_sma150: bool | None = None
     above_sma200: bool | None = None
+    trend_stack: bool | None = None
     above_ema20: bool | None = None
     sales_yoy: Decimal | None = None
     pat_yoy: Decimal | None = None
@@ -693,6 +722,20 @@ class ScanHitSchema(BaseModel):
     max_pain_strike: Decimal | None = None
     fii_holder_count: int | None = None
     dii_holder_count: int | None = None
+    insider_cluster_count: int = 0
+    updown_vol_ratio: Decimal | None = None
+    atr14: Decimal | None = None
+    no_demand: bool = False
+    no_supply: bool = False
+    pocket_pivot: bool = False
+    buyable_gap_up: bool = False
+    bb_width_pct: Decimal | None = None
+    bb_squeeze: bool = False
+    sma150_rising: bool = False
+    vcp_contractions: int = 0
+    vcp_ready: bool = False
+    stage2_breakout_recent: bool = False
+    stage2_days_since: int | None = None
 
 
 class ScanSliceSchema(BaseModel):
@@ -860,6 +903,7 @@ class StockDossierResponse(BaseModel):
     insider_last_transaction_type: str | None = None
     insider_last_person_category: str | None = None
     insider_last_acquirer_name: str | None = None
+    insider_cluster_count_15d: int = 0
     insider_recent: list[InsiderTradeSchema] = Field(default_factory=list)
     quarters: list[StatementPeriodSchema]
     annuals: list[StatementPeriodSchema]
@@ -895,6 +939,26 @@ class RsLineResponse(BaseModel):
     rising: bool | None = None
     points: list[RsLinePointSchema]
     indices: list[RsLineIndexOptionSchema] = []
+
+
+class PricePointSchema(BaseModel):
+    trading_date: date
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: int
+    sma_50: Decimal | None = None
+    sma_150: Decimal | None = None
+    sma_200: Decimal | None = None
+    pocket_pivot: bool = False
+    buyable_gap_up: bool = False
+    stage2_breakout: bool = False
+
+
+class PriceHistoryResponse(BaseModel):
+    symbol: str
+    points: list[PricePointSchema] = Field(default_factory=list)
 
 
 class FnoIngestResponse(BaseModel):

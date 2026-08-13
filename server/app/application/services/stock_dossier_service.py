@@ -202,6 +202,7 @@ class StockDossier:
     insider_last_transaction_type: str | None = None
     insider_last_person_category: str | None = None
     insider_last_acquirer_name: str | None = None
+    insider_cluster_count_15d: int = 0
     insider_recent: list[InsiderTradeRow] = field(default_factory=list)
     quarters: list[PeriodRow] = field(default_factory=list)
     annuals: list[PeriodRow] = field(default_factory=list)
@@ -322,6 +323,16 @@ class StockDossierService:
         insider_buy_val = sum((_dec(r.security_value) or Decimal(0)) for r in insider_buy_90d) or None
         insider_sell_val = sum((_dec(r.security_value) or Decimal(0)) for r in insider_sell_90d) or None
         insider_last = insider_rows[0] if insider_rows else None
+        cluster_start = date.today() - timedelta(days=15)
+        insider_cluster_count = len(
+            {
+                r.acquirer_name
+                for r in insider_rows
+                if r.transaction_type == "Buy"
+                and r.intimation_date >= cluster_start
+                and (r.acq_mode or "").strip() == "Market Purchase"
+            }
+        )
 
         def _qoq_pp(cur, prior) -> Decimal | None:
             c, p = _dec(cur), _dec(prior)
@@ -406,6 +417,7 @@ class StockDossierService:
             insider_last_transaction_type=insider_last.transaction_type if insider_last else None,
             insider_last_person_category=insider_last.person_category if insider_last else None,
             insider_last_acquirer_name=insider_last.acquirer_name if insider_last else None,
+            insider_cluster_count_15d=insider_cluster_count,
             insider_recent=[
                 InsiderTradeRow(
                     intimation_date=r.intimation_date,
