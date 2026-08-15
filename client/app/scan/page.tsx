@@ -50,8 +50,30 @@ export default function ScanPage() {
   const [sectors, setSectors] = useState<ScanSlice[]>([]);
   const [industries, setIndustries] = useState<ScanSlice[]>([]);
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" }>({ key: "rs", dir: "desc" });
-  const [viewMode, setViewMode] = useState<"table" | "charts">("table");
+  // Deliberately starts at the server-rendered default ("table") on every
+  // render, client included -- reading window.location during the initial
+  // render (even just client-side-only via typeof window) makes hydration
+  // produce different markup than the server pass and React discards the
+  // whole tree. The real URL-based restore happens in the mount effect below,
+  // which only ever runs post-hydration.
+  const [viewMode, setViewModeState] = useState<"table" | "charts">("table");
   const [filtersOpen, setFiltersOpen] = useState(true);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") === "charts") {
+      setViewModeState("charts");
+      setFiltersOpen(false);
+    }
+  }, []);
+
+  const setViewMode = useCallback((m: "table" | "charts") => {
+    setViewModeState(m);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("view", m);
+      window.history.replaceState(null, "", url.toString());
+    }
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);

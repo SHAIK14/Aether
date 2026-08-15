@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { InternalsStrip } from "@/components/market/InternalsStrip";
 import { AppShell } from "@/components/shell/AppShell";
+import { ChartGrid } from "@/components/charts/ChartGrid";
+import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
@@ -27,6 +29,7 @@ export default function IndicesPage() {
   const [asof, setAsof] = useState<string | null>(null);
   const [selected, setSelected] = useState<IndexTapeRow | null>(null);
   const [members, setMembers] = useState<IndexMember[]>([]);
+  const [memberView, setMemberView] = useState<"table" | "charts">("table");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -220,43 +223,77 @@ export default function IndicesPage() {
                   {selected?.members ? `${members.length} in universe` : "No constituent file for this index"}
                 </p>
               </div>
-              <DeskActions
-                dense
-                symbols={members.map((m) => m.symbol)}
-                onExport={() =>
-                  downloadCsv(
-                    `aether-${(selected?.code ?? "index").toLowerCase()}`,
-                    ["symbol", "name", "rs", "1d", "sector"],
-                    members.map((m) => [m.symbol, m.name, m.rs_rating, m.change_pct, m.sector])
-                  )
-                }
-              />
+              <div className="flex items-center gap-1.5">
+                <div className="flex overflow-hidden rounded-md border border-border">
+                  <button
+                    type="button"
+                    title="Table"
+                    onClick={() => setMemberView("table")}
+                    className="flex items-center justify-center px-2 py-1"
+                    style={{
+                      background: memberView === "table" ? "var(--accent)" : "transparent",
+                      color: memberView === "table" ? "var(--accent-ink)" : "var(--text-secondary)",
+                    }}
+                  >
+                    <IconTable />
+                  </button>
+                  <button
+                    type="button"
+                    title="Charts"
+                    onClick={() => setMemberView("charts")}
+                    className="flex items-center justify-center px-2 py-1"
+                    style={{
+                      background: memberView === "charts" ? "var(--accent)" : "transparent",
+                      color: memberView === "charts" ? "var(--accent-ink)" : "var(--text-secondary)",
+                    }}
+                  >
+                    <IconCandles />
+                  </button>
+                </div>
+                <DeskActions
+                  dense
+                  symbols={members.map((m) => m.symbol)}
+                  onExport={() =>
+                    downloadCsv(
+                      `aether-${(selected?.code ?? "index").toLowerCase()}`,
+                      ["symbol", "name", "rs", "1d", "sector"],
+                      members.map((m) => [m.symbol, m.name, m.rs_rating, m.change_pct, m.sector])
+                    )
+                  }
+                />
+              </div>
             </div>
-            <div className="h-[calc(100vh-var(--header-h)-260px)] min-h-[280px] overflow-auto">
-              <table className="desk-table">
-                <thead>
-                  <tr>
-                    <th>Symbol</th>
-                    <th className="num">RS</th>
-                    <th className="num">1D</th>
-                    <th>Sector</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {members.map((m) => (
-                    <tr key={m.symbol}>
-                      <td>
-                        <StockLink symbol={m.symbol} />
-                        <div className="max-w-[160px] truncate text-[10px] text-muted">{m.name}</div>
-                      </td>
-                      <td className="num font-data">{m.rs_rating ?? "—"}</td>
-                      <td className={`num font-data ${changeClass(m.change_pct)}`}>{fmtPct(m.change_pct)}</td>
-                      <td className="text-[11px] text-muted">{m.sector ?? "—"}</td>
+            {memberView === "charts" ? (
+              <div className="h-[calc(100vh-var(--header-h)-260px)] min-h-[280px]">
+                <ChartGrid items={members.map((m) => ({ symbol: m.symbol, label: m.rs_rating != null ? `RS ${m.rs_rating}` : undefined }))} />
+              </div>
+            ) : (
+              <div className="h-[calc(100vh-var(--header-h)-260px)] min-h-[280px] overflow-auto">
+                <table className="desk-table">
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th className="num">RS</th>
+                      <th className="num">1D</th>
+                      <th>Sector</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {members.map((m) => (
+                      <tr key={m.symbol}>
+                        <td>
+                          <StockLink symbol={m.symbol} />
+                          <div className="max-w-[160px] truncate text-[10px] text-muted">{m.name}</div>
+                        </td>
+                        <td className="num font-data">{m.rs_rating ?? "—"}</td>
+                        <td className={`num font-data ${changeClass(m.change_pct)}`}>{fmtPct(m.change_pct)}</td>
+                        <td className="text-[11px] text-muted">{m.sector ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </div>
           </>

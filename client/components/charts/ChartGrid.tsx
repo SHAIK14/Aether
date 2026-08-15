@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChartTile } from "@/components/charts/ChartTile";
 import { DEFAULT_CHART_SETTINGS, loadChartSettings, saveChartSettings, type ChartSettings } from "@/components/charts/chartSettings";
 import { IconCollapse, IconExpand, IconGrid1, IconGrid2, IconGrid4, IconSettings } from "@/components/charts/LayoutIcons";
+import { loadIndicatorInstances, saveIndicatorInstances, type IndicatorInstance } from "@/components/charts/indicatorInstances";
 
 const PANES = [
   { count: 1, icon: IconGrid1, colsClass: "grid-cols-1", title: "1 column" },
@@ -11,12 +13,12 @@ const PANES = [
   { count: 4, icon: IconGrid4, colsClass: "grid-cols-1 sm:grid-cols-2", title: "4 columns (2×2)" },
 ] as const;
 
-const TOGGLES: { key: keyof ChartSettings; label: string }[] = [
+type BoolSettingKey = "volume" | "week52Lines" | "hoverTooltip";
+
+const TOGGLES: { key: BoolSettingKey; label: string }[] = [
   { key: "volume", label: "Volume" },
-  { key: "sma50", label: "SMA50" },
-  { key: "sma150", label: "SMA150" },
-  { key: "sma200", label: "SMA200" },
-  { key: "markers", label: "Pattern markers (PP / GU / S2)" },
+  { key: "week52Lines", label: "52W high/low lines" },
+  { key: "hoverTooltip", label: "Hover OHLCV tooltip" },
 ];
 
 const pagerBtn =
@@ -41,13 +43,22 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
   const [cols, setCols] = useState<1 | 2 | 4>(2);
   const [pageStart, setPageStart] = useState(0);
   const [settings, setSettings] = useState<ChartSettings>(DEFAULT_CHART_SETTINGS);
+  const [instances, setInstances] = useState<IndicatorInstance[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const settingsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setSettings(loadChartSettings());
+    const s = loadChartSettings();
+    setSettings(s);
+    setCols(s.defaultCols);
+    setInstances(loadIndicatorInstances());
   }, []);
+
+  function updateInstances(next: IndicatorInstance[]) {
+    setInstances(next);
+    saveIndicatorInstances(next);
+  }
 
   const itemsKey = `${items.length}:${items[0]?.symbol ?? ""}:${items[items.length - 1]?.symbol ?? ""}`;
   useEffect(() => {
@@ -94,8 +105,17 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullscreen, cols, items.length]);
 
-  function toggle(key: keyof ChartSettings) {
+  function toggle(key: BoolSettingKey) {
     const next = { ...settings, [key]: !settings[key] };
+    setSettings(next);
+    saveChartSettings(next);
+  }
+
+  function toggleIndicator(id: string) {
+    const next = {
+      ...settings,
+      indicators: settings.indicators.map((ind) => (ind.id === id ? { ...ind, visible: !ind.visible } : ind)),
+    };
     setSettings(next);
     saveChartSettings(next);
   }
@@ -107,6 +127,16 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
     } else {
       setFullscreen(false);
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  function expandTo(symbol: string) {
+    const idx = items.findIndex((it) => it.symbol === symbol);
+    setCols(1);
+    setPageStart(idx >= 0 ? idx : 0);
+    if (!fullscreen) {
+      setFullscreen(true);
+      void document.documentElement.requestFullscreen?.().catch(() => {});
     }
   }
 
@@ -167,14 +197,33 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
             <IconSettings />
           </button>
           {settingsOpen && (
-            <div className="absolute right-0 top-[calc(100%+4px)] z-20 w-56 rounded-lg border border-border bg-surface p-2 shadow-lg">
-              <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Show on chart</p>
+            <div className="absolute right-0 top-[calc(100%+4px)] z-20 w-60 rounded-lg border border-border bg-surface p-2 shadow-lg">
+              {settings.indicators.length > 0 && (
+                <>
+                  <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Indicators</p>
+                  {settings.indicators.map((ind) => (
+                    <label key={ind.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-[12px] hover:bg-hover">
+                      <input type="checkbox" checked={ind.visible} onChange={() => toggleIndicator(ind.id)} />
+                      <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: ind.color }} />
+                      {ind.type}
+                      {ind.length}
+                    </label>
+                  ))}
+                </>
+              )}
+              <p className="mb-1.5 mt-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Show on chart</p>
               {TOGGLES.map((t) => (
                 <label key={t.key} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-[12px] hover:bg-hover">
                   <input type="checkbox" checked={settings[t.key]} onChange={() => toggle(t.key)} />
                   {t.label}
                 </label>
               ))}
+              <Link
+                href="/settings/charts"
+                className="mt-1.5 block border-t border-border px-1 pt-1.5 text-[11px] font-semibold text-accent hover:underline"
+              >
+                Add indicators, colors, spacing →
+              </Link>
             </div>
           )}
         </div>
@@ -194,7 +243,17 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
   const grid = fullscreen ? (
     <div className={`grid min-h-0 flex-1 gap-2 p-2 ${pane.colsClass} ${cols === 4 ? "grid-rows-2" : "grid-rows-1"}`}>
       {pagedVisible.map((it) => (
-        <ChartTile key={it.symbol} symbol={it.symbol} label={it.label} size="lg" settings={settings} stretch interactive />
+        <ChartTile
+          key={it.symbol}
+          symbol={it.symbol}
+          label={it.label}
+          size="lg"
+          settings={settings}
+          instances={instances}
+          onInstancesChange={updateInstances}
+          stretch
+          interactive
+        />
       ))}
       {pagedVisible.length === 0 && (
         <p className="col-span-full self-center py-8 text-center text-[12px] text-muted">No matches to chart.</p>
@@ -203,7 +262,17 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
   ) : (
     <div className={`grid min-h-0 flex-1 auto-rows-min gap-2 overflow-y-auto p-2 ${pane.colsClass}`}>
       {items.map((it) => (
-        <ChartTile key={it.symbol} symbol={it.symbol} label={it.label} size="lg" settings={settings} interactive={false} />
+        <ChartTile
+          key={it.symbol}
+          symbol={it.symbol}
+          label={it.label}
+          size="lg"
+          settings={settings}
+          instances={instances}
+          onInstancesChange={updateInstances}
+          interactive={false}
+          onExpand={() => expandTo(it.symbol)}
+        />
       ))}
       {items.length === 0 && <p className="col-span-full py-8 text-center text-[12px] text-muted">No matches to chart.</p>}
     </div>

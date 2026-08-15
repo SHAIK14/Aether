@@ -27,6 +27,7 @@ class SyncJobType(StrEnum):
     NSE_FNO_BAN = "nse_fno_ban"
     SECTOR_INDEX = "sector_index"
     NSE_INSIDER_TRADING = "nse_insider_trading"
+    BSE_RESULTS = "bse_results"
 
 
 class SyncJobStatus(StrEnum):

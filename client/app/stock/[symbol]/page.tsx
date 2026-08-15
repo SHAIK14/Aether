@@ -12,6 +12,7 @@ import {
   type DealRow,
   type GrowthBox,
   type InsiderTrade,
+  type PeerRow,
   type RsLineResponse,
   type StatementPeriod,
   type StockDossier,
@@ -85,6 +86,7 @@ export default function StockPage() {
   const [data, setData] = useState<StockDossier | null>(null);
   const [docs, setDocs] = useState<CorpDoc[]>([]);
   const [deals, setDeals] = useState<DealRow[]>([]);
+  const [peers, setPeers] = useState<PeerRow[]>([]);
   const [rsLine, setRsLine] = useState<RsLineResponse | null>(null);
   const [rsIndex, setRsIndex] = useState("NIFTY50");
   const [rsSessions, setRsSessions] = useState(126);
@@ -118,6 +120,11 @@ export default function StockPage() {
       if (on) setDeals(r.rows.slice(0, 8));
     }).catch(() => {
       if (on) setDeals([]);
+    });
+    void api.peers(symbol).then((r) => {
+      if (on) setPeers(r.peers);
+    }).catch(() => {
+      if (on) setPeers([]);
     });
     return () => {
       on = false;
@@ -208,6 +215,7 @@ export default function StockPage() {
               )}
             </div>
           )}
+          {peers.length > 0 && <PeersTable rows={peers} />}
           {data.insider_recent && data.insider_recent.length > 0 && (
             <InsiderActivityCard rows={data.insider_recent} clusterCount={data.insider_cluster_count_15d ?? 0} />
           )}
@@ -418,6 +426,49 @@ function Chip({ k, v, tone }: { k: string; v: string; tone?: string | null }) {
       <div className="text-[9px] uppercase text-muted">{k}</div>
       <div className={`font-data text-[12px] font-semibold ${tone ? changeClass(tone) : ""}`}>{v}</div>
     </div>
+  );
+}
+
+function PeersTable({ rows }: { rows: PeerRow[] }) {
+  return (
+    <section className="overflow-hidden rounded-xl border border-border bg-surface">
+      <div className="border-b border-border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+        Peers (same industry, by mcap)
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full font-data text-[12px]">
+          <thead>
+            <tr className="text-[10px] uppercase text-muted">
+              <th className="px-3 py-1.5 text-left font-normal">Symbol</th>
+              <th className="px-3 py-1.5 text-right font-normal">Price</th>
+              <th className="px-3 py-1.5 text-right font-normal">Chg %</th>
+              <th className="px-3 py-1.5 text-right font-normal">Mcap Cr</th>
+              <th className="px-3 py-1.5 text-right font-normal">P/E</th>
+              <th className="px-3 py-1.5 text-right font-normal">RS</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((p) => (
+              <tr key={p.symbol} className="border-t border-border">
+                <td className="px-3 py-1.5">
+                  <a href={`/stock/${encodeURIComponent(p.symbol)}`} className="font-semibold hover:text-accent hover:underline">
+                    {p.symbol}
+                  </a>
+                  <span className="ml-1.5 hidden text-[10px] text-muted sm:inline">{p.name}</span>
+                </td>
+                <td className="px-3 py-1.5 text-right">{fmtPrice(p.close)}</td>
+                <td className={`px-3 py-1.5 text-right ${changeClass(p.change_pct)}`}>{fmtPct(p.change_pct)}</td>
+                <td className="px-3 py-1.5 text-right text-secondary">
+                  {p.market_cap_cr != null ? parseFloat(p.market_cap_cr).toLocaleString("en-IN", { maximumFractionDigits: 0 }) : "—"}
+                </td>
+                <td className="px-3 py-1.5 text-right text-secondary">{p.trailing_pe != null ? parseFloat(p.trailing_pe).toFixed(1) : "—"}</td>
+                <td className="px-3 py-1.5 text-right text-secondary">{p.rs_rating ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 

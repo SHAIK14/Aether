@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { ChartGrid } from "@/components/charts/ChartGrid";
+import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { DeskLoader } from "@/components/ui/DeskLoader";
@@ -536,6 +538,7 @@ function PulseStockBlotter({
 }) {
   type Tab = "drivers" | "overall" | "weak";
   const [tab, setTab] = useState<Tab>("drivers");
+  const [view, setView] = useState<"table" | "charts">("table");
 
   useEffect(() => {
     setTab("drivers");
@@ -594,11 +597,39 @@ function PulseStockBlotter({
             );
           })}
         </div>
-        <DeskActions
-          symbols={active.rows.map((r) => r.symbol)}
-          onExport={() => exportPulseCsv(active.file, active.rows, retLabel)}
-          dense
-        />
+        <div className="flex items-center gap-1.5">
+          <div className="flex overflow-hidden rounded-md border border-border">
+            <button
+              type="button"
+              title="Table"
+              onClick={() => setView("table")}
+              className="flex items-center justify-center px-2 py-1"
+              style={{
+                background: view === "table" ? "var(--accent)" : "transparent",
+                color: view === "table" ? "var(--accent-ink)" : "var(--text-secondary)",
+              }}
+            >
+              <IconTable />
+            </button>
+            <button
+              type="button"
+              title="Charts"
+              onClick={() => setView("charts")}
+              className="flex items-center justify-center px-2 py-1"
+              style={{
+                background: view === "charts" ? "var(--accent)" : "transparent",
+                color: view === "charts" ? "var(--accent-ink)" : "var(--text-secondary)",
+              }}
+            >
+              <IconCandles />
+            </button>
+          </div>
+          <DeskActions
+            symbols={active.rows.map((r) => r.symbol)}
+            onExport={() => exportPulseCsv(active.file, active.rows, retLabel)}
+            dense
+          />
+        </div>
       </div>
       {/* Fixed body: height comes from parent column, not from row count */}
       <div className="min-h-0 flex-1 overflow-auto">
@@ -606,6 +637,8 @@ function PulseStockBlotter({
           <p className="flex h-full items-center justify-center px-3 text-center text-[12px] text-secondary">
             {active.empty}
           </p>
+        ) : view === "charts" ? (
+          <ChartGrid items={active.rows.map((r) => ({ symbol: r.symbol, label: fmtPct(r.change_pct) }))} />
         ) : (
           <StockBlotterTable retLabel={retLabel} rows={active.rows} rowKey={tab} />
         )}

@@ -1350,10 +1350,17 @@ class SqlAlchemyNseFilingRepository:
 
     async def symbols_since(self, since: date) -> list[str]:
         start = datetime.combine(since, datetime.min.time(), tzinfo=timezone(timedelta(hours=5, minutes=30)))
+        return await self.symbols_since_ts(start)
+
+    async def symbols_since_ts(self, since: datetime) -> list[str]:
+        """Minute-precision variant of `symbols_since` -- used by the BSE
+        results job, which runs on the same ~15min cadence as NSE detection
+        itself; a day-granular cutoff would re-scan the whole day's filers
+        on every cycle instead of only the ones new since the last check."""
         result = await self._session.execute(
             select(NseFilingModel.symbol)
             .where(NseFilingModel.broadcast_at.is_not(None))
-            .where(NseFilingModel.broadcast_at >= start)
+            .where(NseFilingModel.broadcast_at >= since)
             .distinct()
         )
         return [row[0] for row in result.all() if row[0]]
@@ -1393,8 +1400,18 @@ class SqlAlchemyFundamentalsPeriodRepository:
     async def upsert_batch(self, rows: list[dict]) -> int:
         if not rows:
             return 0
-        payload = []
+        # Postgres can't ON CONFLICT DO UPDATE the same row twice within one
+        # statement -- if a caller's batch ever contains two rows for the
+        # same (symbol_id, period_end, period_type, source), keep only the
+        # last rather than crashing the whole batch (seen in practice: BSE
+        # occasionally mirrors the same period label into two columns for
+        # thinly-reported companies).
+        dedup: dict[tuple, dict] = {}
         for row in rows:
+            key = (row["symbol_id"], row["period_end"], row["period_type"], row.get("source"))
+            dedup[key] = row
+        payload = []
+        for row in dedup.values():
             item = dict(row)
             item.setdefault("id", uuid4())
             payload.append(item)

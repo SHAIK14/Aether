@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { ChartGrid } from "@/components/charts/ChartGrid";
+import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type Mover, type PulseResponse } from "@/lib/api";
@@ -15,6 +17,7 @@ export default function MoversPage() {
   const [limit, setLimit] = useState(40);
   const [selected, setSelected] = useState<Mover | null>(null);
   const [side, setSide] = useState<"gainers" | "losers">("gainers");
+  const [viewMode, setViewMode] = useState<"table" | "charts">("table");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -144,53 +147,88 @@ export default function MoversPage() {
         {error && <p className="text-sm text-down">{error}</p>}
         {loading && !data && <DeskLoader label="Loading movers" />}
 
-        <div className="grid gap-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(240px,0.7fr)]">
-          <section className="max-h-[calc(100vh-170px)] overflow-auto rounded-xl border border-border bg-surface">
-            <table className="desk-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Symbol</th>
-                  <th>Name</th>
-                  <th>Sector</th>
-                  <th>Industry</th>
-                  <th className="num">Close</th>
-                  <th className="num">Chg%</th>
-                  <th className="num">Vol</th>
-                  <th className="num">Deliv%</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((m) => {
-                  const on = focus?.symbol === m.symbol;
-                  return (
-                    <tr
-                      key={m.symbol}
-                      className={on ? "selected" : ""}
-                      onClick={() => setSelected(m)}
-                    >
-                      <td className="font-data text-muted">{m.rank}</td>
-                      <td>
-                        <StockLink symbol={m.symbol} />
-                      </td>
-                      <td className="max-w-[160px] truncate text-secondary">{m.name}</td>
-                      <td className="max-w-[110px] truncate text-muted">{m.sector ?? "—"}</td>
-                      <td className="max-w-[120px] truncate text-muted">{m.industry ?? "—"}</td>
-                      <td className="num font-data">{fmtPrice(m.close)}</td>
-                      <td className={`num font-data font-semibold ${on ? "" : changeClass(m.change_pct)}`}>
-                        {fmtPct(m.change_pct)}
-                      </td>
-                      <td className="num font-data text-secondary">{fmtVolume(m.volume)}</td>
-                      <td className="num font-data text-secondary">
-                        {m.delivery_pct != null ? `${parseFloat(m.delivery_pct).toFixed(1)}` : "—"}
-                      </td>
+        <div className={`grid gap-2 ${viewMode === "table" ? "lg:grid-cols-[minmax(0,1.6fr)_minmax(240px,0.7fr)]" : ""}`}>
+          <section className="flex max-h-[calc(100vh-170px)] flex-col overflow-hidden rounded-xl border border-border bg-surface">
+            <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
+              <button
+                type="button"
+                title="Table"
+                onClick={() => setViewMode("table")}
+                className="flex items-center justify-center rounded-md px-2.5 py-1.5"
+                style={{
+                  background: viewMode === "table" ? "var(--accent)" : "transparent",
+                  color: viewMode === "table" ? "var(--accent-ink)" : "var(--text-secondary)",
+                }}
+              >
+                <IconTable />
+              </button>
+              <button
+                type="button"
+                title="Charts"
+                onClick={() => setViewMode("charts")}
+                className="flex items-center justify-center rounded-md px-2.5 py-1.5"
+                style={{
+                  background: viewMode === "charts" ? "var(--accent)" : "transparent",
+                  color: viewMode === "charts" ? "var(--accent-ink)" : "var(--text-secondary)",
+                }}
+              >
+                <IconCandles />
+              </button>
+            </div>
+            {viewMode === "charts" ? (
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <ChartGrid items={list.map((m) => ({ symbol: m.symbol, label: fmtPct(m.change_pct) }))} />
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1 overflow-auto">
+                <table className="desk-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Symbol</th>
+                      <th>Name</th>
+                      <th>Sector</th>
+                      <th>Industry</th>
+                      <th className="num">Close</th>
+                      <th className="num">Chg%</th>
+                      <th className="num">Vol</th>
+                      <th className="num">Deliv%</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {list.map((m) => {
+                      const on = focus?.symbol === m.symbol;
+                      return (
+                        <tr
+                          key={m.symbol}
+                          className={on ? "selected" : ""}
+                          onClick={() => setSelected(m)}
+                        >
+                          <td className="font-data text-muted">{m.rank}</td>
+                          <td>
+                            <StockLink symbol={m.symbol} />
+                          </td>
+                          <td className="max-w-[160px] truncate text-secondary">{m.name}</td>
+                          <td className="max-w-[110px] truncate text-muted">{m.sector ?? "—"}</td>
+                          <td className="max-w-[120px] truncate text-muted">{m.industry ?? "—"}</td>
+                          <td className="num font-data">{fmtPrice(m.close)}</td>
+                          <td className={`num font-data font-semibold ${on ? "" : changeClass(m.change_pct)}`}>
+                            {fmtPct(m.change_pct)}
+                          </td>
+                          <td className="num font-data text-secondary">{fmtVolume(m.volume)}</td>
+                          <td className="num font-data text-secondary">
+                            {m.delivery_pct != null ? `${parseFloat(m.delivery_pct).toFixed(1)}` : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
 
+          {viewMode === "table" && (
           <aside className="rounded-xl border border-border bg-surface p-3">
             {focus ? (
               <>
@@ -227,6 +265,7 @@ export default function MoversPage() {
               <p className="text-sm text-secondary">Select a row.</p>
             )}
           </aside>
+          )}
         </div>
       </div>
     </AppShell>

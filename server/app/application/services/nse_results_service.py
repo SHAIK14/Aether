@@ -88,7 +88,7 @@ class NseResultsService:
             except Exception as exc:  # noqa: BLE001
                 self._progress(f"  board-meeting announcements miss: {exc}")
             known = set() if force else await self._filings.known_urls()
-            todo = _prefer_consolidated([f for f in fresh if f.xbrl_url not in known])
+            todo = _prefer_best([f for f in fresh if f.xbrl_url not in known])
             if limit is not None:
                 todo = todo[:limit]
 
@@ -214,13 +214,31 @@ def _period_row(symbol_id: UUID, filing: NseResultFiling, parsed, asof: datetime
     }
 
 
-def _prefer_consolidated(filings: list[NseResultFiling]) -> list[NseResultFiling]:
-    """One XBRL per symbol+period — consolidated beats standalone."""
+_SOURCE_RANK = {"index": 0, "integrated": 1, "board": 2}
+
+
+def _prefer_best(filings: list[NseResultFiling]) -> list[NseResultFiling]:
+    """One filing per symbol+period. Real-XBRL sources ("index", the
+    official results index, and "integrated", the post-Mar-2025 filing
+    wire) always beat the "board" fallback — board-meeting announcements
+    are PDF-only by construction and hardcode consolidated=True regardless
+    of the filing's real type, so ranking by `consolidated` alone (the old
+    behavior) let that hardcoded flag beat a standalone-only reporter's
+    genuinely parseable "index" entry (consolidated=False, correctly) every
+    time. Source rank goes first; `consolidated` only breaks ties *within*
+    the same source."""
     best: dict[tuple[str, date, str], NseResultFiling] = {}
     for f in filings:
         key = (f.symbol, f.period_end, f.period_type)
         cur = best.get(key)
-        if cur is None or (f.consolidated and not cur.consolidated):
+        if cur is None:
+            best[key] = f
+            continue
+        f_rank = _SOURCE_RANK.get(f.source, 99)
+        cur_rank = _SOURCE_RANK.get(cur.source, 99)
+        if f_rank < cur_rank:
+            best[key] = f
+        elif f_rank == cur_rank and f.consolidated and not cur.consolidated:
             best[key] = f
     return list(best.values())
 

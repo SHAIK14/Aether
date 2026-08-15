@@ -65,6 +65,15 @@ from app.api.v1.schemas import (
     RsLinePointSchema,
     PriceHistoryResponse,
     PricePointSchema,
+    EarningsMarkerSchema,
+    CorpActionMarkerSchema,
+    HighestVolumeMarkerSchema,
+    QuarterlySnapshotResponse,
+    QuarterlySnapshotRowSchema,
+    PeerRowSchema,
+    PeersResponse,
+    SyncJobDetailSchema,
+    SyncJobsDetailResponse,
     SectorRotationResponse,
     SectorRotationSchema,
     RotationPointSchema,
@@ -1057,6 +1066,67 @@ async def get_sync_jobs(
     return SyncJobsResponse(scheduler_enabled=settings.scheduler_enabled, jobs=jobs)
 
 
+# Every job_type the scheduler actually creates sync_runs for (kept in sync
+# with app/application/scheduler.py + the ingest services it calls) --
+# unlike _JOB_LABELS above (a curated subset for the small header stamp),
+# this admin view shows everything, including failures, so a broken job
+# doesn't stay invisible just because it wasn't on the original shortlist.
+_ALL_JOB_LABELS = (
+    ("eod_prices", "EOD Prices"),
+    ("sector_map", "Sector Map"),
+    ("universe", "Universe Sync"),
+    ("daily_metrics", "Daily Metrics (RS)"),
+    ("yahoo_fundamentals", "Yahoo Mcap"),
+    ("yahoo_statements", "Yahoo Statements"),
+    ("nse_results", "NSE Results (XBRL)"),
+    ("bse_results", "BSE Results"),
+    ("nse_indices", "NSE Indices"),
+    ("nse_deals", "Bulk/Block Deals"),
+    ("nse_docs", "Corp Documents"),
+    ("nse_fii", "FII/DII (cash)"),
+    ("corp_actions", "Corp Actions"),
+    ("nse_delivery", "Delivery %"),
+    ("nse_issued", "Issued Shares"),
+    ("nse_fno", "F&O OI"),
+    ("nse_shp", "Shareholding Pattern"),
+    ("nse_universe", "NSE Universe"),
+    ("nse_board_meetings", "Board Meetings"),
+    ("nse_fno_ban", "F&O Ban List"),
+    ("sector_index", "Sector Indices"),
+    ("nse_insider_trading", "Insider Trading"),
+)
+
+
+@router.get("/meta/jobs/detail", response_model=SyncJobsDetailResponse)
+async def get_sync_jobs_detail(
+    service: MarketDataService = Depends(get_market_data_service),
+) -> SyncJobsDetailResponse:
+    # NOT auth-gated -- this app doesn't have an auth system yet. Move this
+    # under real admin auth once one exists; for now it's an unlinked route,
+    # not surfaced in any nav.
+    from app.core.config import settings
+
+    types = [j for j, _ in _ALL_JOB_LABELS]
+    runs = await service.get_sync_jobs(types)
+    jobs: list[SyncJobDetailSchema] = []
+    for (job_type, label), run in zip(_ALL_JOB_LABELS, runs, strict=True):
+        if not run:
+            jobs.append(SyncJobDetailSchema(job_type=job_type, label=label, status="never"))
+            continue
+        jobs.append(
+            SyncJobDetailSchema(
+                job_type=job_type,
+                label=label,
+                status=run.status,
+                started_at=run.started_at,
+                finished_at=run.finished_at,
+                records_processed=run.records_processed,
+                error_message=run.error_message,
+            )
+        )
+    return SyncJobsDetailResponse(scheduler_enabled=settings.scheduler_enabled, jobs=jobs)
+
+
 @router.get("/earnings/calendar", response_model=EarningsCalendarResponse)
 async def get_earnings_calendar(
     date_from: date | None = Query(None),
@@ -1333,10 +1403,60 @@ async def get_price_history(
     row = await SqlAlchemySymbolRepository(session).get_by_symbol(symbol)
     if row is None:
         raise HTTPException(status_code=404, detail=f"{symbol.upper()} not in NSE universe")
-    points = await PriceHistoryService(session).series(row.id, sessions=sessions)
+    hist = await PriceHistoryService(session).series(row.id, row.symbol, sessions=sessions)
     return PriceHistoryResponse(
         symbol=row.symbol,
-        points=[PricePointSchema.model_validate(p, from_attributes=True) for p in points],
+        points=[PricePointSchema.model_validate(p, from_attributes=True) for p in hist.points],
+        week52_high=hist.week52_high,
+        week52_low=hist.week52_low,
+        earnings=[EarningsMarkerSchema.model_validate(e, from_attributes=True) for e in hist.earnings],
+        corp_actions=[CorpActionMarkerSchema.model_validate(c, from_attributes=True) for c in hist.corp_actions],
+        hve=HighestVolumeMarkerSchema.model_validate(hist.hve, from_attributes=True) if hist.hve else None,
+        hvy=HighestVolumeMarkerSchema.model_validate(hist.hvy, from_attributes=True) if hist.hvy else None,
+        hvq=HighestVolumeMarkerSchema.model_validate(hist.hvq, from_attributes=True) if hist.hvq else None,
+    )
+
+
+@router.get("/stocks/{symbol}/quarterly-snapshot", response_model=QuarterlySnapshotResponse)
+async def get_quarterly_snapshot(
+    symbol: str,
+    quarters: int = Query(5, ge=1, le=12),
+    session=Depends(get_db_session),
+) -> QuarterlySnapshotResponse:
+    from app.application.services.quarterly_snapshot_service import QuarterlySnapshotService
+    from app.infrastructure.persistence.repositories import SqlAlchemySymbolRepository
+
+    row = await SqlAlchemySymbolRepository(session).get_by_symbol(symbol)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"{symbol.upper()} not in NSE universe")
+    snap = await QuarterlySnapshotService(session).get(row.id, row.symbol, quarters=quarters)
+    return QuarterlySnapshotResponse(
+        symbol=snap.symbol,
+        sector=snap.sector,
+        industry=snap.industry,
+        market_cap_cr=snap.market_cap_cr,
+        rs_rating=snap.rs_rating,
+        free_float_pct=snap.free_float_pct,
+        rows=[QuarterlySnapshotRowSchema.model_validate(r, from_attributes=True) for r in snap.rows],
+    )
+
+
+@router.get("/stocks/{symbol}/peers", response_model=PeersResponse)
+async def get_peers(
+    symbol: str,
+    limit: int = Query(8, ge=1, le=20),
+    session=Depends(get_db_session),
+) -> PeersResponse:
+    from app.application.services.peers_service import PeersService
+    from app.infrastructure.persistence.repositories import SqlAlchemySymbolRepository
+
+    row = await SqlAlchemySymbolRepository(session).get_by_symbol(symbol)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"{symbol.upper()} not in NSE universe")
+    result = await PeersService(session).get(row.id, limit=limit)
+    return PeersResponse(
+        industry=result.industry,
+        peers=[PeerRowSchema.model_validate(p, from_attributes=True) for p in result.peers],
     )
 
 

@@ -471,6 +471,7 @@ export const api = {
     ),
 
   syncJobs: () => fetchApi<SyncJobsResponse>("/api/v1/meta/jobs"),
+  syncJobsDetail: () => fetchApi<SyncJobsDetailResponse>("/api/v1/meta/jobs/detail"),
 
   earningsCalendar: (opts?: { from?: string; to?: string }) =>
     fetchApi<EarningsCalendarResponse>(
@@ -503,6 +504,18 @@ export const api = {
       withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/price-history`, {
         sessions: String(sessions),
       })
+    ),
+
+  quarterlySnapshot: (symbol: string, quarters = 5) =>
+    fetchApi<QuarterlySnapshotResponse>(
+      withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/quarterly-snapshot`, {
+        quarters: String(quarters),
+      })
+    ),
+
+  peers: (symbol: string, limit = 8) =>
+    fetchApi<PeersResponse>(
+      withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/peers`, { limit: String(limit) })
     ),
 
   stockSearch: (q: string) =>
@@ -694,6 +707,21 @@ export type SyncJobsResponse = {
   jobs: SyncJob[];
 };
 
+export type SyncJobDetail = {
+  job_type: string;
+  label: string;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  records_processed: number;
+  error_message: string | null;
+};
+
+export type SyncJobsDetailResponse = {
+  scheduler_enabled: boolean;
+  jobs: SyncJobDetail[];
+};
+
 export type EarningsIngestResponse = {
   listed: number;
   new_filings: number;
@@ -837,14 +865,82 @@ export type PricePoint = {
   sma_50: string | null;
   sma_150: string | null;
   sma_200: string | null;
+  ema_20: string | null;
+  ema_50: string | null;
   pocket_pivot: boolean;
   buyable_gap_up: boolean;
   stage2_breakout: boolean;
 };
 
+export type EarningsMarkerPoint = {
+  trading_date: string;
+  period_end: string | null;
+};
+
+export type CorpActionMarkerPoint = {
+  trading_date: string;
+  kind: string;
+  ratio_num: string | null;
+  ratio_den: string | null;
+  face_from: string | null;
+  face_to: string | null;
+  cash_amount: string | null;
+  issue_price: string | null;
+};
+
+export type HighestVolumeMarkerPoint = {
+  trading_date: string;
+  volume: number;
+};
+
+export type QuarterlySnapshotRow = {
+  period_end: string;
+  fiscal_quarter: string | null;
+  eps_basic: string | null;
+  eps_qoq: string | null;
+  eps_yoy: string | null;
+  sales_cr: string | null;
+  sales_qoq: string | null;
+  sales_yoy: string | null;
+  opm_pct: string | null;
+  roe_pct: string | null;
+};
+
+export type QuarterlySnapshotResponse = {
+  symbol: string;
+  sector: string | null;
+  industry: string | null;
+  market_cap_cr: string | null;
+  rs_rating: number | null;
+  free_float_pct: string | null;
+  rows: QuarterlySnapshotRow[];
+};
+
+export type PeerRow = {
+  symbol: string;
+  name: string;
+  close: string | null;
+  change_pct: string | null;
+  market_cap_cr: string | null;
+  trailing_pe: string | null;
+  rs_rating: number | null;
+};
+
+export type PeersResponse = {
+  industry: string | null;
+  peers: PeerRow[];
+};
+
 export type PriceHistoryResponse = {
   symbol: string;
   points: PricePoint[];
+  week52_high: string | null;
+  week52_low: string | null;
+  earnings: EarningsMarkerPoint[];
+  corp_actions: CorpActionMarkerPoint[];
+  hve: HighestVolumeMarkerPoint | null;
+  hvy: HighestVolumeMarkerPoint | null;
+  hvq: HighestVolumeMarkerPoint | null;
 };
 
 export type RsLinePoint = {

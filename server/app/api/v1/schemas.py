@@ -294,6 +294,21 @@ class SyncJobsResponse(BaseModel):
     jobs: list[SyncJobSchema]
 
 
+class SyncJobDetailSchema(BaseModel):
+    job_type: str
+    label: str
+    status: str
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    records_processed: int = 0
+    error_message: str | None = None
+
+
+class SyncJobsDetailResponse(BaseModel):
+    scheduler_enabled: bool
+    jobs: list[SyncJobDetailSchema]
+
+
 class HealthResponse(BaseModel):
     status: str = "ok"
     environment: str
@@ -951,14 +966,82 @@ class PricePointSchema(BaseModel):
     sma_50: Decimal | None = None
     sma_150: Decimal | None = None
     sma_200: Decimal | None = None
+    ema_20: Decimal | None = None
+    ema_50: Decimal | None = None
     pocket_pivot: bool = False
     buyable_gap_up: bool = False
     stage2_breakout: bool = False
 
 
+class EarningsMarkerSchema(BaseModel):
+    trading_date: date
+    period_end: date | None = None
+
+
+class CorpActionMarkerSchema(BaseModel):
+    trading_date: date
+    kind: str
+    ratio_num: Decimal | None = None
+    ratio_den: Decimal | None = None
+    face_from: Decimal | None = None
+    face_to: Decimal | None = None
+    cash_amount: Decimal | None = None
+    issue_price: Decimal | None = None
+
+
+class HighestVolumeMarkerSchema(BaseModel):
+    trading_date: date
+    volume: int
+
+
+class QuarterlySnapshotRowSchema(BaseModel):
+    period_end: date
+    fiscal_quarter: str | None = None
+    eps_basic: Decimal | None = None
+    eps_qoq: Decimal | None = None
+    eps_yoy: Decimal | None = None
+    sales_cr: Decimal | None = None
+    sales_qoq: Decimal | None = None
+    sales_yoy: Decimal | None = None
+    opm_pct: Decimal | None = None
+    roe_pct: Decimal | None = None
+
+
+class QuarterlySnapshotResponse(BaseModel):
+    symbol: str
+    sector: str | None = None
+    industry: str | None = None
+    market_cap_cr: Decimal | None = None
+    rs_rating: int | None = None
+    free_float_pct: Decimal | None = None
+    rows: list[QuarterlySnapshotRowSchema] = Field(default_factory=list)
+
+
+class PeerRowSchema(BaseModel):
+    symbol: str
+    name: str
+    close: Decimal | None = None
+    change_pct: Decimal | None = None
+    market_cap_cr: Decimal | None = None
+    trailing_pe: Decimal | None = None
+    rs_rating: int | None = None
+
+
+class PeersResponse(BaseModel):
+    industry: str | None = None
+    peers: list[PeerRowSchema] = Field(default_factory=list)
+
+
 class PriceHistoryResponse(BaseModel):
     symbol: str
     points: list[PricePointSchema] = Field(default_factory=list)
+    week52_high: Decimal | None = None
+    week52_low: Decimal | None = None
+    earnings: list[EarningsMarkerSchema] = Field(default_factory=list)
+    corp_actions: list[CorpActionMarkerSchema] = Field(default_factory=list)
+    hve: HighestVolumeMarkerSchema | None = None
+    hvy: HighestVolumeMarkerSchema | None = None
+    hvq: HighestVolumeMarkerSchema | None = None
 
 
 class FnoIngestResponse(BaseModel):

@@ -106,10 +106,16 @@ def looks_like_quarter_end(d: date | None) -> bool:
     return d is not None and d.month in Q_MONTHS and d.day >= 28
 
 
+_SOURCE_RANK = {"bse": 0, "nse": 1, "yahoo": 2}
+
+
 def _rank(row: FundamentalsPeriodModel) -> tuple:
-    nse = 0 if row.source == "nse" else 1
+    # "bse" is BSE's own already-parsed results snapshot (no XBRL/PDF
+    # parsing on our end) -- more reliable than "nse" (rarely succeeds) and
+    # fresher than "yahoo" (a rolling-window aggregator with its own lag).
+    src = _SOURCE_RANK.get(row.source, 3)
     has = 0 if _usable(row) else 1
-    return (has, nse, -row.period_end.toordinal())
+    return (has, src, -row.period_end.toordinal())
 
 
 def pick_period(

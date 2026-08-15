@@ -32,6 +32,15 @@ class NseResultFiling:
     seq_number: str | None
     consolidated: bool
     relating_to: str | None
+    # Which of the three NSE endpoints produced this row -- "index" and
+    # "integrated" carry real XBRL; "board" is a documented PDF-only
+    # fallback that exists purely to record *that* a result happened.
+    # Dedup (see NseResultsService._prefer_best) must rank by this FIRST,
+    # `consolidated` only as a tiebreak within the same source -- otherwise
+    # a standalone-only reporter's real XBRL (consolidated=False, from
+    # "index") loses to a fallback "board" row that hardcodes
+    # consolidated=True, discarding the one entry that actually parses.
+    source: str = "index"
 
 
 class NseFilingsError(RuntimeError):
@@ -212,6 +221,7 @@ class NseFilingsClient:
                     seq_number=str(row["seq_id"]) if row.get("seq_id") is not None else None,
                     consolidated=True,
                     relating_to=row.get("attchmntText"),
+                    source="integrated",
                 )
             )
         return out
@@ -276,6 +286,7 @@ class NseFilingsClient:
                     seq_number=str(row["seq_id"]) if row.get("seq_id") is not None else None,
                     consolidated=True,
                     relating_to=text,
+                    source="board",
                 )
             )
         return out

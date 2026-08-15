@@ -48,6 +48,7 @@ class DeskScheduler:
         self._yahoo_lock = asyncio.Lock()
         self._delivery_lock = asyncio.Lock()
         self._universe_lock = asyncio.Lock()
+        self._bse_lock = asyncio.Lock()
         self._stop = asyncio.Event()
 
     async def run_forever(self) -> None:
@@ -84,6 +85,8 @@ class DeskScheduler:
             asyncio.create_task(self._run_delivery(now), name="sched-delivery")
         if self._universe_due(now) and not self._universe_lock.locked():
             asyncio.create_task(self._run_universe(now), name="sched-universe")
+        if self._bse_due(now) and not self._bse_lock.locked():
+            asyncio.create_task(self._run_bse_results(now), name="sched-bse")
 
     def _eod_due(self, now: datetime) -> bool:
         cutoff = _parse_hhmm(settings.scheduler_eod_after)
@@ -112,6 +115,14 @@ class DeskScheduler:
     def _statements_due(self, now: datetime) -> bool:
         # 1st–3rd of month, 07:00–18:00 IST — recent filers only
         return now.day <= 3 and 7 <= now.hour < 18
+
+    def _bse_due(self, now: datetime) -> bool:
+        # Same window as NSE detection (08:00–23:00 IST) -- earnings-day
+        # speed matters: a company reporting at 9am shouldn't sit ungraded
+        # on the Earnings page until that night. Actual cadence is throttled
+        # inside _run_bse_results (same interval as NSE), this just bounds
+        # the hours it's allowed to fire in at all.
+        return 8 <= now.hour < 23
 
     def _busy_or_cooling(self, latest, now: datetime, *, fail_minutes: int, run_hours: int) -> bool:
         if not latest:
@@ -486,6 +497,23 @@ class DeskScheduler:
                     except Exception:
                         log.exception("scheduler board-meetings failed")
                     try:
+                        from app.application.services.bse_result_calendar_service import (
+                            BseResultCalendarService,
+                        )
+
+                        bse_cal = await BseResultCalendarService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                        ).ingest(now.date(), now.date() + timedelta(days=45))
+                        log.info(
+                            "scheduler BSE result-calendar fetched=%s matched=%s upserted=%s",
+                            bse_cal.fetched,
+                            bse_cal.matched,
+                            bse_cal.upserted,
+                        )
+                    except Exception:
+                        log.exception("scheduler BSE result-calendar failed")
+                    try:
                         from app.application.services.insider_trading_service import (
                             InsiderTradingIngestService,
                         )
@@ -631,5 +659,62 @@ class DeskScheduler:
                     )
             except Exception:
                 log.exception("scheduler Yahoo statements failed")
+            finally:
+                await engine.dispose()
+
+    async def _run_bse_results(self, now: datetime) -> None:
+        async with self._bse_lock:
+            engine, Session = await self._sessions()
+            try:
+                latest = await self._latest(Session, "bse_results")
+                if self._busy_or_cooling(latest, now, fail_minutes=10, run_hours=1):
+                    return
+                started = _aware(latest.started_at) if latest else None
+                # Same cadence as NSE detection -- earnings-day speed matters,
+                # a company reporting at 9am should be graded on the Earnings
+                # page within ~15min, not by that night.
+                gap = timedelta(minutes=max(5, settings.scheduler_nse_interval_minutes))
+                if started and now - started.astimezone(IST) < gap:
+                    return
+
+                from app.application.services.bse_results_service import BseResultsService
+                from app.infrastructure.persistence.repositories import (
+                    SqlAlchemyFundamentalsPeriodRepository,
+                    SqlAlchemyNseFilingRepository,
+                    SqlAlchemySymbolRepository,
+                    SqlAlchemySyncRunRepository,
+                )
+
+                # Only symbols that filed since our own last successful run --
+                # a day-granular rescan every ~15min would redo the same day's
+                # filers over and over. First-ever run has no prior success,
+                # so fall back to a 2-day window.
+                finished = _aware(latest.finished_at) if latest and latest.status == SyncJobStatus.SUCCESS.value else None
+                since = finished.astimezone(IST) if finished else now - timedelta(days=2)
+                async with Session() as session:
+                    symbols = await SqlAlchemyNseFilingRepository(session).symbols_since_ts(since)
+                if not symbols:
+                    log.info("scheduler BSE results: no new filers since %s", since)
+                    return
+
+                log.info("scheduler BSE results new-since=%s n=%s", since, len(symbols))
+                async with Session() as session:
+                    result = await BseResultsService(
+                        session=session,
+                        symbols=SqlAlchemySymbolRepository(session),
+                        periods=SqlAlchemyFundamentalsPeriodRepository(session),
+                        sync_runs=SqlAlchemySyncRunRepository(session),
+                        delay_s=0.4,
+                        on_progress=lambda m: log.info("%s", m),
+                    ).refresh(only=symbols)
+                    log.info(
+                        "scheduler BSE results ok=%s periods=%s not_found=%s fail=%s",
+                        result.symbols_ok,
+                        result.periods_upserted,
+                        result.not_found,
+                        result.failed,
+                    )
+            except Exception:
+                log.exception("scheduler BSE results failed")
             finally:
                 await engine.dispose()

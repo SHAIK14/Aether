@@ -464,6 +464,12 @@ class StockDossierService:
                 .order_by(FundamentalsPeriodModel.period_end.asc())
             )
         ).scalars().all()
+        # "bse" (BSE's own already-parsed results snapshot, no XBRL/PDF
+        # parsing on our end) beats "nse" (rarely succeeds) beats "yahoo" (a
+        # rolling-window aggregator with its own update lag) -- but only
+        # among usable rows; an unusable row of a preferred source never
+        # displaces a usable row of a lesser one.
+        source_rank = {"bse": 0, "nse": 1, "yahoo": 2}
         best: dict[tuple[str, date], FundamentalsPeriodModel] = {}
         for row in rows:
             key = (row.period_type, row.period_end)
@@ -471,9 +477,10 @@ class StockDossierService:
             if cur is None:
                 best[key] = row
                 continue
-            if row.source == "nse" and _usable(row):
+            cur_usable, row_usable = _usable(cur), _usable(row)
+            if row_usable and not cur_usable:
                 best[key] = row
-            elif not _usable(cur) and _usable(row):
+            elif row_usable == cur_usable and source_rank.get(row.source, 3) < source_rank.get(cur.source, 3):
                 best[key] = row
         out = [_to_period(r) for r in best.values()]
         out.sort(key=lambda p: (p.period_type, p.period_end))

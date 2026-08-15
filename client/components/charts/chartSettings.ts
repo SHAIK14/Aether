@@ -1,17 +1,93 @@
-export type ChartSettings = {
-  volume: boolean;
-  sma50: boolean;
-  sma150: boolean;
-  sma200: boolean;
-  markers: boolean;
+import type { IndicatorType } from "@/components/charts/indicatorMath";
+
+export type IndicatorSlot = {
+  id: string;
+  type: IndicatorType;
+  length: number;
+  color: string;
+  visible: boolean;
 };
 
+export type ChartType = "Candles" | "Bar" | "Area" | "Line";
+
+export type ChartSettings = {
+  chartType: ChartType;
+  /** Default lookback (sessions) new charts open at -- range pills still let
+   * you change it per-view, this only sets the starting point. */
+  defaultSessions: number;
+  volume: boolean;
+  week52Lines: boolean;
+  hoverTooltip: boolean;
+  /** Empty string = derive from the theme/body color. Any other value is a
+   * literal CSS color overriding it. */
+  upColor: string;
+  downColor: string;
+  borderUpColor: string;
+  borderDownColor: string;
+  wickUpColor: string;
+  wickDownColor: string;
+  volumeUpColor: string;
+  volumeDownColor: string;
+  /** Empty bars of space reserved to the right of the last candle. */
+  rightOffset: number;
+  priceScaleLog: boolean;
+  gridVertical: boolean;
+  gridHorizontal: boolean;
+  crosshairHorizontal: boolean;
+  /** Starting pane count for the scanner/Fullscreen chart grid (1/2/4) --
+   * only the default a fresh view opens at, changing it in the grid's own
+   * toolbar doesn't overwrite this. */
+  defaultCols: 1 | 2 | 4;
+  markerPocketPivot: boolean;
+  markerGapUp: boolean;
+  markerStage2: boolean;
+  /** Reported-results day markers, from real NSE broadcast dates. */
+  markerEarnings: boolean;
+  /** Split/bonus/rights/dividend ex-date markers. Prices are already
+   * adjusted for these (see price_history_service.py), so these are purely
+   * informational, not "why did price jump here" markers. */
+  markerCorpAction: boolean;
+  /** User-composed moving-average indicators -- add/remove/edit freely,
+   * computed client-side from the fetched close series (see
+   * indicatorMath.ts), not limited to a fixed preset list. */
+  indicators: IndicatorSlot[];
+};
+
+// Non-lime, readable-on-both-themes palette for the starting indicator set --
+// per docs/UI_V3.md's "never paint thin chart strokes with --accent lime on
+// light surfaces" rule. Users can repaint any slot via the color picker.
+export const DEFAULT_INDICATORS: IndicatorSlot[] = [
+  { id: "sma50", type: "SMA", length: 50, color: "#2f6fed", visible: true },
+  { id: "sma150", type: "SMA", length: 150, color: "#7a828c", visible: true },
+  { id: "sma200", type: "SMA", length: 200, color: "#0f8a6b", visible: true },
+];
+
 export const DEFAULT_CHART_SETTINGS: ChartSettings = {
+  chartType: "Candles",
+  defaultSessions: 252,
   volume: true,
-  sma50: true,
-  sma150: true,
-  sma200: true,
-  markers: true,
+  week52Lines: true,
+  hoverTooltip: true,
+  upColor: "",
+  downColor: "",
+  borderUpColor: "",
+  borderDownColor: "",
+  wickUpColor: "",
+  wickDownColor: "",
+  volumeUpColor: "",
+  volumeDownColor: "",
+  rightOffset: 3,
+  priceScaleLog: false,
+  gridVertical: false,
+  gridHorizontal: false,
+  crosshairHorizontal: false,
+  defaultCols: 2,
+  markerPocketPivot: true,
+  markerGapUp: true,
+  markerStage2: true,
+  markerEarnings: true,
+  markerCorpAction: true,
+  indicators: DEFAULT_INDICATORS,
 };
 
 const KEY = "aether-chart-settings";
@@ -21,7 +97,12 @@ export function loadChartSettings(): ChartSettings {
   try {
     const raw = window.localStorage.getItem(KEY);
     if (!raw) return DEFAULT_CHART_SETTINGS;
-    return { ...DEFAULT_CHART_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_CHART_SETTINGS,
+      ...parsed,
+      indicators: Array.isArray(parsed.indicators) ? parsed.indicators : DEFAULT_INDICATORS,
+    };
   } catch {
     return DEFAULT_CHART_SETTINGS;
   }
@@ -30,4 +111,8 @@ export function loadChartSettings(): ChartSettings {
 export function saveChartSettings(s: ChartSettings): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(KEY, JSON.stringify(s));
+}
+
+export function newIndicatorId(): string {
+  return `ind_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
