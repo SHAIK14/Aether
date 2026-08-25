@@ -9,7 +9,7 @@ html[data-theme="light"] {
   /* Ink wash on white — never lime tint */
   --bg-selected: #ecece8;
   --select-surface-bg: var(--bg-hover);
-  --select-surface-ring: var(--text-primary);
+  --select-surface-ring: transparent;
   --select-surface-fg: var(--text-primary);
   --border: #d4d4d0;
   --border-strong: #b8b8b4;
@@ -35,10 +35,10 @@ html[data-theme="dark"] {
   --bg-page: #0a0a0a;
   --bg-surface: #161616;
   --bg-hover: #1e1e1e;
-  --bg-selected: #2a2a18;
-  --select-surface-bg: var(--accent);
+  --bg-selected: #1e1e1e;
+  --select-surface-bg: var(--bg-hover);
   --select-surface-ring: transparent;
-  --select-surface-fg: var(--accent-ink);
+  --select-surface-fg: var(--text-primary);
   --border: #2a2a2a;
   --border-strong: #3a3a3a;
   --text-primary: #f5f5f2;
@@ -132,6 +132,35 @@ body {
   white-space: nowrap;
 }
 
+/* Opt-in: freeze the leading column(s) on wide, horizontally-scrolled tables
+   (daisyUI's table-pin-cols pattern) — mark the cell to freeze with
+   data-pin="true" so callers choose which column(s), not every table. */
+.data-table td[data-pin="true"],
+.desk-table td[data-pin="true"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg-surface);
+}
+.data-table th[data-pin="true"],
+.desk-table th[data-pin="true"] {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+.data-table tbody tr:hover td[data-pin="true"],
+.desk-table tbody tr:hover td[data-pin="true"] {
+  background: var(--bg-hover);
+}
+.data-table tbody tr.selected td[data-pin="true"],
+.desk-table tbody tr.selected td[data-pin="true"] {
+  background: var(--select-surface-bg) !important;
+}
+html[data-theme="dark"] .data-table tbody tr.selected td[data-pin="true"],
+html[data-theme="dark"] .desk-table tbody tr.selected td[data-pin="true"] {
+  background: var(--text-primary) !important;
+}
+
 /* Earnings blotter — denser desk, readable type */
 .earnings-blotter {
   font-size: 13px;
@@ -157,39 +186,70 @@ body {
   background: var(--bg-hover);
 }
 
-/* Selection on white = ink ring + wash · on dark = lime slab */
+/* Selection = ink wash both themes. Up/down keep their colors. */
 .data-table tbody tr.selected,
 .desk-table tbody tr.selected {
   background: var(--select-surface-bg) !important;
   color: var(--select-surface-fg);
-  box-shadow: inset 0 0 0 2px var(--select-surface-ring);
 }
 
-html[data-theme="light"] .data-table tbody tr.selected td,
-html[data-theme="light"] .desk-table tbody tr.selected td,
-html[data-theme="light"] .data-table tbody tr.selected .text-primary,
-html[data-theme="light"] .desk-table tbody tr.selected .text-primary {
+.data-table tbody tr.selected td,
+.desk-table tbody tr.selected td,
+.data-table tbody tr.selected .text-primary,
+.desk-table tbody tr.selected .text-primary {
   color: var(--text-primary) !important;
 }
 
-html[data-theme="light"] .data-table tbody tr.selected .text-secondary,
-html[data-theme="light"] .desk-table tbody tr.selected .text-secondary {
+.data-table tbody tr.selected .text-secondary,
+.desk-table tbody tr.selected .text-secondary {
   color: var(--text-secondary) !important;
 }
 
-html[data-theme="light"] .data-table tbody tr.selected .text-muted,
-html[data-theme="light"] .desk-table tbody tr.selected .text-muted {
+.data-table tbody tr.selected .text-muted,
+.desk-table tbody tr.selected .text-muted {
   color: var(--text-muted) !important;
 }
 
-html[data-theme="light"] .data-table tbody tr.selected .text-up,
-html[data-theme="light"] .desk-table tbody tr.selected .text-up {
+.data-table tbody tr.selected .text-up,
+.desk-table tbody tr.selected .text-up {
   color: var(--up) !important;
 }
 
-html[data-theme="light"] .data-table tbody tr.selected .text-down,
-html[data-theme="light"] .desk-table tbody tr.selected .text-down {
+.data-table tbody tr.selected .text-down,
+.desk-table tbody tr.selected .text-down {
   color: var(--down) !important;
+}
+
+/* Light: grey wash. Dark: cream slab + page ink (same idea as header). */
+.is-selected-slab {
+  background: var(--select-surface-bg);
+  color: var(--select-surface-fg);
+}
+
+.is-selected-slab * {
+  color: inherit;
+}
+
+html[data-theme="dark"] .is-selected-slab {
+  background: var(--text-primary);
+  color: var(--bg-page);
+}
+
+html[data-theme="dark"] .is-selected-slab .text-up,
+html[data-theme="dark"] .data-table tbody tr.selected .text-up,
+html[data-theme="dark"] .desk-table tbody tr.selected .text-up {
+  color: var(--up) !important;
+}
+html[data-theme="dark"] .is-selected-slab .text-down,
+html[data-theme="dark"] .data-table tbody tr.selected .text-down,
+html[data-theme="dark"] .desk-table tbody tr.selected .text-down {
+  color: var(--down) !important;
+}
+
+html[data-theme="dark"] .data-table tbody tr.selected,
+html[data-theme="dark"] .desk-table tbody tr.selected {
+  background: var(--text-primary) !important;
+  color: var(--bg-page);
 }
 
 html[data-theme="dark"] .data-table tbody tr.selected td,
@@ -199,40 +259,67 @@ html[data-theme="dark"] .desk-table tbody tr.selected .text-primary,
 html[data-theme="dark"] .data-table tbody tr.selected .text-secondary,
 html[data-theme="dark"] .desk-table tbody tr.selected .text-secondary,
 html[data-theme="dark"] .data-table tbody tr.selected .text-muted,
-html[data-theme="dark"] .desk-table tbody tr.selected .text-muted,
-html[data-theme="dark"] .data-table tbody tr.selected .text-accent,
-html[data-theme="dark"] .desk-table tbody tr.selected .text-accent,
-html[data-theme="dark"] .data-table tbody tr.selected .text-up,
-html[data-theme="dark"] .desk-table tbody tr.selected .text-up,
-html[data-theme="dark"] .data-table tbody tr.selected .text-down,
-html[data-theme="dark"] .desk-table tbody tr.selected .text-down {
-  color: var(--accent-ink) !important;
+html[data-theme="dark"] .desk-table tbody tr.selected .text-muted {
+  color: var(--bg-page) !important;
 }
 
-/* Chips / list rows on white surface */
-.is-selected-slab {
-  background: var(--select-surface-bg);
-  color: var(--select-surface-fg);
-  box-shadow: inset 0 0 0 2px var(--select-surface-ring);
+/* Active tabs outside header */
+.is-nav-active {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
-html[data-theme="dark"] .is-selected-slab {
+/* Header: one color — ink slab, page-colored type. No grey + black. */
+header .is-nav-active {
+  background: var(--text-primary);
+  color: var(--bg-page);
   box-shadow: none;
 }
 
-.is-selected-slab * {
+header .is-nav-active * {
   color: inherit;
 }
 
-/* Nav + filter pills on white header / surface */
-.is-nav-active {
-  background: var(--select-surface-bg);
-  color: var(--select-surface-fg);
-  box-shadow: inset 0 0 0 2px var(--select-surface-ring);
+/* Nav dropdown — CSS-only (hover + focus-within), no JS open-state.
+   Pattern lifted from daisyUI's dropdown/dropdown-hover; trigger reuses
+   the same ink-slab look as .is-nav-active so hover == active visually. */
+.nav-dropdown {
+  position: relative;
 }
-
-html[data-theme="dark"] .is-nav-active {
+header .nav-dropdown:hover > .nav-trigger,
+header .nav-dropdown:focus-within > .nav-trigger {
+  background: var(--text-primary);
+  color: var(--bg-page);
   box-shadow: none;
+}
+header .nav-dropdown:hover > .nav-trigger *,
+header .nav-dropdown:focus-within > .nav-trigger * {
+  color: inherit;
+}
+.nav-panel {
+  visibility: hidden;
+  opacity: 0;
+  transform-origin: top left;
+  transform: translateY(2px) scale(0.96);
+  pointer-events: none;
+  transition: opacity 130ms ease, transform 130ms cubic-bezier(0.16, 1, 0.3, 1), visibility 130ms;
+}
+.nav-dropdown:hover > .nav-panel,
+.nav-dropdown:focus-within > .nav-panel {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-panel { transition: opacity 80ms linear, visibility 80ms; transform: none !important; }
+}
+.nav-caret {
+  transition: transform 150ms ease;
+}
+.nav-dropdown:hover > .nav-trigger .nav-caret,
+.nav-dropdown:focus-within > .nav-trigger .nav-caret {
+  transform: rotate(180deg);
 }
 
 /* Primary CTA on white — charcoal, not lime */
@@ -247,49 +334,53 @@ html[data-theme="dark"] .is-nav-active {
   color: var(--accent-ink);
 }
 
-/* —— DeskLoader — charcoal Æ + one spin, no card —— */
-.desk-loader-mark {
-  position: relative;
-  width: 52px;
-  height: 52px;
-  display: grid;
-  place-items: center;
+/* —— DeskLoader — Amicro morph bars —— */
+.desk-morph {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 28px;
 }
-
-.desk-loader-core {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 9999px;
-  background: var(--charcoal);
-  color: #f5f5f2;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
+.desk-morph i {
+  display: block;
+  width: 4px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--text-primary);
+  animation: desk-morph 0.9s ease-in-out infinite;
 }
-
-.desk-loader-spin {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  border: 2px solid transparent;
-  border-top-color: var(--text-primary);
-  animation: desk-loader-spin 0.75s linear infinite;
+.desk-morph i:nth-child(1) {
+  animation-delay: 0ms;
 }
-
-@keyframes desk-loader-spin {
-  to {
-    transform: rotate(360deg);
+.desk-morph i:nth-child(2) {
+  animation-delay: 80ms;
+}
+.desk-morph i:nth-child(3) {
+  animation-delay: 160ms;
+}
+.desk-morph i:nth-child(4) {
+  animation-delay: 240ms;
+}
+.desk-morph i:nth-child(5) {
+  animation-delay: 320ms;
+}
+@keyframes desk-morph {
+  0%,
+  100% {
+    height: 8px;
+    opacity: 0.35;
+  }
+  50% {
+    height: 28px;
+    opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .desk-loader-spin {
+  .desk-morph i {
     animation: none;
-    border-top-color: var(--text-muted);
+    height: 16px;
+    opacity: 0.55;
   }
 }
 

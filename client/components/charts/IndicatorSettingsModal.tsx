@@ -334,10 +334,12 @@ export function IndicatorSettingsModal({
   instance,
   onChange,
   onClose,
+  embedded = false,
 }: {
   instance: IndicatorInstance;
   onChange: (next: IndicatorInstance) => void;
   onClose: () => void;
+  embedded?: boolean;
 }) {
   const [tab, setTab] = useState<"Inputs" | "Style" | "Visibility">("Inputs");
 
@@ -347,12 +349,8 @@ export function IndicatorSettingsModal({
 
   const hasStyle = instance.type !== "epsTable";
 
-  return (
-    <div className="fixed inset-0 z-999 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div
-        className="max-h-[85vh] w-[420px] overflow-hidden rounded-xl border border-border bg-surface shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+  const inner = (
+    <>
         <div className="flex items-center justify-between border-b border-border px-3 py-2">
           <h3 className="text-[13px] font-semibold">{INDICATOR_LABELS[instance.type]}</h3>
           <button type="button" onClick={onClose} className="text-muted hover:text-primary">
@@ -367,8 +365,8 @@ export function IndicatorSettingsModal({
               onClick={() => setTab(t)}
               className="px-2.5 py-1.5 text-[12px] font-semibold"
               style={{
-                color: tab === t ? "var(--accent-ink)" : "var(--text-secondary)",
-                borderBottom: tab === t ? "2px solid var(--accent)" : "2px solid transparent",
+                color: tab === t ? "var(--text-primary)" : "var(--text-secondary)",
+                borderBottom: tab === t ? "2px solid var(--text-primary)" : "2px solid transparent",
               }}
             >
               {t}
@@ -394,11 +392,27 @@ export function IndicatorSettingsModal({
           {instance.type === "bollinger" && tab === "Style" && <BollingerStyle c={instance.config} set={setConfig} />}
           {instance.type === "bollinger" && tab === "Visibility" && <BollingerVisibility c={instance.config} set={setConfig} />}
         </div>
-        <div className="flex justify-end gap-2 border-t border-border px-3 py-2">
-          <button type="button" onClick={onClose} className="rounded-md border border-border px-3 py-1 text-[12px] font-semibold hover:border-primary">
-            Ok
-          </button>
-        </div>
+        {!embedded && (
+          <div className="flex justify-end gap-2 border-t border-border px-3 py-2">
+            <button type="button" onClick={onClose} className="rounded-md border border-border px-3 py-1 text-[12px] font-semibold hover:border-primary">
+              Ok
+            </button>
+          </div>
+        )}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="flex max-h-[58vh] flex-col overflow-hidden">{inner}</div>;
+  }
+
+  return (
+    <div className="fixed inset-0 z-999 flex items-center justify-center bg-black/50" onClick={onClose}>
+      <div
+        className="max-h-[85vh] w-[420px] overflow-hidden rounded-xl border border-border bg-surface shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {inner}
       </div>
     </div>
   );

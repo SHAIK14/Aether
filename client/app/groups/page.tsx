@@ -1,284 +1,414 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { DeskLoader } from "@/components/ui/DeskLoader";
-import { api, type GroupRankRow, type IndustryDayStock } from "@/lib/api";
+import { api, type GroupRotationRow, type IndustryDayStock } from "@/lib/api";
+import { deskParam } from "@/lib/deskQuery";
 import { exportPulseCsv } from "@/lib/exportDesk";
-import { changeClass, fmtDateShort, fmtPct, fmtPrice } from "@/lib/format";
+import {
+  DEFAULT_GROUPS_FILTERS,
+  loadGroupsFilters,
+  saveGroupsFilters,
+  type GroupsFilters,
+} from "@/lib/groupsFilterStore";
+import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
+
+const WINDOWS = [
+  { id: "1d", label: "1D", field: "chg_1d_pct" as const },
+  { id: "1w", label: "1W", field: "chg_1w_pct" as const },
+  { id: "1m", label: "1M", field: "chg_1m_pct" as const },
+  { id: "3m", label: "3M", field: "chg_3m_pct" as const },
+  { id: "6m", label: "6M", field: "chg_6m_pct" as const },
+  { id: "ytd", label: "YTD", field: "chg_ytd_pct" as const },
+] as const;
+
+const WINDOW_BY_FIELD = new Map(WINDOWS.map((w) => [w.field, w.id] as const));
+
+type SortKey =
+  | "chg_1d_pct"
+  | "chg_1w_pct"
+  | "chg_1m_pct"
+  | "chg_3m_pct"
+  | "chg_6m_pct"
+  | "chg_ytd_pct"
+  | "median_volume"
+  | "median_avg_volume_20d"
+  | "median_rvol"
+  | "turnover_cr"
+  | "conviction_score_5d"
+  | "conviction_score_22d"
+  | "member_count";
+
+function n(v: string | number | null, d = 1): string {
+  if (v == null) return "—";
+  const f = typeof v === "number" ? v : parseFloat(v);
+  return Number.isFinite(f) ? f.toFixed(d) : "—";
+}
 
 export default function GroupsPage() {
-  const [groups, setGroups] = useState<GroupRankRow[]>([]);
-  const [selected, setSelected] = useState<GroupRankRow | null>(null);
-  const [tradingDate, setTradingDate] = useState<string | undefined>();
-  const [dates, setDates] = useState<string[]>([]);
+  const [groups, setGroups] = useState<GroupRotationRow[]>([]);
+  const [asof, setAsof] = useState<string | null>(null);
+  const [methodHover, setMethodHover] = useState(false);
   const [formula, setFormula] = useState("");
-  const [minStocks, setMinStocks] = useState(5);
-  const [minMcap, setMinMcap] = useState(0);
+  const [filters, setFilters] = useState<GroupsFilters>(() => loadGroupsFilters());
+  const [sortKey, setSortKey] = useState<SortKey>("chg_6m_pct");
+  const [sortDir, setSortDir] = useState<1 | -1>(-1);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [sectors, setSectors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(
-    async (opts?: { date?: string; min?: number; mcap?: number }) => {
-      const date = opts?.date ?? tradingDate;
-      const min = opts?.min ?? minStocks;
-      const mcap = opts?.mcap ?? minMcap;
-      setLoading(true);
-      setError(null);
-      try {
-        const [res, d] = await Promise.all([
-          api.groupRank({
-            date,
-            minStocks: min,
-            minMarketCapCr: mcap,
-            limit: 80,
-            leaders: 10,
-          }),
-          api.dates(),
-        ]);
-        setGroups(res.groups);
-        setFormula(res.formula);
-        setDates(d.dates);
-        setTradingDate(res.trading_date);
-        setSelected((prev) => {
-          if (!prev) return res.groups[0] ?? null;
-          return res.groups.find((g) => g.industry === prev.industry) ?? res.groups[0] ?? null;
-        });
-      } catch {
-        setError("Could not load group ranks. Need ~6 months of EOD prices.");
-        setGroups([]);
-        setSelected(null);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [tradingDate, minStocks, minMcap]
-  );
+  const { sortWindow, minStocks, minMcap, minAvgVolume, minRvol, sector } = filters;
 
-  useEffect(() => {
-    void load({ date: undefined });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const setFilter = useCallback(<K extends keyof GroupsFilters>(key: K, value: GroupsFilters[K]) => {
+    setFilters((prev) => {
+      const next = { ...prev, [key]: value };
+      saveGroupsFilters(next);
+      return next;
+    });
   }, []);
 
-  const focus = selected ?? groups[0] ?? null;
-  const leaders = useMemo(() => {
-    const rows = [...(focus?.leaders ?? [])];
-    rows.sort((a, b) => {
-      const ra = a.rs_rating ?? -1;
-      const rb = b.rs_rating ?? -1;
-      return rb - ra;
-    });
-    return rows;
-  }, [focus]);
+  const resetFilters = useCallback(() => {
+    setFilters(DEFAULT_GROUPS_FILTERS);
+    saveGroupsFilters(DEFAULT_GROUPS_FILTERS);
+  }, []);
 
-  const nGroups = focus?.group_count ?? groups.length;
-  const top40 = focus ? focus.rank <= 40 : false;
+  const filtersDirty = JSON.stringify(filters) !== JSON.stringify(DEFAULT_GROUPS_FILTERS);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.groupRotation({
+        sortWindow,
+        minStocks,
+        minMarketCapCr: minMcap,
+        minAvgVolume,
+        minRvol,
+        sector: sector || undefined,
+        limit: 80,
+        leaders: 10,
+      });
+      setGroups(res.groups);
+      setFormula(res.formula);
+      setAsof(res.asof);
+      const want = deskParam("industry");
+      setExpanded((prev) => {
+        if (want && res.groups.some((g) => g.industry === want)) return want;
+        return prev && res.groups.some((g) => g.industry === prev) ? prev : null;
+      });
+    } catch {
+      setError("Could not load rotation groups.");
+      setGroups([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [sortWindow, minStocks, minMcap, minAvgVolume, minRvol, sector]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    let on = true;
+    void api
+      .taxonomy()
+      .then((res) => {
+        if (!on) return;
+        setSectors(res.tree.flatMap((m) => m.sectors.map((s) => s.name)).sort());
+      })
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, []);
+
+  const rows = useMemo(() => {
+    const copy = [...groups];
+    copy.sort((a, b) => {
+      const av = a[sortKey];
+      const bv = b[sortKey];
+      const af = av == null ? -Infinity : typeof av === "number" ? av : parseFloat(av);
+      const bf = bv == null ? -Infinity : typeof bv === "number" ? bv : parseFloat(bv);
+      return (af - bf) * sortDir;
+    });
+    return copy;
+  }, [groups, sortKey, sortDir]);
+
+  function sortBy(key: SortKey) {
+    if (sortKey === key) setSortDir((d) => (d === 1 ? -1 : 1));
+    else {
+      setSortKey(key);
+      setSortDir(-1);
+    }
+    // % return columns double as the window selector -- clicking one both
+    // sorts client-side and re-ranks server-side (which window's leaders get
+    // computed), so there's no separate "Rank by" control to keep in sync.
+    const w = WINDOW_BY_FIELD.get(key as (typeof WINDOWS)[number]["field"]);
+    if (w) setFilter("sortWindow", w);
+  }
+
+  const th = (label: string, key: SortKey, title?: string) => (
+    <th className="num cursor-pointer select-none" onClick={() => sortBy(key)} title={title}>
+      {label}
+      {sortKey === key ? (sortDir === 1 ? " ↑" : " ↓") : ""}
+    </th>
+  );
 
   return (
-    <AppShell
-      dense
-      tradingDate={tradingDate}
-      dates={dates}
-      onDateChange={(d) => {
-        setTradingDate(d);
-        void load({ date: d });
-      }}
-    >
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {tradingDate && (
-            <span className="font-data text-[12px] text-secondary">
-              As of {fmtDateShort(tradingDate)} · 6-month window (126 sessions)
-            </span>
-          )}
-          <DeskActions
-            symbols={leaders.map((s) => s.symbol)}
-            onExport={() =>
-              exportPulseCsv(
-                `aether-groups-${focus?.industry ?? "none"}-${tradingDate ?? "asof"}.csv`,
-                leaders,
-                "6M"
-              )
-            }
-          />
-        </div>
-
-        <div className="rounded-xl border border-border bg-surface px-3 py-2.5">
-          <p className="text-[12px] leading-relaxed text-secondary">
-            <span className="font-semibold text-primary">Groups</span> ranks industries by the{" "}
-            <span className="text-primary">typical (median) member’s 6-month return</span>. Rank 1 =
-            strongest group. This is not Pulse (today’s cluster) and not Sector RS (one stock vs the
-            universe).
-          </p>
-          <div className="mt-2.5 flex flex-wrap items-end gap-4 text-[12px]">
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-secondary">
-                Min names
-              </span>
-              <select
-                value={minStocks}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setMinStocks(v);
-                  void load({ min: v });
-                }}
-                className="rounded-md border border-border bg-page px-2 py-1.5 font-data"
-              >
-                {[3, 5, 8].map((n) => (
-                  <option key={n} value={n}>
-                    {n}+
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-secondary">
-                Market cap ₹Cr
-              </span>
-              <select
-                value={minMcap}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setMinMcap(v);
-                  void load({ mcap: v });
-                }}
-                className="rounded-md border border-border bg-page px-2 py-1.5 font-data"
-              >
-                <option value={0}>Any</option>
-                <option value={1000}>≥ 1000</option>
-                <option value={5000}>≥ 5000</option>
-              </select>
-            </label>
+    <AppShell dense>
+      <div
+        className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5"
+        style={{ background: "var(--charcoal)", color: "#fff" }}
+      >
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">
+            Rotation Groups
           </div>
+          <div className="font-data text-[12px] text-accent">Median return · Vol/RVOL · Score</div>
         </div>
 
-        {error && <p className="text-sm text-down">{error}</p>}
-        {loading && !groups.length && <DeskLoader label="Loading 6m ranks" />}
+        <label className="flex flex-col gap-0.5">
+          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">Names</span>
+          <select
+            value={minStocks}
+            onChange={(e) => setFilter("minStocks", Number(e.target.value))}
+            className="rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
+            style={{ color: "#fff" }}
+          >
+            {[3, 5, 8, 10].map((v) => (
+              <option key={v} value={v} style={{ color: "#000" }}>
+                {v}+
+              </option>
+            ))}
+          </select>
+        </label>
 
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
-          <section className="max-h-[calc(100vh-220px)] overflow-auto rounded-xl border border-border bg-surface">
-            <div className="sticky top-0 z-[2] border-b border-border bg-surface px-3 py-2.5">
-              <h2 className="text-sm font-semibold text-primary">
-                Industry rank · {nGroups} groups
-              </h2>
-              <p className="text-[11px] text-secondary">
-                Focus research on ranks 1–40 (MarketSmith public rule of thumb)
-              </p>
+        <label className="flex flex-col gap-0.5">
+          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">Mcap ₹Cr</span>
+          <select
+            value={minMcap}
+            onChange={(e) => setFilter("minMcap", Number(e.target.value))}
+            className="rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
+            style={{ color: "#fff" }}
+          >
+            {[0, 500, 1000, 5000].map((v) => (
+              <option key={v} value={v} style={{ color: "#000" }}>
+                {v === 0 ? "Any" : `≥ ${v}`}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-0.5">
+          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">Avg Vol</span>
+          <select
+            value={minAvgVolume}
+            onChange={(e) => setFilter("minAvgVolume", Number(e.target.value))}
+            className="rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
+            style={{ color: "#fff" }}
+          >
+            {[0, 100000, 500000, 1000000].map((v) => (
+              <option key={v} value={v} style={{ color: "#000" }}>
+                {v === 0 ? "Any" : `≥ ${v / 100000}L`}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-0.5">
+          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">RVOL</span>
+          <select
+            value={minRvol}
+            onChange={(e) => setFilter("minRvol", Number(e.target.value))}
+            className="rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
+            style={{ color: "#fff" }}
+          >
+            {[0, 1, 1.5, 2].map((v) => (
+              <option key={v} value={v} style={{ color: "#000" }}>
+                {v === 0 ? "Any" : `≥ ${v}`}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-0.5">
+          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">Sector</span>
+          <select
+            value={sector}
+            onChange={(e) => setFilter("sector", e.target.value)}
+            className="max-w-[160px] rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
+            style={{ color: "#fff" }}
+          >
+            <option value="" style={{ color: "#000" }}>
+              All sectors
+            </option>
+            {sectors.map((s) => (
+              <option key={s} value={s} style={{ color: "#000" }}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {filtersDirty && (
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="self-end rounded-md border border-white/15 px-2.5 py-1 font-data text-[11px] font-semibold text-white/72 hover:text-white"
+          >
+            Reset filters
+          </button>
+        )}
+
+        <div
+          className="relative ml-auto"
+          onMouseEnter={() => setMethodHover(true)}
+          onMouseLeave={() => setMethodHover(false)}
+        >
+          <span className="cursor-help rounded-md border border-white/15 px-2.5 py-1.5 font-data text-[11px] font-semibold text-white/72">
+            ? Methodology
+          </span>
+          {methodHover && formula && (
+            <div
+              className="absolute right-0 top-[calc(100%+6px)] z-10 w-80 rounded-lg border border-white/15 p-3 text-[11px] leading-relaxed shadow-lg"
+              style={{ background: "var(--charcoal)", color: "rgba(255,255,255,0.85)" }}
+            >
+              {formula}
             </div>
+          )}
+        </div>
+
+        <span className="font-data text-[11px] text-white/45">
+          {asof ? `As of ${asof}` : "—"} · {rows.length} groups
+        </span>
+      </div>
+
+      {error && <p className="mt-2 text-sm text-down">{error}</p>}
+
+      {loading && !groups.length && (
+        <div className="mt-3 rounded-xl border border-border bg-surface py-16">
+          <DeskLoader label="Loading rotation groups" variant="inline" className="justify-center" />
+        </div>
+      )}
+
+      {!loading && rows.length > 0 && (
+        <section className="mt-3 overflow-hidden rounded-xl border border-border bg-surface">
+          <div className="overflow-x-auto">
             <table className="desk-table">
               <thead>
                 <tr>
                   <th className="num">#</th>
                   <th>Industry</th>
+                  {th("Score 5D", "conviction_score_5d", "Volume-weighted conviction score, trailing 5 sessions")}
+                  {th("Score 22D", "conviction_score_22d")}
+                  {th("1D%", "chg_1d_pct")}
+                  {th("1W%", "chg_1w_pct")}
+                  {th("1M%", "chg_1m_pct")}
+                  {th("3M%", "chg_3m_pct")}
+                  {th("6M%", "chg_6m_pct")}
+                  {th("YTD%", "chg_ytd_pct")}
+                  {th("Vol", "median_volume", "Median today's volume across members")}
+                  {th("Avg Vol 20d", "median_avg_volume_20d")}
+                  {th("RVOL", "median_rvol", "Median vol / 20d avg vol")}
+                  {th("Turn (Cr)", "turnover_cr")}
+                  {th("n", "member_count")}
                   <th>Sector</th>
-                  <th className="num">6M med</th>
-                  <th className="num">n</th>
                 </tr>
               </thead>
               <tbody>
-                {groups.map((g) => {
-                  const on = focus?.industry === g.industry;
+                {rows.map((g) => {
+                  const on = expanded === g.industry;
                   return (
-                    <tr
-                      key={g.industry}
-                      className={on ? "selected" : ""}
-                      onClick={() => setSelected(g)}
-                    >
-                      <td className="num font-data font-semibold">{g.rank}</td>
-                      <td className="font-medium">{g.industry}</td>
-                      <td className="max-w-[140px] truncate text-secondary">{g.sector ?? "—"}</td>
-                      <td className={`num font-data ${on ? "" : changeClass(g.median_return_pct)}`}>
-                        {fmtPct(g.median_return_pct)}
-                      </td>
-                      <td className="num font-data">{g.stock_count}</td>
-                    </tr>
+                    <Fragment key={g.industry}>
+                      <tr
+                        className={on ? "selected" : ""}
+                        onClick={() => setExpanded(on ? null : g.industry)}
+                      >
+                        <td className="num font-data text-secondary">{g.rank}</td>
+                        <td className="max-w-40 truncate font-medium">
+                          {g.industry}
+                          <span className="ml-1.5 text-[10px] text-secondary">{on ? "▴" : "▾"}</span>
+                        </td>
+                        <td className="num font-data font-semibold text-primary">{n(g.conviction_score_5d, 0)}</td>
+                        <td className="num font-data text-muted">{n(g.conviction_score_22d, 0)}</td>
+                        <td className={`num font-data ${on ? "" : changeClass(g.chg_1d_pct)}`}>{fmtPct(g.chg_1d_pct)}</td>
+                        <td className={`num font-data ${on ? "" : changeClass(g.chg_1w_pct)}`}>{fmtPct(g.chg_1w_pct)}</td>
+                        <td className={`num font-data ${on ? "" : changeClass(g.chg_1m_pct)}`}>{fmtPct(g.chg_1m_pct)}</td>
+                        <td className={`num font-data ${on ? "" : changeClass(g.chg_3m_pct)}`}>{fmtPct(g.chg_3m_pct)}</td>
+                        <td className={`num font-data font-semibold ${on ? "" : changeClass(g.chg_6m_pct)}`}>
+                          {fmtPct(g.chg_6m_pct)}
+                        </td>
+                        <td className={`num font-data ${on ? "" : changeClass(g.chg_ytd_pct)}`}>{fmtPct(g.chg_ytd_pct)}</td>
+                        <td className="num font-data text-muted">
+                          {g.median_volume != null ? fmtVolume(g.median_volume) : "—"}
+                        </td>
+                        <td className="num font-data text-muted">
+                          {g.median_avg_volume_20d != null ? fmtVolume(g.median_avg_volume_20d) : "—"}
+                        </td>
+                        <td className="num font-data text-secondary">{n(g.median_rvol, 2)}</td>
+                        <td className="num font-data text-muted">{n(g.turnover_cr, 0)}</td>
+                        <td className="num font-data text-secondary">{g.member_count}</td>
+                        <td className="max-w-[140px] truncate text-secondary">{g.sector ?? "—"}</td>
+                      </tr>
+                      {on && (
+                        <tr>
+                          <td colSpan={16} className="bg-page/40 px-3 py-2.5">
+                            <LeadersRow group={g} sortWindow={sortWindow} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
             </table>
-          </section>
-
-          <aside className="flex max-h-[calc(100vh-220px)] flex-col gap-2 overflow-hidden">
-            {focus && (
-              <div className="shrink-0 rounded-xl border border-border bg-surface p-3">
-                <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="text-lg font-semibold leading-tight">{focus.industry}</h3>
-                  <span className="font-data text-sm font-semibold">
-                    #{focus.rank}
-                    <span className="text-secondary"> / {focus.group_count}</span>
-                  </span>
-                </div>
-                <p className="text-[12px] text-secondary">{focus.sector}</p>
-                <p className="mt-2 text-[13px] text-primary">
-                  Typical name returned {fmtPct(focus.median_return_pct)} over 6 months.
-                  {top40
-                    ? " Inside the top-40 band."
-                    : " Outside top 40 — weaker group leadership."}
-                </p>
-              </div>
-            )}
-
-            <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
-              <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2">
-                <div>
-                  <h2 className="text-sm font-semibold">Leaders in this group</h2>
-                  <p className="text-[11px] text-secondary">Sorted by stock RS · 6M return shown</p>
-                </div>
-                <DeskActions
-                  symbols={leaders.map((s) => s.symbol)}
-                  onExport={() =>
-                    exportPulseCsv(
-                      `aether-group-leaders-${focus?.industry ?? "x"}.csv`,
-                      leaders,
-                      "6M"
-                    )
-                  }
-                  dense
-                />
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                {!leaders.length ? (
-                  <p className="px-3 py-6 text-center text-[12px] text-secondary">
-                    No leaders for this group.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-border">
-                    {leaders.map((r: IndustryDayStock) => (
-                      <li
-                        key={r.symbol}
-                        className="flex items-baseline justify-between gap-2 px-3 py-1.5"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-data text-[13px] font-bold">
-                            <StockLink symbol={r.symbol} />
-                          </div>
-                          <div className="truncate text-[10px] text-secondary">{r.name}</div>
-                        </div>
-                        <div className="shrink-0 text-right font-data text-[11px]">
-                          <div className="flex items-baseline justify-end gap-2">
-                            <span className={changeClass(r.change_pct)}>
-                              6M {fmtPct(r.change_pct)}
-                            </span>
-                            <span className="text-secondary">RS {r.rs_rating ?? "—"}</span>
-                          </div>
-                          <div className="text-[10px] text-secondary">
-                            {r.close != null ? fmtPrice(r.close) : "—"}
-                          </div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </section>
-          </aside>
-        </div>
-        {formula && (
-          <p className="font-data text-[10px] text-muted">{formula}</p>
-        )}
-      </div>
+          </div>
+        </section>
+      )}
     </AppShell>
+  );
+}
+
+function LeadersRow({ group, sortWindow }: { group: GroupRotationRow; sortWindow: string }) {
+  const leaders = group.leaders;
+  const windowLabel = WINDOWS.find((w) => w.id === sortWindow)?.label ?? sortWindow;
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center justify-between">
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-secondary">
+          Leaders · top by {windowLabel} return
+        </span>
+        <DeskActions
+          symbols={leaders.map((s) => s.symbol)}
+          onExport={() => exportPulseCsv(`aether-group-leaders-${group.industry}.csv`, leaders, windowLabel)}
+          dense
+        />
+      </div>
+      {!leaders.length ? (
+        <p className="text-[12px] text-secondary">No leaders for this group.</p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {leaders.map((r: IndustryDayStock) => (
+            <div
+              key={r.symbol}
+              className="flex items-baseline gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5"
+            >
+              <span className="font-data text-[13px] font-bold">
+                <StockLink symbol={r.symbol} />
+              </span>
+              <span className={`font-data text-[11px] ${changeClass(r.change_pct)}`}>{fmtPct(r.change_pct)}</span>
+              <span className="font-data text-[10px] text-secondary">RS {r.rs_rating ?? "—"}</span>
+              <span className="font-data text-[10px] text-secondary">
+                {r.close != null ? fmtPrice(r.close) : "—"}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

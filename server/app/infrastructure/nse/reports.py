@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import os
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -57,7 +58,14 @@ class NseReportsError(RuntimeError):
 
 
 def load_hft_needles(path: Path | None = None) -> tuple[str, ...]:
-    p = path or Path(__file__).resolve().parents[4] / "config" / "hft_dealers.txt"
+    # See taxonomy.py's _default_csv_path for why Docker needs AETHER_CONFIG_DIR.
+    config_dir = os.environ.get("AETHER_CONFIG_DIR")
+    default = (
+        Path(config_dir) / "hft_dealers.txt"
+        if config_dir
+        else Path(__file__).resolve().parents[4] / "config" / "hft_dealers.txt"
+    )
+    p = path or default
     if not p.is_file():
         return ()
     out: list[str] = []

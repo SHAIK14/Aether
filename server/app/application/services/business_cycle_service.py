@@ -16,9 +16,16 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.services.sector_rotation_service import SectorRotationService
 from app.infrastructure.nse.business_cycle import PHASES, get_business_cycle_map
+from app.infrastructure.persistence.models import FiiDailyModel
+
+FII_FLOW_WINDOW = 10  # trailing sessions of NSE cash-tape FII/DII net, whatever's on file
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,15 +45,40 @@ class BusinessCycleRead:
     leading_count: int
     unclassified_leading: list[str]
     sectors: list[SectorCycleTag]
+    # Real NSE cash-tape flow, trailing FII_FLOW_WINDOW sessions -- context only,
+    # deliberately NOT folded into dominant_phase. A sector can sit in the
+    # Leading/Improving RRG quadrant on thin volume with zero institutional
+    # participation behind it; this is the one honest way to tell the two
+    # apart without inventing a combined "flow-adjusted phase" score.
+    fii_net_cr: Decimal | None = None
+    dii_net_cr: Decimal | None = None
+    flow_days: int = 0
+    flow_asof: date | None = None
 
 
 class BusinessCycleService:
-    def __init__(self, rotation_service: SectorRotationService) -> None:
+    def __init__(self, rotation_service: SectorRotationService, session: AsyncSession) -> None:
         self._rotation = rotation_service
+        self._session = session
+
+    async def _fii_context(self) -> tuple[Decimal | None, Decimal | None, int, date | None]:
+        rows = (
+            await self._session.execute(
+                select(FiiDailyModel.trade_date, FiiDailyModel.fii_net_cr, FiiDailyModel.dii_net_cr)
+                .order_by(FiiDailyModel.trade_date.desc())
+                .limit(FII_FLOW_WINDOW)
+            )
+        ).all()
+        if not rows:
+            return None, None, 0, None
+        fii_net = sum((Decimal(str(r.fii_net_cr)) for r in rows if r.fii_net_cr is not None), Decimal(0))
+        dii_net = sum((Decimal(str(r.dii_net_cr)) for r in rows if r.dii_net_cr is not None), Decimal(0))
+        return fii_net, dii_net, len(rows), rows[0].trade_date
 
     async def read(self, *, benchmark: str = "NIFTY500") -> BusinessCycleRead:
         cycle_map = get_business_cycle_map()
         rotation = await self._rotation.rotation(benchmark=benchmark)
+        fii_net, dii_net, flow_days, flow_asof = await self._fii_context()
 
         tags = [
             SectorCycleTag(
@@ -85,4 +117,8 @@ class BusinessCycleService:
             leading_count=len(leading),
             unclassified_leading=unclassified,
             sectors=tags,
+            fii_net_cr=fii_net,
+            dii_net_cr=dii_net,
+            flow_days=flow_days,
+            flow_asof=flow_asof,
         )

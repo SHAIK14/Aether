@@ -15,10 +15,20 @@ function withParams(path: string, params: Record<string, string | undefined>): s
   return s ? `${path}?${s}` : path;
 }
 
-async function fetchApi<T>(path: string, init?: RequestInit): Promise<T> {
-  const isServer = typeof window === "undefined";
+async function fetchApi<T>(
+  path: string,
+  init?: RequestInit,
+  opts?: { cached?: boolean }
+): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
   const res = await fetch(`${apiBase()}${path}`, {
-    ...(isServer ? { next: { revalidate: 60 } } : { cache: "no-store" }),
+    // Default is no-store: most endpoints reflect "latest" ingested data and
+    // must never show what was true whenever they first got fetched. Only
+    // genuinely static reference tables (taxonomies, universe lists) opt in
+    // to the 24h cache with { cached: true }.
+    ...(method === "GET" && opts?.cached
+      ? { cache: "force-cache", next: { revalidate: 86400 } }
+      : { cache: "no-store" }),
     ...init,
   });
   if (!res.ok) throw new Error(`API ${res.status}`);
@@ -228,6 +238,35 @@ export type GroupRankResponse = {
   groups: GroupRankRow[];
 };
 
+export type GroupRotationRow = {
+  rank: number;
+  industry: string;
+  sector: string | null;
+  member_count: number;
+  chg_1d_pct: string | null;
+  chg_1w_pct: string | null;
+  chg_1m_pct: string | null;
+  chg_3m_pct: string | null;
+  chg_6m_pct: string | null;
+  chg_ytd_pct: string | null;
+  median_volume: number | null;
+  median_avg_volume_20d: number | null;
+  median_rvol: string | null;
+  turnover_cr: string | null;
+  avg_turnover_20d_cr: string | null;
+  conviction_score_5d: string | null;
+  conviction_score_22d: string | null;
+  leaders: IndustryDayStock[];
+};
+
+export type GroupRotationResponse = {
+  asof: string | null;
+  sort_window: string;
+  group_count: number;
+  formula: string;
+  groups: GroupRotationRow[];
+};
+
 export const api = {
   dates: () => fetchApi<DatesResponse>("/api/v1/dates"),
 
@@ -265,7 +304,7 @@ export const api = {
   browse: (opts?: { date?: string; view?: ExploreView }) =>
     fetchApi<BrowseResponse>(withParams("/api/v1/browse", { date: opts?.date, view: opts?.view ?? "nse" })),
 
-  taxonomy: () => fetchApi<TaxonomyResponse>("/api/v1/explore/taxonomy"),
+  taxonomy: () => fetchApi<TaxonomyResponse>("/api/v1/explore/taxonomy", undefined, { cached: true }),
 
   near52wSectors: (opts?: { threshold?: number; view?: ExploreView; date?: string }) =>
     fetchApi<{ trading_date: string; threshold: number; view: ExploreView; sectors: Near52wSector[] }>(
@@ -470,8 +509,50 @@ export const api = {
       })
     ),
 
+  groupRotation: (opts?: {
+    sortWindow?: string;
+    minStocks?: number;
+    minMarketCapCr?: number;
+    minAvgVolume?: number;
+    minRvol?: number;
+    sector?: string;
+    leaders?: number;
+    limit?: number;
+  }) =>
+    fetchApi<GroupRotationResponse>(
+      withParams("/api/v1/analytics/group-rotation", {
+        sort_window: opts?.sortWindow ?? "6m",
+        min_stocks: opts?.minStocks != null ? String(opts.minStocks) : "5",
+        min_market_cap_cr: opts?.minMarketCapCr != null ? String(opts.minMarketCapCr) : "0",
+        min_avg_volume: opts?.minAvgVolume != null ? String(opts.minAvgVolume) : "0",
+        min_rvol: opts?.minRvol != null ? String(opts.minRvol) : "0",
+        sector: opts?.sector,
+        leaders: opts?.leaders != null ? String(opts.leaders) : "8",
+        limit: opts?.limit != null ? String(opts.limit) : "80",
+      })
+    ),
+
   syncJobs: () => fetchApi<SyncJobsResponse>("/api/v1/meta/jobs"),
-  syncJobsDetail: () => fetchApi<SyncJobsDetailResponse>("/api/v1/meta/jobs/detail"),
+  syncJobsDetail: (token: string | null) =>
+    fetchApi<SyncJobsDetailResponse>("/api/v1/meta/jobs/detail", { headers: authHeaders(token) }),
+
+  me: (token: string | null) => fetchApi<Me>("/api/v1/meta/me", { headers: authHeaders(token) }),
+
+  listApiKeys: (token: string | null) =>
+    fetchApi<{ keys: ApiKey[] }>("/api/v1/admin/api-keys", { headers: authHeaders(token) }),
+
+  createApiKey: (token: string | null, body: { label: string; scopes: string[]; rate_limit_per_minute: number }) =>
+    fetchApi<ApiKeyCreated>("/api/v1/admin/api-keys", {
+      method: "POST",
+      headers: { ...authHeaders(token), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  revokeApiKey: (token: string | null, id: string) =>
+    fetchApi<{ revoked: boolean }>(`/api/v1/admin/api-keys/${id}`, {
+      method: "DELETE",
+      headers: authHeaders(token),
+    }),
 
   earningsCalendar: (opts?: { from?: string; to?: string }) =>
     fetchApi<EarningsCalendarResponse>(
@@ -521,7 +602,7 @@ export const api = {
   stockSearch: (q: string) =>
     fetchApi<StockSearchResponse>(withParams("/api/v1/stocks/search", { q })),
 
-  scanTaxonomy: () => fetchApi<ScanTaxonomy>("/api/v1/scanner/taxonomy"),
+  scanTaxonomy: () => fetchApi<ScanTaxonomy>("/api/v1/scanner/taxonomy", undefined, { cached: true }),
 
   scanRun: (body: {
     groups: { mode: "all" | "any"; clauses: { id: string; value: number | boolean | string | null }[] }[];
@@ -604,7 +685,8 @@ export const api = {
       withParams("/api/v1/indices", { kind: opts?.kind, window: opts?.window })
     ),
 
-  indexUniverses: () => fetchApi<IndexUniversesResponse>("/api/v1/indices/universes"),
+  indexUniverses: () =>
+    fetchApi<IndexUniversesResponse>("/api/v1/indices/universes", undefined, { cached: true }),
 
   indexMembers: (code: string) =>
     fetchApi<IndexMembersResponse>(`/api/v1/indices/${encodeURIComponent(code)}/members`),
@@ -721,6 +803,31 @@ export type SyncJobsDetailResponse = {
   scheduler_enabled: boolean;
   jobs: SyncJobDetail[];
 };
+
+export type Me = {
+  user_id: string;
+  is_admin: boolean;
+};
+
+export type ApiKey = {
+  id: string;
+  key_prefix: string;
+  label: string;
+  scopes: string[];
+  rate_limit_per_minute: number;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+};
+
+export type ApiKeyCreated = {
+  key: ApiKey;
+  raw_key: string;
+};
+
+function authHeaders(token: string | null): Record<string, string> {
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 export type EarningsIngestResponse = {
   listed: number;
@@ -997,6 +1104,7 @@ export type ScanHit = {
   acc_dis?: string | null;
   is_fno?: boolean | null;
   promoter_pledge_pct?: string | null;
+  public_pct?: string | null;
   pcr?: string | null;
   fno_ban?: boolean | null;
   inst_qoq_pp?: string | null;
@@ -1087,9 +1195,13 @@ export type IndexTapeRow = {
   change_pct: string | null;
   chg_1w: string | null;
   chg_1m: string | null;
+  chg_3m: string | null;
+  chg_6m: string | null;
+  chg_ytd: string | null;
   volume: number | null;
   turnover_cr: string | null;
   pe: string | null;
+  pb: string | null;
   members: number;
 };
 
@@ -1198,6 +1310,10 @@ export type BusinessCycleResponse = {
   leading_count: number;
   unclassified_leading: string[];
   sectors: SectorCycleTag[];
+  fii_net_cr: string | null;
+  dii_net_cr: string | null;
+  flow_days: number;
+  flow_asof: string | null;
   methodology: string;
 };
 
@@ -1218,6 +1334,10 @@ export type SectorOverviewRow = {
   breadth_5d_total: number;
   conviction_score_5d: string | null;
   conviction_score_22d: string | null;
+  avg_delivery_pct: string | null;
+  acc_dis_ab_pct: string | null;
+  acc_dis_rated: number;
+  pe_percentile: string | null;
 };
 
 export type SectorOverviewResponse = {

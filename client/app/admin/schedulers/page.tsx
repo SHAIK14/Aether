@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useAuth } from "@clerk/nextjs";
 import { AppShell } from "@/components/shell/AppShell";
 import { api, type SyncJobDetail } from "@/lib/api";
 
-/** Not auth-gated -- this app has no auth system yet. Move under real admin
- * auth once one exists; for now this is an unlinked route (no nav entry),
- * reachable only by typing the URL. Shows every scheduled job's latest run
- * -- status, timing, records, and the real error message on failure --
- * instead of the header's 3-job summary strip (SyncStamp.tsx). */
+/** Clerk-gated (middleware.ts protects /admin/*) + admin-allowlist-gated on
+ * the API itself; nav "Admin" link only renders for allowlisted users. Shows
+ * every scheduled job's latest run -- status, timing, records, and the real
+ * error message on failure -- instead of the header's 3-job summary strip
+ * (SyncStamp.tsx). */
 
 function fmtIst(iso: string | null): string {
   if (!iso) return "—";
@@ -56,6 +57,7 @@ function statusStyle(status: string, startedAt: string | null): { label: string;
 }
 
 export default function SchedulerMonitorPage() {
+  const { getToken } = useAuth();
   const [jobs, setJobs] = useState<SyncJobDetail[]>([]);
   const [schedulerEnabled, setSchedulerEnabled] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,8 +66,8 @@ export default function SchedulerMonitorPage() {
   useEffect(() => {
     let on = true;
     const load = () => {
-      void api
-        .syncJobsDetail()
+      void getToken()
+        .then((token) => api.syncJobsDetail(token))
         .then((r) => {
           if (!on) return;
           setJobs(r.jobs);
@@ -83,7 +85,7 @@ export default function SchedulerMonitorPage() {
       on = false;
       window.clearInterval(id);
     };
-  }, []);
+  }, [getToken]);
 
   const failedCount = jobs.filter((j) => j.status === "failed").length;
   const stuckCount = jobs.filter(
@@ -96,11 +98,14 @@ export default function SchedulerMonitorPage() {
         <div>
           <h1 className="font-data text-xl font-semibold tracking-tight">Scheduler monitor</h1>
           <p className="text-[12px] text-muted">
-            Every background job's latest run — not auth-gated, unlinked route.
+            Every background job's latest run.
             {lastLoaded && ` Refreshed ${lastLoaded.toLocaleTimeString("en-IN", { hour12: false })}.`}
           </p>
         </div>
         <div className="flex items-center gap-2 text-[12px]">
+          <a href="/admin/api-keys" className="rounded-md border border-border px-2 py-1 font-data font-semibold text-secondary">
+            API keys →
+          </a>
           {schedulerEnabled != null && (
             <span
               className="rounded-md border border-border px-2 py-1 font-data font-semibold"

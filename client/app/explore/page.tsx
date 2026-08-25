@@ -7,6 +7,7 @@ import { DeskLoader, DeskLoaderBlock } from "@/components/ui/DeskLoader";
 import { api, type ExploreView, type IndustrySummary, type SectorSummary, type StockRow } from "@/lib/api";
 import { StockLink } from "@/components/stock/StockLink";
 import { changeClass, fmtPct, fmtPrice } from "@/lib/format";
+import { deskParam } from "@/lib/deskQuery";
 
 export default function ExplorePage() {
   const [view, setView] = useState<ExploreView>("nse");
@@ -42,6 +43,27 @@ export default function ExplorePage() {
         setError(null);
         resetDrill();
         await loadSectors(view);
+        const want = deskParam("sector");
+        if (want) {
+          setSelectedSector(want);
+          setLoadingIndustries(true);
+          try {
+            const res = await api.industries(want, { view });
+            setIndustries(res.industries);
+            const ind = deskParam("industry");
+            if (ind) {
+              setSelectedIndustry(ind);
+              setLoadingStocks(true);
+              const sts = await api.stocks(want, ind, { view });
+              setStocks(sts.stocks);
+              setLoadingStocks(false);
+            }
+          } catch {
+            setIndustries([]);
+          } finally {
+            setLoadingIndustries(false);
+          }
+        }
       } catch {
         setError("Could not reach Aether API. Start uvicorn on port 8001.");
       } finally {

@@ -164,7 +164,6 @@ export function EarningsMonthCalendar({
                   ? {
                       background: "var(--select-surface-bg)",
                       color: "var(--select-surface-fg)",
-                      boxShadow: "inset 0 0 0 2px var(--select-surface-ring)",
                     }
                   : undefined
               }

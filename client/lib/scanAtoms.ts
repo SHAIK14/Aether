@@ -9,7 +9,7 @@ export const CATS = ["Price & volume", "Technicals", "Print", "Quality"] as cons
 
 export const JOBS = [
   { id: "liq", letter: "L", name: "Liquidity", hint: "Can you trade it?", primary: ["band:mcap", "min:tv20_min", "band:price"] },
-  { id: "tre", letter: "T", name: "Trend", hint: "Is it going?", primary: ["ret", "band:rs", "flag:ma_stack"] },
+  { id: "tre", letter: "T", name: "Trend", hint: "Is it going?", primary: ["ret", "band:rs", "ma"] },
   { id: "str", letter: "S", name: "Stretch", hint: "How extended?", primary: ["band:from_high", "band:adr", "flag:new_52w"] },
   { id: "pri", letter: "P", name: "Print", hint: "Is the business?", primary: ["growth", "streak", "min:opm_ttm_min"] },
   { id: "qua", letter: "Q", name: "Quality", hint: "Is it clean?", primary: ["min:roe_min", "band:pe", "pick:sector_eq"] },
@@ -21,6 +21,7 @@ export function widgetKey(w: Widget): string {
   if (w.kind === "flag") return `flag:${w.clause}`;
   if (w.kind === "text") return `text:${w.clause}`;
   if (w.kind === "pick") return `pick:${w.clause}`;
+  if (w.kind === "ma") return "ma";
   return w.kind;
 }
 
@@ -48,7 +49,7 @@ export function widgetsForJob(jobId: string): { primary: Widget[]; more: Widget[
     "band:mcap",
     "min:tv20_min",
   ]);
-  const pool = WIDGETS.filter((w) => {
+  const pool = DESK_WIDGETS.filter((w) => {
     const k = widgetKey(w);
     if (jobId === "str") return stretchKeys.has(k);
     if (jobId === "liq") return liqExtra.has(k) || (w.cat === "Price & volume" && !stretchKeys.has(k) && w.kind !== "ret");
@@ -85,6 +86,7 @@ export type Widget =
   | { kind: "min"; cat: string; clause: string; label: string; hint: string; suggest: number | string; unit?: string; sort?: string }
   | { kind: "text"; cat: string; clause: string; label: string; hint: string }
   | { kind: "pick"; cat: string; clause: string; label: string; hint: string; pick: "sector" | "industry" }
+  | { kind: "ma"; cat: string; label: string; hint: string }
   | { kind: "flag"; cat: string; clause: string; label: string; hint: string; sort?: string };
 
 export const WIDGETS: Widget[] = [
@@ -106,8 +108,10 @@ export const WIDGETS: Widget[] = [
   { kind: "min", cat: "Price & volume", clause: "gap_min", label: "Gap up ≥", hint: "Open vs prev close", suggest: 2, unit: "%", sort: "chg" },
   { kind: "flag", cat: "Price & volume", clause: "new_52w", label: "New 52W high", hint: "Close ≥ 52W high", sort: "vs52" },
   { kind: "flag", cat: "Price & volume", clause: "no_circuit", label: "Exclude 5% circuit", hint: "|1D| < 4.85", sort: "chg" },
+  { kind: "flag", cat: "Price & volume", clause: "fno_ban", label: "F&O ban", hint: "Currently in NSE's F&O ban period — near position limits" },
 
   { kind: "band", cat: "Technicals", field: "rs", label: "RS", hint: "Our 1–99", lo: 70, hi: 99, sort: "rs" },
+  { kind: "ma", cat: "Technicals", label: "Moving average", hint: "SMA/EMA · length we store · vs price (TV grammar)" },
   { kind: "flag", cat: "Technicals", clause: "above_ema20", label: "Above EMA20", hint: "Close > EMA20" },
   { kind: "flag", cat: "Technicals", clause: "above_ema50", label: "Above EMA50", hint: "Close > EMA50 — we do not store EMA200" },
   { kind: "flag", cat: "Technicals", clause: "above_sma50", label: "Above SMA50", hint: "Close > SMA50" },
@@ -154,10 +158,36 @@ export const WIDGETS: Widget[] = [
   { kind: "min", cat: "Quality", clause: "max_pain_dist_pct_max", label: "Max pain dist ≤", hint: "|close − max pain strike| / close, nearest options expiry", suggest: 3, unit: "%" },
   { kind: "min", cat: "Quality", clause: "fii_holder_min", label: "FII holders ≥", hint: "Distinct FII/FPI entities, from the latest SHP filing's own shareholder count", suggest: 20 },
   { kind: "min", cat: "Quality", clause: "dii_holder_min", label: "DII holders ≥", hint: "Distinct domestic institutional entities (MF/insurance/banks/AIF), latest SHP filing", suggest: 10 },
+  { kind: "min", cat: "Quality", clause: "public_pct_max", label: "Public holding ≤", hint: "NSE SHP — low public float = concentrated ownership", suggest: 50, unit: "%" },
+  { kind: "min", cat: "Quality", clause: "beta_max", label: "Beta ≤", hint: "Volatility vs Nifty", suggest: 1.2 },
   { kind: "flag", cat: "Quality", clause: "fcf_pos", label: "FCF positive", hint: "CFO − |capex|" },
   { kind: "pick", cat: "Quality", clause: "sector_eq", label: "Sector", hint: "Our symbol_meta list", pick: "sector" },
   { kind: "pick", cat: "Quality", clause: "industry_eq", label: "Industry", hint: "Our symbol_meta list", pick: "industry" },
+  { kind: "text", cat: "Quality", clause: "sector_has", label: "Sector contains", hint: "Case-insensitive substring, e.g. \"chem\"" },
+  { kind: "text", cat: "Quality", clause: "industry_has", label: "Industry contains", hint: "Case-insensitive substring" },
 ];
+
+const DESK_HIDE = new Set([
+  "flag:above_ema20",
+  "flag:above_ema50",
+  "flag:above_sma50",
+  "flag:above_sma150",
+  "flag:above_sma200",
+  "flag:ma_stack",
+  "flag:trend_stack",
+  "flag:pocket_pivot",
+  "flag:buyable_gap_up",
+  "flag:bb_squeeze",
+  "flag:no_demand",
+  "flag:no_supply",
+  "flag:sma150_rising",
+  "min:vs_sma150_max",
+  "flag:vcp_ready",
+  "min:vcp_contractions_min",
+  "flag:stage2_breakout_recent",
+]);
+
+export const DESK_WIDGETS = WIDGETS.filter((w) => !DESK_HIDE.has(widgetKey(w)));
 
 export function stampWidget(w: Widget): ScanClause {
   const id = uid();
@@ -165,6 +195,7 @@ export function stampWidget(w: Widget): ScanClause {
   if (w.kind === "growth") return { id: "growth", value: encodeGrowth("sales", "yoy", "ge", "15"), uid: id };
   if (w.kind === "streak") return { id: "streak", value: encodeStreak("sales", "3"), uid: id };
   if (w.kind === "band") return { id: "band", value: encodeBand(w.field, String(w.lo), String(w.hi)), uid: id };
+  if (w.kind === "ma") return { id: "ma", value: encodeMa("sma", "50", "below"), uid: id };
   if (w.kind === "min") return { id: w.clause, value: w.suggest, uid: id };
   if (w.kind === "text" || w.kind === "pick") return { id: w.clause, value: "", uid: id };
   return { id: w.clause, value: w.clause === "no_circuit" ? 5 : true, uid: id };
@@ -190,6 +221,26 @@ export function encodeBand(field: string, lo: string, hi: string): string {
   return `${field}|${lo}|${hi}`;
 }
 
+export function encodeMa(kind: string, period: string, op: string, a = "", b = ""): string {
+  if (op === "below_pct" || op === "above_pct") return `${kind}|${period}|${op}|${a}|${b}`;
+  if (op === "below_min" || op === "above_min") return `${kind}|${period}|${op}|${a}`;
+  return `${kind}|${period}|${op}`;
+}
+
+export const MA_PERIODS: Record<string, string[]> = {
+  sma: ["50", "150", "200"],
+  ema: ["20", "50"],
+};
+
+export const MA_OPS: { id: string; label: string }[] = [
+  { id: "below", label: "Below price" },
+  { id: "below_pct", label: "Below price by 0–10%" },
+  { id: "below_min", label: "Below price by 10%+" },
+  { id: "above", label: "Above price" },
+  { id: "above_pct", label: "Above price by 0–10%" },
+  { id: "above_min", label: "Above price by 10%+" },
+];
+
 export function encodeGrowth(metric: string, period: string, op: string, a: string, b = ""): string {
   return op === "between" ? `${metric}|${period}|between|${a}|${b}` : `${metric}|${period}|${op}|${a}`;
 }
@@ -212,10 +263,27 @@ export function clauseCaption(c: ScanClause): string {
     if (op === "between") return `${TF_L[tf] ?? tf} ${a}–${b}%`;
     return `${TF_L[tf] ?? tf} ${OP_L[op] ?? op} ${a}%`;
   }
+  if (c.id === "ma") {
+    const [kind, period, op] = parsePipe(c.value);
+    const name = `${(kind ?? "sma").toUpperCase()} ${period ?? "50"}`;
+    if (op === "below") return `${name} below price`;
+    if (op === "above") return `${name} above price`;
+    if (op === "below_pct") return `${name} below 0–10%`;
+    if (op === "above_pct") return `${name} above 0–10%`;
+    if (op === "below_min") return `${name} below 10%+`;
+    if (op === "above_min") return `${name} above 10%+`;
+    return name;
+  }
   if (c.id === "band") {
     const [f, lo, hi] = parsePipe(c.value);
     const name =
-      f === "from_high" ? "% from 52W high" : f === "from_low" ? "% from 52W low" : f === "float_pct" ? "Float" : f.toUpperCase();
+      f === "from_high"
+        ? "% from 52W high"
+        : f === "from_low"
+          ? "% from 52W low"
+          : f === "float_pct"
+            ? "Float"
+            : f.toUpperCase();
     return `${name} ${lo}–${hi}`;
   }
   if (c.id === "growth") {

@@ -4,9 +4,12 @@ import { useState, type ReactNode } from "react";
 import {
   encodeBand,
   encodeGrowth,
+  encodeMa,
   encodeRet,
   encodeStreak,
   JOBS,
+  MA_OPS,
+  MA_PERIODS,
   stampWidget,
   uid,
   widgetKey,
@@ -50,7 +53,7 @@ export function FilterBank({
                 className="rounded-md px-3 py-1.5 text-center"
                 style={
                   on
-                    ? { background: "var(--accent)", color: "var(--accent-ink)" }
+                    ? { background: "#f5f5f2", color: "#0a0a0a" }
                     : { color: "rgba(255,255,255,0.45)" }
                 }
               >
@@ -64,8 +67,7 @@ export function FilterBank({
         <button
           type="button"
           onClick={onOpenPalette}
-          className="ml-auto rounded-md px-3 py-1.5 font-data text-[13px] font-semibold"
-          style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+          className="ml-auto rounded-md border border-white/20 px-3 py-1.5 font-data text-[13px] font-semibold text-white"
         >
           + Filter <span className="opacity-50">⌘K</span>
         </button>
@@ -87,6 +89,7 @@ function WidgetRow({ w, live, onAdd }: { w: Widget; live: Set<string>; onAdd: (c
   if (w.kind === "growth") return <GrowthRow onAdd={onAdd} />;
   if (w.kind === "streak") return <StreakRow onAdd={onAdd} />;
   if (w.kind === "band") return <BandRow w={w} onAdd={onAdd} />;
+  if (w.kind === "ma") return <MaRow onAdd={onAdd} />;
   if (w.kind === "min") return <MinRow w={w} onAdd={onAdd} />;
   if (w.kind === "text") return <TextRow w={w} onAdd={onAdd} />;
   if (w.kind === "pick") return <PickRow w={w} onAdd={onAdd} />;
@@ -96,7 +99,7 @@ function WidgetRow({ w, live, onAdd }: { w: Widget; live: Set<string>; onAdd: (c
       type="button"
       onClick={() => onAdd(stampWidget(w))}
       className="rounded-md px-3 py-2 text-[14px] font-medium"
-      style={on ? { background: "var(--accent)", color: "var(--accent-ink)" } : { background: "rgba(255,255,255,0.06)" }}
+      style={on ? { background: "#f5f5f2", color: "#0a0a0a" } : { background: "rgba(255,255,255,0.06)" }}
       title={w.hint}
     >
       {w.label}
@@ -106,7 +109,7 @@ function WidgetRow({ w, live, onAdd }: { w: Widget; live: Set<string>; onAdd: (c
 
 function Add({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="shrink-0 px-1 font-data text-[16px] font-semibold leading-none text-accent">
+    <button type="button" onClick={onClick} className="shrink-0 px-1 font-data text-[16px] font-semibold leading-none text-white/70 hover:text-white">
       +
     </button>
   );
@@ -114,6 +117,55 @@ function Add({ onClick }: { onClick: () => void }) {
 
 function Cell({ children }: { children: ReactNode }) {
   return <div className="flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-2">{children}</div>;
+}
+
+function MaRow({ onAdd }: { onAdd: (c: ScanClause) => void }) {
+  const [kind, setKind] = useState("sma");
+  const [period, setPeriod] = useState("50");
+  const [op, setOp] = useState("below");
+  const periods = MA_PERIODS[kind] ?? ["50"];
+  return (
+    <Cell>
+      <span className="text-[13px] font-medium text-white/55">MA</span>
+      <select
+        value={kind}
+        onChange={(e) => {
+          const k = e.target.value;
+          setKind(k);
+          const next = MA_PERIODS[k] ?? ["50"];
+          if (!next.includes(period)) setPeriod(next[0]);
+        }}
+        className={sel}
+      >
+        <option value="sma">SMA</option>
+        <option value="ema">EMA</option>
+      </select>
+      <select value={periods.includes(period) ? period : periods[0]} onChange={(e) => setPeriod(e.target.value)} className={sel}>
+        {periods.map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+      <span className="text-[12px] text-white/35">1D</span>
+      <select value={op} onChange={(e) => setOp(e.target.value)} className={sel}>
+        {MA_OPS.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <Add
+        onClick={() =>
+          onAdd({
+            id: "ma",
+            value: encodeMa(kind, period, op, op.includes("pct") ? "0" : "10", "10"),
+            uid: uid(),
+          })
+        }
+      />
+    </Cell>
+  );
 }
 
 function RetRow({ onAdd }: { onAdd: (c: ScanClause) => void }) {

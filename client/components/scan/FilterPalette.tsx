@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { widgetKey, WIDGETS, type Widget } from "@/lib/scanAtoms";
+import { widgetKey, DESK_WIDGETS, type Widget } from "@/lib/scanAtoms";
 
 export function FilterPalette({
   open,
@@ -16,7 +16,7 @@ export function FilterPalette({
   const ref = useRef<HTMLInputElement>(null);
   const hits = useMemo(() => {
     const n = q.trim().toLowerCase();
-    return WIDGETS.filter(
+    return DESK_WIDGETS.filter(
       (w) => !n || w.label.toLowerCase().includes(n) || w.hint.toLowerCase().includes(n) || widgetKey(w).includes(n)
     ).slice(0, 12);
   }, [q]);

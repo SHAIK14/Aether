@@ -10,6 +10,8 @@ export type IndicatorSlot = {
 
 export type ChartType = "Candles" | "Bar" | "Area" | "Line";
 
+export type PriceScaleKind = "normal" | "log" | "percent" | "indexed100";
+
 export type ChartSettings = {
   chartType: ChartType;
   /** Default lookback (sessions) new charts open at -- range pills still let
@@ -30,7 +32,14 @@ export type ChartSettings = {
   volumeDownColor: string;
   /** Empty bars of space reserved to the right of the last candle. */
   rightOffset: number;
-  priceScaleLog: boolean;
+  /** Price axis: linear, log, % from first visible bar, or indexed to 100. */
+  priceScaleMode: PriceScaleKind;
+  /** Flip the price axis (high at bottom). */
+  invertScale: boolean;
+  /** Snap drawing clicks/drags to the nearest bar's O/H/L/C. */
+  magnetSnap: boolean;
+  /** @deprecated migrated into priceScaleMode on load */
+  priceScaleLog?: boolean;
   gridVertical: boolean;
   gridHorizontal: boolean;
   crosshairHorizontal: boolean;
@@ -77,7 +86,9 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   volumeUpColor: "",
   volumeDownColor: "",
   rightOffset: 3,
-  priceScaleLog: false,
+  priceScaleMode: "normal",
+  invertScale: false,
+  magnetSnap: true,
   gridVertical: false,
   gridHorizontal: false,
   crosshairHorizontal: false,
@@ -98,9 +109,14 @@ export function loadChartSettings(): ChartSettings {
     const raw = window.localStorage.getItem(KEY);
     if (!raw) return DEFAULT_CHART_SETTINGS;
     const parsed = JSON.parse(raw);
+    const migratedMode: PriceScaleKind =
+      parsed.priceScaleMode ?? (parsed.priceScaleLog ? "log" : "normal");
     return {
       ...DEFAULT_CHART_SETTINGS,
       ...parsed,
+      priceScaleMode: migratedMode,
+      invertScale: Boolean(parsed.invertScale),
+      magnetSnap: parsed.magnetSnap !== false,
       indicators: Array.isArray(parsed.indicators) ? parsed.indicators : DEFAULT_INDICATORS,
     };
   } catch {
@@ -108,9 +124,12 @@ export function loadChartSettings(): ChartSettings {
   }
 }
 
+export const CHART_SETTINGS_EVENT = "aether-chart-settings";
+
 export function saveChartSettings(s: ChartSettings): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(KEY, JSON.stringify(s));
+  window.dispatchEvent(new CustomEvent(CHART_SETTINGS_EVENT, { detail: s }));
 }
 
 export function newIndicatorId(): string {

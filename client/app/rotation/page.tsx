@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type BusinessCycleResponse, type SectorRotation, type SectorRotationResponse } from "@/lib/api";
+import { deskParam } from "@/lib/deskQuery";
 import { QUADRANT_LABEL, headingDeg, headingLabel } from "@/lib/rotation";
 import { changeClass } from "@/lib/format";
 
@@ -65,6 +66,19 @@ const LEVEL_LABEL_PLURAL: Record<string, string> = {
 };
 
 type Drill = { parent: string; parentLevel: string };
+
+function fiiClass(v: string | null): string {
+  if (v == null) return "text-white/60";
+  const n = parseFloat(v);
+  if (!Number.isFinite(n) || Math.abs(n) <= 0.05) return "text-white/60";
+  return changeClass(v);
+}
+
+function fiiSign(v: string | null): string {
+  if (v == null) return "—";
+  const f = parseFloat(v);
+  return `${f >= 0 ? "+" : ""}${f.toFixed(0)}`;
+}
 
 function pillStyle(on: boolean) {
   return {
@@ -134,6 +148,8 @@ export default function RotationPage() {
               interval: iv,
             });
         setData(res);
+        const want = deskParam("sector");
+        if (want && res.sectors.some((s) => s.sector === want)) setSelected(want);
       } catch {
         setError("Could not load sector rotation.");
         setData(null);
@@ -335,6 +351,19 @@ export default function RotationPage() {
                     .map(([p, n]) => `${p} ${n}`)
                     .join(" · ")}
                 </p>
+                {cycleRead.flow_days > 0 && (
+                  <p className="mt-1.5 font-data text-[10px]">
+                    <span className="text-white/50">NSE cash tape, last {cycleRead.flow_days}d: </span>
+                    <span className={fiiClass(cycleRead.fii_net_cr)}>
+                      FII {fiiSign(cycleRead.fii_net_cr)}
+                    </span>
+                    <span className="text-white/40"> · </span>
+                    <span className={fiiClass(cycleRead.dii_net_cr)}>
+                      DII {fiiSign(cycleRead.dii_net_cr)}
+                    </span>
+                    <span className="text-white/40"> ₹Cr — context, not folded into the tilt above</span>
+                  </p>
+                )}
                 <p className="mt-2 text-white/60">{cycleRead.methodology}</p>
               </div>
             )}

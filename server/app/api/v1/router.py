@@ -9,6 +9,8 @@ from app.api.v1.schemas import (
     IndustryDaySchema,
     GroupRankResponse,
     GroupRankRowSchema,
+    GroupRotationResponse,
+    GroupRotationRowSchema,
     IndustryGroupSchema,
     IndustryResponse,
     IndustryStockSchema,
@@ -72,6 +74,11 @@ from app.api.v1.schemas import (
     QuarterlySnapshotRowSchema,
     PeerRowSchema,
     PeersResponse,
+    ApiKeyCreatedResponse,
+    ApiKeyCreateRequest,
+    ApiKeyListResponse,
+    ApiKeySchema,
+    MeResponse,
     SyncJobDetailSchema,
     SyncJobsDetailResponse,
     SectorRotationResponse,
@@ -113,6 +120,7 @@ from app.api.v1.schemas import (
     TaxonomySectorSchema,
     TaxonomyBasicIndustrySchema,
 )
+from app.core.cache import cached
 from app.infrastructure.nse.taxonomy import get_nse_taxonomy
 from app.application.services.market_data_service import (
     EXPLORE_VIEW_NSE,
@@ -123,7 +131,9 @@ from app.application.services.market_data_service import (
     STRUCTURE_LENSES,
     MarketDataService,
 )
-from app.core.dependencies import get_market_data_service
+from app.application.services.api_key_service import ApiKeyRecord, ApiKeyService
+from app.core.auth import get_current_user_id, require_admin, require_api_key
+from app.core.dependencies import get_api_key_service, get_market_data_service
 from app.core.database import get_db_session
 from app.domain.exceptions import NoMarketDataError
 
@@ -596,17 +606,20 @@ async def market_internals(
     """A/D line, net bars, 52W highs/lows. MA% is confirmation only."""
     from app.application.services.market_breadth_service import MarketBreadthService
 
-    snap = await MarketBreadthService(session).snapshot(universe, sessions=sessions)
-    return InternalsResponse(
-        asof=snap.asof,
-        universe=snap.universe,
-        universe_n=snap.universe_n,
-        formula=snap.formula,
-        today=InternalsTodaySchema.model_validate(snap.today, from_attributes=True) if snap.today else None,
-        ma_read=snap.ma_read,
-        ma_lines=[MaBreadthLineSchema.model_validate(ln, from_attributes=True) for ln in snap.ma_lines],
-        series=[InternalsDaySchema.model_validate(d, from_attributes=True) for d in snap.series],
-    )
+    async def compute() -> InternalsResponse:
+        snap = await MarketBreadthService(session).snapshot(universe, sessions=sessions)
+        return InternalsResponse(
+            asof=snap.asof,
+            universe=snap.universe,
+            universe_n=snap.universe_n,
+            formula=snap.formula,
+            today=InternalsTodaySchema.model_validate(snap.today, from_attributes=True) if snap.today else None,
+            ma_read=snap.ma_read,
+            ma_lines=[MaBreadthLineSchema.model_validate(ln, from_attributes=True) for ln in snap.ma_lines],
+            series=[InternalsDaySchema.model_validate(d, from_attributes=True) for d in snap.series],
+        )
+
+    return await cached(f"aether:v1:internals:{universe}:{sessions}", InternalsResponse, compute)
 
 
 @router.get("/analytics/sector-rotation", response_model=SectorRotationResponse)
@@ -626,43 +639,50 @@ async def sector_rotation(
     from app.application.services.sector_index_service import BENCHMARK_KEYS
     from app.application.services.sector_rotation_service import INTERVALS, LEVELS, SectorRotationService
 
-    result = await SectorRotationService(session).rotation(
-        window_sessions=window_sessions,
-        momentum_sessions=momentum_sessions,
-        trail_points=trail_points,
-        ema_periods=ema_periods,
-        interval=interval,
-        benchmark=benchmark,
-        level=level,
-    )
-    return SectorRotationResponse(
-        asof=result.asof,
-        window_sessions=result.window_sessions,
-        momentum_sessions=result.momentum_sessions,
-        benchmark=result.benchmark,
-        available_benchmarks=BENCHMARK_KEYS,
-        level=result.level,
-        available_levels=LEVELS,
-        interval=interval if interval in INTERVALS else "daily",
-        available_intervals=INTERVALS,
-        formula=result.formula,
-        sectors=[
-            SectorRotationSchema(
-                sector=s.sector,
-                quadrant=s.quadrant,
-                rs_ratio=s.rs_ratio,
-                rs_momentum=s.rs_momentum,
-                member_count=s.member_count,
-                crossed=s.crossed,
-                trail=[
-                    RotationPointSchema(
-                        trading_date=p.trading_date, rs_ratio=p.rs_ratio, rs_momentum=p.rs_momentum
-                    )
-                    for p in s.trail
-                ],
-            )
-            for s in result.sectors
-        ],
+    async def compute() -> SectorRotationResponse:
+        result = await SectorRotationService(session).rotation(
+            window_sessions=window_sessions,
+            momentum_sessions=momentum_sessions,
+            trail_points=trail_points,
+            ema_periods=ema_periods,
+            interval=interval,
+            benchmark=benchmark,
+            level=level,
+        )
+        return SectorRotationResponse(
+            asof=result.asof,
+            window_sessions=result.window_sessions,
+            momentum_sessions=result.momentum_sessions,
+            benchmark=result.benchmark,
+            available_benchmarks=BENCHMARK_KEYS,
+            level=result.level,
+            available_levels=LEVELS,
+            interval=interval if interval in INTERVALS else "daily",
+            available_intervals=INTERVALS,
+            formula=result.formula,
+            sectors=[
+                SectorRotationSchema(
+                    sector=s.sector,
+                    quadrant=s.quadrant,
+                    rs_ratio=s.rs_ratio,
+                    rs_momentum=s.rs_momentum,
+                    member_count=s.member_count,
+                    crossed=s.crossed,
+                    trail=[
+                        RotationPointSchema(
+                            trading_date=p.trading_date, rs_ratio=p.rs_ratio, rs_momentum=p.rs_momentum
+                        )
+                        for p in s.trail
+                    ],
+                )
+                for s in result.sectors
+            ],
+        )
+
+    return await cached(
+        f"aether:v1:rotation:{window_sessions}:{momentum_sessions}:{trail_points}:{ema_periods}:{interval}:{benchmark}:{level}",
+        SectorRotationResponse,
+        compute,
     )
 
 
@@ -735,42 +755,54 @@ async def sector_overview(
     for the exact (disclosed) formulas."""
     from app.application.services.sector_overview_service import SectorOverviewService
 
-    svc = SectorOverviewService(session)
-    asof = await svc.latest_date(level if level in ("sector", "industry") else "sector")
-    rows = await svc.overview(level=level)
-    return SectorOverviewResponse(
-        asof=asof,
-        level=level if level in ("sector", "industry") else "sector",
-        methodology=(
-            "conviction_score = sum over the trailing window of (daily_return% x day's volume / "
-            "window avg volume), per stock, summed across the sector's constituents -- rewards moves "
-            "on above-average volume; flat/low-volume drift contributes ~0. 5D > 22D means recent "
-            "activity is outpacing the trailing-month baseline (accelerating). breadth_5d = count of "
-            "constituents up over the trailing 5 sessions. turnover_surge_pct = 5D avg turnover vs "
-            "22D avg turnover, % change. Not a copy of any competitor's black-box score."
-        ),
-        sectors=[
-            SectorOverviewRowSchema(
-                sector=r.sector,
-                member_count=r.member_count,
-                close=r.close,
-                chg_1d_pct=r.chg_1d_pct,
-                chg_5d_pct=r.chg_5d_pct,
-                chg_22d_pct=r.chg_22d_pct,
-                chg_66d_pct=r.chg_66d_pct,
-                rsi14=r.rsi14,
-                pe_median=r.pe_median,
-                avg_turnover_5d_cr=r.avg_turnover_5d_cr,
-                avg_turnover_22d_cr=r.avg_turnover_22d_cr,
-                turnover_surge_pct=r.turnover_surge_pct,
-                breadth_5d_up=r.breadth_5d_up,
-                breadth_5d_total=r.breadth_5d_total,
-                conviction_score_5d=r.conviction_score_5d,
-                conviction_score_22d=r.conviction_score_22d,
-            )
-            for r in rows
-        ],
-    )
+    async def compute() -> SectorOverviewResponse:
+        svc = SectorOverviewService(session)
+        asof = await svc.latest_date(level if level in ("sector", "industry") else "sector")
+        rows = await svc.overview(level=level)
+        return SectorOverviewResponse(
+            asof=asof,
+            level=level if level in ("sector", "industry") else "sector",
+            methodology=(
+                "conviction_score = sum over the trailing window of (daily_return% x day's volume / "
+                "window avg volume), per stock, summed across the sector's constituents -- rewards moves "
+                "on above-average volume; flat/low-volume drift contributes ~0. 5D > 22D means recent "
+                "activity is outpacing the trailing-month baseline (accelerating). breadth_5d = count of "
+                "constituents up over the trailing 5 sessions. turnover_surge_pct = 5D avg turnover vs "
+                "22D avg turnover, % change. avg_delivery_pct = mean NSE DELIV_PER across constituents "
+                "with a print today. acc_dis_ab_pct = % of rated constituents (acc_dis_rated) whose our "
+                "own A-E accumulation/distribution rating is A or B. pe_percentile = this sector's "
+                "pe_median ranked against every other sector's pe_median in this same snapshot (0 = "
+                "cheapest, 100 = most expensive) -- a cross-sectional read, not historical (we don't "
+                "warehouse a PE time series per sector). Not a copy of any competitor's black-box score."
+            ),
+            sectors=[
+                SectorOverviewRowSchema(
+                    sector=r.sector,
+                    member_count=r.member_count,
+                    close=r.close,
+                    chg_1d_pct=r.chg_1d_pct,
+                    chg_5d_pct=r.chg_5d_pct,
+                    chg_22d_pct=r.chg_22d_pct,
+                    chg_66d_pct=r.chg_66d_pct,
+                    rsi14=r.rsi14,
+                    pe_median=r.pe_median,
+                    avg_turnover_5d_cr=r.avg_turnover_5d_cr,
+                    avg_turnover_22d_cr=r.avg_turnover_22d_cr,
+                    turnover_surge_pct=r.turnover_surge_pct,
+                    breadth_5d_up=r.breadth_5d_up,
+                    breadth_5d_total=r.breadth_5d_total,
+                    conviction_score_5d=r.conviction_score_5d,
+                    conviction_score_22d=r.conviction_score_22d,
+                    avg_delivery_pct=r.avg_delivery_pct,
+                    acc_dis_ab_pct=r.acc_dis_ab_pct,
+                    acc_dis_rated=r.acc_dis_rated,
+                    pe_percentile=r.pe_percentile,
+                )
+                for r in rows
+            ],
+        )
+
+    return await cached(f"aether:v1:overview:{level}", SectorOverviewResponse, compute)
 
 
 @router.get("/analytics/business-cycle", response_model=BusinessCycleResponse)
@@ -788,7 +820,7 @@ async def business_cycle(
     from app.application.services.business_cycle_service import BusinessCycleService
     from app.application.services.sector_rotation_service import SectorRotationService
 
-    result = await BusinessCycleService(SectorRotationService(session)).read(benchmark=benchmark)
+    result = await BusinessCycleService(SectorRotationService(session), session).read(benchmark=benchmark)
     return BusinessCycleResponse(
         asof=result.asof,
         benchmark=result.benchmark,
@@ -802,12 +834,19 @@ async def business_cycle(
             )
             for t in result.sectors
         ],
+        fii_net_cr=result.fii_net_cr,
+        dii_net_cr=result.dii_net_cr,
+        flow_days=result.flow_days,
+        flow_asof=result.flow_asof,
         methodology=(
             "Static reference framework adapted from Fidelity's published Business Cycle Approach to "
             "Sector Investing (GICS sectors x Early/Mid/Late/Recession), mapped onto NSE's sector "
             "taxonomy via a disclosed GICS-analogue table. 'Dominant phase' is which phase label is most "
             "represented among sectors currently Leading/Improving in real Sector Rotation data -- a read "
-            "on what the market's current leadership resembles, not a macro-economic phase determination."
+            "on what the market's current leadership resembles, not a macro-economic phase determination. "
+            "fii_net_cr/dii_net_cr = real NSE cash-tape net buy/sell, summed over the trailing flow_days "
+            "sessions on file (up to 10) -- shown as context on whether real institutional money backs the "
+            "current leadership, deliberately NOT folded into dominant_phase itself."
         ),
     )
 
@@ -880,6 +919,81 @@ async def group_rank(
     )
 
 
+@router.get("/analytics/group-rotation", response_model=GroupRotationResponse)
+async def group_rotation(
+    sort_window: str = Query("6m", description="1d · 1w · 1m · 3m · 6m · ytd"),
+    min_stocks: int = Query(5, ge=1, le=50),
+    min_market_cap_cr: float = Query(0.0, ge=0.0),
+    min_avg_volume: int = Query(0, ge=0),
+    min_rvol: float = Query(0.0, ge=0.0),
+    sector: str | None = Query(None, description="Narrow to one NSE sector (~22)"),
+    leaders: int = Query(8, ge=1, le=25),
+    limit: int = Query(80, ge=1, le=200),
+    session=Depends(get_db_session),
+) -> GroupRotationResponse:
+    """Rotation Groups: median 1D/1W/1M/3M/6M/YTD return + volume profile per
+    Screener industry, built on the same per-stock computation the Scanner
+    uses (ScannerService.universe_rows) -- see group_rotation_service.py."""
+    from app.application.services.group_rotation_service import GroupRotationService
+
+    async def compute() -> GroupRotationResponse:
+        result = await GroupRotationService(session).rotation(
+            sort_window=sort_window,
+            min_stocks=min_stocks,
+            min_market_cap_cr=min_market_cap_cr,
+            min_avg_volume=min_avg_volume,
+            min_rvol=min_rvol,
+            sector=sector,
+            leaders_n=leaders,
+            limit=limit,
+        )
+        return GroupRotationResponse(
+            asof=result.asof,
+            sort_window=result.sort_window,
+            group_count=result.group_count,
+            formula=(
+                "rank = 1 is best, ranked by the selected sort_window's median member return. "
+                "All windows and the volume/RVOL block use the same per-stock computation the "
+                "Scanner uses (adj_factor-correct close, 20D avg volume, RVOL) -- see "
+                "group_rotation_service.py. ytd = close_asof vs close on the first trading day "
+                "on/after Jan 1 of asof's year. conviction_score_5d/22d reuses Sector Indices' own "
+                "volume-weighted formula verbatim (sum of daily_return% x day's volume / trailing-"
+                "window avg volume, per stock, summed across the group) -- same definition, computed "
+                "here at this table's own fine industry grouping rather than Sector Indices' coarser one."
+            ),
+            groups=[
+                GroupRotationRowSchema(
+                    rank=r.rank,
+                    industry=r.industry,
+                    sector=r.sector,
+                    member_count=r.member_count,
+                    chg_1d_pct=r.chg_1d_pct,
+                    chg_1w_pct=r.chg_1w_pct,
+                    chg_1m_pct=r.chg_1m_pct,
+                    chg_3m_pct=r.chg_3m_pct,
+                    chg_6m_pct=r.chg_6m_pct,
+                    chg_ytd_pct=r.chg_ytd_pct,
+                    median_volume=r.median_volume,
+                    median_avg_volume_20d=r.median_avg_volume_20d,
+                    median_rvol=r.median_rvol,
+                    turnover_cr=r.turnover_cr,
+                    avg_turnover_20d_cr=r.avg_turnover_20d_cr,
+                    conviction_score_5d=r.conviction_score_5d,
+                    conviction_score_22d=r.conviction_score_22d,
+                    leaders=[IndustryStockSchema.model_validate(s, from_attributes=True) for s in r.leaders],
+                )
+                for r in result.rows
+            ],
+        )
+
+    return await cached(
+        f"aether:v1:group-rotation:{sort_window}:{min_stocks}:{min_market_cap_cr}:"
+        f"{min_avg_volume}:{min_rvol}:{sector}:{leaders}:{limit}",
+        GroupRotationResponse,
+        compute,
+    )
+
+
 @router.get("/analytics/industry-day", response_model=IndustryDayResponse)
 async def industry_day(
     window: str = Query("1d", description="1d | 1w | 1m (1/5/21 trading sessions)"),
@@ -899,69 +1013,77 @@ async def industry_day(
     service: MarketDataService = Depends(get_market_data_service),
 ) -> IndustryDayResponse:
     """Industry pulse — hot breadth and/or median; METHODOLOGY.md §3."""
-    try:
-        result = await service.get_industry_day(
-            date,
-            window=window,
+
+    async def compute() -> IndustryDayResponse:
+        try:
+            result = await service.get_industry_day(
+                date,
+                window=window,
+                min_pct=min_pct,
+                rank_by=rank_by,
+                min_stocks=min_stocks,
+                limit=limit,
+                top_per_industry=top,
+                min_volume=min_volume,
+                min_traded_value_cr=min_traded_value_cr,
+                min_market_cap_cr=min_market_cap_cr,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except NoMarketDataError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        lookback = result.lookback_sessions
+        if lookback == 1:
+            base = "%Δ=(close-prev_close)/prev_close*100"
+        else:
+            base = f"return=(close_asof/close_{lookback})-1"
+        if rank_by.lower() == "hot":
+            formula = (
+                f"rank by hot_pct=% members with return≥{min_pct}; {base}; "
+                f"bar length=max qualifier return; need ≥{min_stocks} qualifiers"
+            )
+        else:
+            formula = f"rank by median member return; {base}; min members={min_stocks}"
+
+        def _ind(r) -> IndustryDaySchema:
+            return IndustryDaySchema(
+                rank=r.rank,
+                industry=r.industry,
+                sector=r.sector,
+                median_change_pct=r.median_change_pct,
+                avg_change_pct=r.avg_change_pct,
+                hot_pct=r.hot_pct,
+                hot_count=r.hot_count,
+                advancers=r.advancers,
+                decliners=r.decliners,
+                stock_count=r.stock_count,
+                max_return_pct=r.max_return_pct,
+                top_gainers=[IndustryStockSchema.model_validate(s) for s in r.top_gainers],
+                top_losers=[IndustryStockSchema.model_validate(s) for s in r.top_losers],
+                qualifiers=[IndustryStockSchema.model_validate(s) for s in r.qualifiers],
+            )
+
+        return IndustryDayResponse(
+            trading_date=result.asof,
+            window=window.lower(),
+            lookback_sessions=lookback,
             min_pct=min_pct,
-            rank_by=rank_by,
+            rank_by=rank_by.lower(),
+            formula=formula,
             min_stocks=min_stocks,
-            limit=limit,
-            top_per_industry=top,
             min_volume=min_volume,
             min_traded_value_cr=min_traded_value_cr,
             min_market_cap_cr=min_market_cap_cr,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except NoMarketDataError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-    lookback = result.lookback_sessions
-    if lookback == 1:
-        base = "%Δ=(close-prev_close)/prev_close*100"
-    else:
-        base = f"return=(close_asof/close_{lookback})-1"
-    if rank_by.lower() == "hot":
-        formula = (
-            f"rank by hot_pct=% members with return≥{min_pct}; {base}; "
-            f"bar length=max qualifier return; need ≥{min_stocks} qualifiers"
-        )
-    else:
-        formula = f"rank by median member return; {base}; min members={min_stocks}"
-
-    def _ind(r) -> IndustryDaySchema:
-        return IndustryDaySchema(
-            rank=r.rank,
-            industry=r.industry,
-            sector=r.sector,
-            median_change_pct=r.median_change_pct,
-            avg_change_pct=r.avg_change_pct,
-            hot_pct=r.hot_pct,
-            hot_count=r.hot_count,
-            advancers=r.advancers,
-            decliners=r.decliners,
-            stock_count=r.stock_count,
-            max_return_pct=r.max_return_pct,
-            top_gainers=[IndustryStockSchema.model_validate(s) for s in r.top_gainers],
-            top_losers=[IndustryStockSchema.model_validate(s) for s in r.top_losers],
-            qualifiers=[IndustryStockSchema.model_validate(s) for s in r.qualifiers],
+            industries=[_ind(r) for r in result.industries],
+            overall_gainers=[IndustryStockSchema.model_validate(s) for s in result.overall_gainers],
+            overall_losers=[IndustryStockSchema.model_validate(s) for s in result.overall_losers],
         )
 
-    return IndustryDayResponse(
-        trading_date=result.asof,
-        window=window.lower(),
-        lookback_sessions=lookback,
-        min_pct=min_pct,
-        rank_by=rank_by.lower(),
-        formula=formula,
-        min_stocks=min_stocks,
-        min_volume=min_volume,
-        min_traded_value_cr=min_traded_value_cr,
-        min_market_cap_cr=min_market_cap_cr,
-        industries=[_ind(r) for r in result.industries],
-        overall_gainers=[IndustryStockSchema.model_validate(s) for s in result.overall_gainers],
-        overall_losers=[IndustryStockSchema.model_validate(s) for s in result.overall_losers],
+    return await cached(
+        f"aether:v1:industry-day:{window}:{min_pct}:{rank_by}:{min_stocks}:{limit}:{top}:{min_volume}:{min_traded_value_cr}:{min_market_cap_cr}:{date}",
+        IndustryDayResponse,
+        compute,
     )
 
 
@@ -1097,13 +1219,18 @@ _ALL_JOB_LABELS = (
 )
 
 
+@router.get("/meta/me", response_model=MeResponse)
+async def get_me(user_id: str = Depends(get_current_user_id)) -> MeResponse:
+    from app.core.config import settings
+
+    return MeResponse(user_id=user_id, is_admin=user_id in settings.admin_user_id_set)
+
+
 @router.get("/meta/jobs/detail", response_model=SyncJobsDetailResponse)
 async def get_sync_jobs_detail(
     service: MarketDataService = Depends(get_market_data_service),
+    _user_id: str = Depends(require_admin),
 ) -> SyncJobsDetailResponse:
-    # NOT auth-gated -- this app doesn't have an auth system yet. Move this
-    # under real admin auth once one exists; for now it's an unlinked route,
-    # not surfaced in any nav.
     from app.core.config import settings
 
     types = [j for j, _ in _ALL_JOB_LABELS]
@@ -1127,6 +1254,61 @@ async def get_sync_jobs_detail(
     return SyncJobsDetailResponse(scheduler_enabled=settings.scheduler_enabled, jobs=jobs)
 
 
+def _api_key_schema(r: ApiKeyRecord) -> ApiKeySchema:
+    return ApiKeySchema(
+        id=r.id,
+        key_prefix=r.key_prefix,
+        label=r.label,
+        scopes=list(r.scopes),
+        rate_limit_per_minute=r.rate_limit_per_minute,
+        created_at=r.created_at,
+        last_used_at=r.last_used_at,
+        revoked_at=r.revoked_at,
+    )
+
+
+@router.post("/admin/api-keys", response_model=ApiKeyCreatedResponse)
+async def create_api_key(
+    body: ApiKeyCreateRequest,
+    user_id: str = Depends(require_admin),
+    service: ApiKeyService = Depends(get_api_key_service),
+) -> ApiKeyCreatedResponse:
+    record, raw_key = await service.create(
+        owner_user_id=user_id,
+        label=body.label,
+        scopes=body.scopes,
+        rate_limit_per_minute=body.rate_limit_per_minute,
+    )
+    return ApiKeyCreatedResponse(key=_api_key_schema(record), raw_key=raw_key)
+
+
+@router.get("/admin/api-keys", response_model=ApiKeyListResponse)
+async def list_api_keys(
+    user_id: str = Depends(require_admin),
+    service: ApiKeyService = Depends(get_api_key_service),
+) -> ApiKeyListResponse:
+    records = await service.list_for_owner(user_id)
+    return ApiKeyListResponse(keys=[_api_key_schema(r) for r in records])
+
+
+@router.delete("/admin/api-keys/{key_id}")
+async def revoke_api_key(
+    key_id: str,
+    user_id: str = Depends(require_admin),
+    service: ApiKeyService = Depends(get_api_key_service),
+) -> dict:
+    ok = await service.revoke(key_id, owner_user_id=user_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Key not found")
+    return {"revoked": True}
+
+
+@router.get("/external/ping")
+async def external_ping(key: ApiKeyRecord = Depends(require_api_key)) -> dict:
+    """Proves the API-key layer end-to-end. First real external-facing route."""
+    return {"ok": True, "label": key.label, "scopes": list(key.scopes)}
+
+
 @router.get("/earnings/calendar", response_model=EarningsCalendarResponse)
 async def get_earnings_calendar(
     date_from: date | None = Query(None),
@@ -1143,44 +1325,48 @@ async def get_earnings_calendar(
         end = date(start.year + 1, 1, 1) - timedelta(days=1)
     else:
         end = date(start.year, start.month + 1, 1) - timedelta(days=1)
-    cal = await EarningsCalendarService(session).calendar(start, end)
-    return EarningsCalendarResponse(
-        date_from=cal.date_from,
-        date_to=cal.date_to,
-        formula=cal.formula,
-        counts=cal.counts,
-        events=[
-            EarningsEventSchema(
-                symbol=e.symbol,
-                name=e.name,
-                broadcast_date=e.broadcast_date,
-                broadcast_at=e.broadcast_at.isoformat() if e.broadcast_at else None,
-                period_end=e.period_end,
-                fiscal_quarter=e.fiscal_quarter,
-                sector=e.sector,
-                industry=e.industry,
-                market_cap_cr=e.market_cap_cr,
-                sales_cr=e.sales_cr,
-                operating_profit_cr=e.operating_profit_cr,
-                pat_cr=e.pat_cr,
-                eps_basic=e.eps_basic,
-                opm_pct=e.opm_pct,
-                sales_yoy=e.sales_yoy,
-                pat_yoy=e.pat_yoy,
-                eps_yoy=e.eps_yoy,
-                sales_qoq=e.sales_qoq,
-                pat_qoq=e.pat_qoq,
-                opm_yoy_pp=e.opm_yoy_pp,
-                quality=e.quality,
-                source=e.source,
-                status=e.status,
-                rs_rating=e.rs_rating,
-                pct_from_52w_high=e.pct_from_52w_high,
-                delivery_pct=e.delivery_pct,
-            )
-            for e in cal.events
-        ],
-    )
+
+    async def compute() -> EarningsCalendarResponse:
+        cal = await EarningsCalendarService(session).calendar(start, end)
+        return EarningsCalendarResponse(
+            date_from=cal.date_from,
+            date_to=cal.date_to,
+            formula=cal.formula,
+            counts=cal.counts,
+            events=[
+                EarningsEventSchema(
+                    symbol=e.symbol,
+                    name=e.name,
+                    broadcast_date=e.broadcast_date,
+                    broadcast_at=e.broadcast_at.isoformat() if e.broadcast_at else None,
+                    period_end=e.period_end,
+                    fiscal_quarter=e.fiscal_quarter,
+                    sector=e.sector,
+                    industry=e.industry,
+                    market_cap_cr=e.market_cap_cr,
+                    sales_cr=e.sales_cr,
+                    operating_profit_cr=e.operating_profit_cr,
+                    pat_cr=e.pat_cr,
+                    eps_basic=e.eps_basic,
+                    opm_pct=e.opm_pct,
+                    sales_yoy=e.sales_yoy,
+                    pat_yoy=e.pat_yoy,
+                    eps_yoy=e.eps_yoy,
+                    sales_qoq=e.sales_qoq,
+                    pat_qoq=e.pat_qoq,
+                    opm_yoy_pp=e.opm_yoy_pp,
+                    quality=e.quality,
+                    source=e.source,
+                    status=e.status,
+                    rs_rating=e.rs_rating,
+                    pct_from_52w_high=e.pct_from_52w_high,
+                    delivery_pct=e.delivery_pct,
+                )
+                for e in cal.events
+            ],
+        )
+
+    return await cached(f"aether:v1:earnings:{start}:{end}", EarningsCalendarResponse, compute)
 
 
 @router.post("/earnings/ingest", response_model=EarningsIngestResponse)
@@ -1188,6 +1374,7 @@ async def post_earnings_ingest(
     days: int = Query(7, ge=1, le=90),
     limit: int | None = Query(None, ge=1, le=500),
     session=Depends(get_db_session),
+    _user_id: str = Depends(require_admin),
 ) -> EarningsIngestResponse:
     from app.application.services.nse_results_service import NseResultsService
     from app.infrastructure.persistence.repositories import (
@@ -1521,16 +1708,19 @@ def _index_svc(session):
 @router.get("/indices", response_model=IndexTapeResponse)
 async def list_indices(
     kind: str = Query("all", description="all · broad · sectoral · thematic · vol · rates · other"),
-    window: str = Query("1d", description="1d · 1w · 1m — sort key"),
+    window: str = Query("1d", description="1d · 1w · 1m · 3m · 6m · ytd — sort key"),
     session=Depends(get_db_session),
 ) -> IndexTapeResponse:
-    asof, rows = await _index_svc(session).tape(kind=kind, window=window)
-    return IndexTapeResponse(
-        asof=asof,
-        window=window,
-        kind=kind,
-        rows=[IndexTapeRowSchema.model_validate(r, from_attributes=True) for r in rows],
-    )
+    async def compute() -> IndexTapeResponse:
+        asof, rows = await _index_svc(session).tape(kind=kind, window=window)
+        return IndexTapeResponse(
+            asof=asof,
+            window=window,
+            kind=kind,
+            rows=[IndexTapeRowSchema.model_validate(r, from_attributes=True) for r in rows],
+        )
+
+    return await cached(f"aether:v1:indices:{kind}:{window}", IndexTapeResponse, compute)
 
 
 @router.get("/indices/universes", response_model=IndexUniversesResponse)
@@ -1556,6 +1746,7 @@ async def post_indices_ingest(
     days: int = Query(21, ge=1, le=120),
     members: bool = Query(True),
     session=Depends(get_db_session),
+    _user_id: str = Depends(require_admin),
 ) -> IndexIngestResponse:
     from app.application.services.index_ingest_service import default_index_window
 
@@ -1609,21 +1800,30 @@ async def get_deals(
     limit: int = Query(400, ge=20, le=1000),
     session=Depends(get_db_session),
 ) -> DealsResponse:
-    tape = await _deals_svc(session).tape(
-        trade_date=trade_date, kind=kind, symbol=symbol, hide_hft=hide_hft, limit=limit
-    )
-    return DealsResponse(
-        asof=tape.asof,
-        formula=tape.formula,
-        buy_cr=tape.buy_cr,
-        sell_cr=tape.sell_cr,
-        net_cr=tape.net_cr,
-        rows=[DealRowSchema.model_validate(r, from_attributes=True) for r in tape.rows],
+    async def compute() -> DealsResponse:
+        tape = await _deals_svc(session).tape(
+            trade_date=trade_date, kind=kind, symbol=symbol, hide_hft=hide_hft, limit=limit
+        )
+        return DealsResponse(
+            asof=tape.asof,
+            formula=tape.formula,
+            buy_cr=tape.buy_cr,
+            sell_cr=tape.sell_cr,
+            net_cr=tape.net_cr,
+            rows=[DealRowSchema.model_validate(r, from_attributes=True) for r in tape.rows],
+        )
+
+    return await cached(
+        f"aether:v1:deals:{trade_date}:{kind}:{symbol}:{hide_hft}:{limit}",
+        DealsResponse,
+        compute,
     )
 
 
 @router.post("/deals/ingest", response_model=DealsIngestResponse)
-async def post_deals_ingest(session=Depends(get_db_session)) -> DealsIngestResponse:
+async def post_deals_ingest(
+    session=Depends(get_db_session), _user_id: str = Depends(require_admin)
+) -> DealsIngestResponse:
     r = await _deals_svc(session).ingest()
     return DealsIngestResponse(upserted=r.upserted, asof=r.asof)
 
@@ -1651,6 +1851,7 @@ async def get_documents(
 async def post_documents_ingest(
     days: int = Query(7, ge=1, le=45),
     session=Depends(get_db_session),
+    _user_id: str = Depends(require_admin),
 ) -> DocumentsIngestResponse:
     from datetime import date, timedelta
 
@@ -1663,17 +1864,22 @@ async def get_flows(
     sessions: int = Query(63, ge=10, le=252),
     session=Depends(get_db_session),
 ) -> FlowsResponse:
-    tape = await _fii_svc(session).tape(sessions=sessions)
-    return FlowsResponse(
-        asof=tape.asof,
-        formula=tape.formula,
-        today=FiiDaySchema.model_validate(tape.today, from_attributes=True) if tape.today else None,
-        series=[FiiDaySchema.model_validate(d, from_attributes=True) for d in tape.series],
-    )
+    async def compute() -> FlowsResponse:
+        tape = await _fii_svc(session).tape(sessions=sessions)
+        return FlowsResponse(
+            asof=tape.asof,
+            formula=tape.formula,
+            today=FiiDaySchema.model_validate(tape.today, from_attributes=True) if tape.today else None,
+            series=[FiiDaySchema.model_validate(d, from_attributes=True) for d in tape.series],
+        )
+
+    return await cached(f"aether:v1:flows:{sessions}", FlowsResponse, compute)
 
 
 @router.post("/flows/ingest", response_model=FlowsIngestResponse)
-async def post_flows_ingest(session=Depends(get_db_session)) -> FlowsIngestResponse:
+async def post_flows_ingest(
+    session=Depends(get_db_session), _user_id: str = Depends(require_admin)
+) -> FlowsIngestResponse:
     r = await _fii_svc(session).ingest()
     return FlowsIngestResponse(asof=r.asof, upserted=r.upserted)
 
@@ -1682,6 +1888,7 @@ async def post_flows_ingest(session=Depends(get_db_session)) -> FlowsIngestRespo
 async def post_corp_actions_ingest(
     from_year: int = Query(2015, ge=2000, le=2100),
     session=Depends(get_db_session),
+    _user_id: str = Depends(require_admin),
 ) -> CorpActionsIngestResponse:
     from app.application.services.corp_actions_service import CorpActionsService
     from app.infrastructure.persistence.repositories import (
@@ -1703,6 +1910,7 @@ async def post_corp_actions_ingest(
 async def post_delivery_ingest(
     days: int = Query(5, ge=1, le=60),
     session=Depends(get_db_session),
+    _user_id: str = Depends(require_admin),
 ) -> DeliveryIngestResponse:
     from datetime import date, timedelta
 
@@ -1726,6 +1934,7 @@ async def post_delivery_ingest(
 async def post_mcap_audit(
     diverge_pct: float = Query(5.0, ge=0.5, le=50),
     session=Depends(get_db_session),
+    _user_id: str = Depends(require_admin),
 ) -> McapAuditResponse:
     from app.application.services.mcap_audit_service import McapAuditService
     from app.infrastructure.persistence.repositories import SqlAlchemySyncRunRepository
@@ -1740,6 +1949,7 @@ async def post_mcap_audit(
 async def post_fno_ingest(
     days: int = Query(5, ge=1, le=30),
     session=Depends(get_db_session),
+    _user_id: str = Depends(require_admin),
 ) -> FnoIngestResponse:
     from datetime import date, timedelta
 

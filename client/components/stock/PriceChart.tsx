@@ -29,7 +29,8 @@ import {
   type PricePoint,
 } from "@/lib/api";
 import { useTheme } from "@/lib/theme";
-import { loadChartSettings, type ChartSettings } from "@/components/charts/chartSettings";
+import { loadChartSettings, saveChartSettings, CHART_SETTINGS_EVENT, type ChartSettings, type ChartType } from "@/components/charts/chartSettings";
+import { snapToBar, toPriceScaleMode } from "@/components/charts/chartScale";
 import { formatCorpAction, nearestBarDate } from "@/components/charts/corpActionLabel";
 import { computeIndicator } from "@/components/charts/indicatorMath";
 import { classifyVolume, computePocketPivots, VOLUME_CATEGORY_COLORS } from "@/components/charts/volumeClassification";
@@ -41,6 +42,7 @@ import { computeMACD, computeRSI } from "@/components/charts/rsiMacdMath";
 import { computeBollinger } from "@/components/charts/bollingerMath";
 import { IndicatorLegend } from "@/components/charts/IndicatorLegend";
 import { IndicatorSettingsModal } from "@/components/charts/IndicatorSettingsModal";
+import { ChartSettingsModal } from "@/components/charts/ChartSettingsModal";
 import {
   loadIndicatorInstances,
   saveIndicatorInstances,
@@ -57,6 +59,7 @@ import {
 import { DrawingsPrimitive } from "@/components/charts/drawingPrimitive";
 import { loadDrawings, newDrawingId, saveDrawings, type Drawing, type DrawingPoint } from "@/components/charts/drawings";
 import { DrawToolbar, type DrawMode } from "@/components/charts/DrawToolbar";
+import { IconArea, IconBar, IconCandles, IconLine, IconSettings } from "@/components/charts/LayoutIcons";
 
 const RANGES = [
   { sessions: 90, label: "3M" },
@@ -102,8 +105,12 @@ function safeRemoveSeries(chart: IChartApi, series: ISeriesApi<any> | null | und
 
 export function PriceChart({ symbol }: { symbol: string }) {
   const { mode } = useTheme();
-  const [settings] = useState<ChartSettings>(() => loadChartSettings());
+  const [settings, setSettings] = useState<ChartSettings>(() => loadChartSettings());
+  const [chartModal, setChartModal] = useState(false);
+  const [chartModalTab, setChartModalTab] = useState<"symbol" | "indicators">("symbol");
   const [points, setPoints] = useState<PricePoint[]>([]);
+  const pointsRef = useRef<PricePoint[]>([]);
+  pointsRef.current = points;
   const [week52, setWeek52] = useState<{ high: number | null; low: number | null }>({ high: null, low: null });
   const [earnings, setEarnings] = useState<EarningsMarkerPoint[]>([]);
   const [corpActions, setCorpActions] = useState<CorpActionMarkerPoint[]>([]);
@@ -117,6 +124,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
   const [beta, setBeta] = useState<number | null>(null);
   const [drawMode, setDrawMode] = useState<DrawMode>("none");
   const drawModeRef = useRef<DrawMode>("none");
+  const magnetRef = useRef(settings.magnetSnap);
+  magnetRef.current = settings.magnetSnap;
   const [drawColor, setDrawColor] = useState("#f59e0b");
   const drawColorRef = useRef("#f59e0b");
   const [drawings, setDrawings] = useState<Drawing[]>([]);
@@ -262,6 +271,18 @@ export function PriceChart({ symbol }: { symbol: string }) {
     saveIndicatorInstances(next);
   }
 
+  useEffect(() => {
+    const onExt = (e: Event) => {
+      const next = (e as CustomEvent<ChartSettings>).detail;
+      if (next) {
+        setSettings(next);
+        setSessions(next.defaultSessions);
+      }
+    };
+    window.addEventListener(CHART_SETTINGS_EVENT, onExt);
+    return () => window.removeEventListener(CHART_SETTINGS_EVENT, onExt);
+  }, []);
+
   const ppv = instances.find((i): i is Extract<IndicatorInstance, { type: "pocketPivotVolume" }> => i.type === "pocketPivotVolume" && i.visible);
   const alphaInst = instances.find((i): i is Extract<IndicatorInstance, { type: "alphaOutperform" }> => i.type === "alphaOutperform" && i.visible);
   const epsInst = instances.find((i): i is Extract<IndicatorInstance, { type: "epsTable" }> => i.type === "epsTable" && i.visible);
@@ -384,7 +405,11 @@ export function PriceChart({ symbol }: { symbol: string }) {
         vertLines: { visible: settings.gridVertical, color: border },
         horzLines: { visible: settings.gridHorizontal, color: border },
       },
-      rightPriceScale: { borderColor: border, mode: settings.priceScaleLog ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal },
+      rightPriceScale: {
+        borderColor: border,
+        mode: toPriceScaleMode(settings.priceScaleMode),
+        invertScale: settings.invertScale,
+      },
       timeScale: { borderColor: border, timeVisible: false, rightOffset: settings.rightOffset },
       crosshair: { mode: 0, horzLine: { visible: settings.crosshairHorizontal, labelVisible: settings.crosshairHorizontal } },
       autoSize: true,
@@ -426,9 +451,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
 
     const onChartClick: Parameters<typeof chart.subscribeClick>[0] = (param) => {
       if (drawModeRef.current === "none" || !param.point || param.time == null) return;
-      const price = priceSeries.coordinateToPrice(param.point.y);
-      if (price == null) return;
-      const time = Number(param.time);
+      const rawPrice = priceSeries.coordinateToPrice(param.point.y);
+      if (rawPrice == null) return;
+      const snapped = magnetRef.current
+        ? snapToBar(pointsRef.current, Number(param.time), rawPrice)
+        : { time: Number(param.time), price: rawPrice };
+      const { time, price } = snapped;
       if (drawModeRef.current === "hline") {
         addDrawing({ id: newDrawingId(), kind: "hline", color: drawColorRef.current, price });
         drawingsPrimitive.setPreview(null);
@@ -464,8 +492,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
         if (drawModeRef.current !== "trendline" || !pendingPointRef.current) drawingsPrimitive.setPreview(null);
         return;
       }
-      const price = priceSeries.coordinateToPrice(param.point.y);
-      if (price == null) return;
+      const rawPrice = priceSeries.coordinateToPrice(param.point.y);
+      if (rawPrice == null) return;
+      const snapped = magnetRef.current && param.time != null
+        ? snapToBar(pointsRef.current, Number(param.time), rawPrice)
+        : { time: param.time != null ? Number(param.time) : 0, price: rawPrice };
+      const price = snapped.price;
       if (drawModeRef.current === "hline") {
         drawingsPrimitive.setPreview({ id: "preview", kind: "hline", color: drawColorRef.current, price });
         return;
@@ -475,7 +507,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
           id: "preview",
           kind: "trendline",
           color: drawColorRef.current,
-          points: [pendingPointRef.current, { time: Number(param.time), price }],
+          points: [pendingPointRef.current, { time: snapped.time, price }],
         });
       }
     });
@@ -518,10 +550,13 @@ export function PriceChart({ symbol }: { symbol: string }) {
       const drag = dragRef.current;
       if (!drag) return;
       const { x, y } = mediaXY(e);
-      const price = priceSeries.coordinateToPrice(y);
-      if (price == null) return;
+      const rawPrice = priceSeries.coordinateToPrice(y);
+      if (rawPrice == null) return;
       const timeRaw = chart.timeScale().coordinateToTime(x);
-      const time = timeRaw != null ? Number(timeRaw) : null;
+      const timeGuess = timeRaw != null ? Number(timeRaw) : drag.grabTime ?? 0;
+      const snapped = magnetRef.current ? snapToBar(pointsRef.current, timeGuess, rawPrice) : { time: timeGuess, price: rawPrice };
+      const price = snapped.price;
+      const time = snapped.time;
 
       if (drag.part === "line" && drag.origPrice != null) {
         updateDrawing(drag.id, { price }, false);
@@ -543,7 +578,6 @@ export function PriceChart({ symbol }: { symbol: string }) {
         );
         return;
       }
-      if (time == null) return;
       const target = liveDrawingsRef.current.find((d) => d.id === drag.id);
       if (!target || target.kind !== "trendline") return;
       if (drag.part === "start") {
@@ -951,9 +985,14 @@ export function PriceChart({ symbol }: { symbol: string }) {
     chart.applyOptions({
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: text, panes: { separatorColor: border } },
       grid: { vertLines: { color: border }, horzLines: { color: border } },
-      rightPriceScale: { borderColor: border },
+      rightPriceScale: {
+        borderColor: border,
+        mode: toPriceScaleMode(settings.priceScaleMode),
+        invertScale: settings.invertScale,
+      },
       timeScale: { borderColor: border },
     });
+    volumeRef.current?.priceScale().applyOptions({ mode: PriceScaleMode.Normal });
     if (isOhlcRef.current) {
       priceSeriesRef.current?.applyOptions({
         upColor: up,
@@ -976,6 +1015,18 @@ export function PriceChart({ symbol }: { symbol: string }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.applyOptions({
+      rightPriceScale: {
+        mode: toPriceScaleMode(settings.priceScaleMode),
+        invertScale: settings.invertScale,
+      },
+    });
+    volumeRef.current?.priceScale().applyOptions({ mode: PriceScaleMode.Normal });
+  }, [settings.priceScaleMode, settings.invertScale]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1234,21 +1285,68 @@ export function PriceChart({ symbol }: { symbol: string }) {
     <section className="rounded-xl border border-border bg-surface p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">Price</h2>
+        <div className="flex flex-wrap items-center gap-1.5">
         <div className="flex overflow-hidden rounded-md border border-border">
           {RANGES.map((r) => (
             <button
               key={r.sessions}
               type="button"
               onClick={() => setSessions(r.sessions)}
-              className="px-2 py-1 font-data text-[11px] font-semibold"
-              style={{
-                background: sessions === r.sessions ? "var(--accent)" : "transparent",
-                color: sessions === r.sessions ? "var(--accent-ink)" : "var(--text-secondary)",
-              }}
+              className={`px-2 py-1 font-data text-[11px] font-semibold ${sessions === r.sessions ? "is-selected-slab" : ""}`}
+              style={sessions === r.sessions ? undefined : { color: "var(--text-secondary)" }}
             >
               {r.label}
             </button>
           ))}
+        </div>
+        <div className="flex overflow-hidden rounded-md border border-border">
+          {(
+            [
+              ["Candles", IconCandles],
+              ["Bar", IconBar],
+              ["Area", IconArea],
+              ["Line", IconLine],
+            ] as const
+          ).map(([t, Icon]) => (
+            <button
+              key={t}
+              type="button"
+              title={t}
+              aria-label={t}
+              onClick={() => {
+                const next = { ...settings, chartType: t as ChartType };
+                setSettings(next);
+                saveChartSettings(next);
+              }}
+              className={`flex items-center justify-center px-2 py-1.5 ${settings.chartType === t ? "is-selected-slab" : ""}`}
+              style={settings.chartType === t ? undefined : { color: "var(--text-secondary)" }}
+            >
+              <Icon />
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="rounded-md border border-border px-2.5 py-1 text-[12px] font-semibold text-secondary hover:text-primary"
+          onClick={() => {
+            setChartModalTab("indicators");
+            setChartModal(true);
+          }}
+        >
+          Indicators
+        </button>
+        <button
+          type="button"
+          title="Chart settings"
+          aria-label="Chart settings"
+          onClick={() => {
+            setChartModalTab("symbol");
+            setChartModal(true);
+          }}
+          className="flex items-center justify-center rounded-md border border-border px-2 py-1.5 text-secondary hover:text-primary"
+        >
+          <IconSettings />
+        </button>
         </div>
         <form
           className="flex items-center gap-1"
@@ -1291,7 +1389,24 @@ export function PriceChart({ symbol }: { symbol: string }) {
           className="pointer-events-none absolute bottom-1 left-1 z-10 rounded bg-surface/90 px-1.5 py-0.5 font-data text-[11px]"
           style={{ display: "none" }}
         />
-        <IndicatorLegend instances={instances} onChange={updateInstances} onOpenSettings={setModalId} />
+        <IndicatorLegend
+          instances={instances}
+          onChange={updateInstances}
+          onOpenSettings={setModalId}
+          maSlots={settings.indicators}
+          onToggleMa={(id) => {
+            const next = {
+              ...settings,
+              indicators: settings.indicators.map((ind) => (ind.id === id ? { ...ind, visible: !ind.visible } : ind)),
+            };
+            setSettings(next);
+            saveChartSettings(next);
+          }}
+          onOpenAllSettings={() => {
+            setChartModalTab("indicators");
+            setChartModal(true);
+          }}
+        />
         <DrawToolbar
           mode={drawMode}
           onModeChange={setDrawMode}
@@ -1312,6 +1427,19 @@ export function PriceChart({ symbol }: { symbol: string }) {
           </div>
         )}
       </div>
+      {chartModal && (
+        <ChartSettingsModal
+          settings={settings}
+          onSettingsChange={(next) => {
+            setSettings(next);
+            setSessions(next.defaultSessions);
+          }}
+          instances={instances}
+          onInstancesChange={updateInstances}
+          initialTab={chartModalTab}
+          onClose={() => setChartModal(false)}
+        />
+      )}
       {modalId &&
         (() => {
           const inst = instances.find((i) => i.id === modalId);
@@ -1371,9 +1499,16 @@ export function PriceChart({ symbol }: { symbol: string }) {
         {compareSymbol && (
           <span style={{ color: "var(--series-focus)" }}>— {compareSymbol} (% compare)</span>
         )}
-        <a href="/settings/charts" className="text-accent hover:underline">
+        <button
+          type="button"
+          onClick={() => {
+            setChartModalTab("symbol");
+            setChartModal(true);
+          }}
+          className="text-secondary hover:text-primary"
+        >
           Chart settings
-        </a>
+        </button>
         <a
           href="https://www.tradingview.com/"
           target="_blank"

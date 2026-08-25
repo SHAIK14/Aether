@@ -28,9 +28,9 @@ export function IconGrid4({ className }: { className?: string }) {
 
 export function IconSettings({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.4">
-      <circle cx="8" cy="8" r="2.2" />
-      <path d="M8 1.6v1.6M8 12.8v1.6M14.4 8h-1.6M3.2 8H1.6M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1M12.2 12.2l-1.1-1.1M4.9 4.9L3.8 3.8" strokeLinecap="round" />
+    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="8" cy="8" r="2.1" />
+      <path d="M8 1.6v1.6M8 12.8v1.6M14.4 8h-1.6M3.2 8H1.6M12.35 3.65l-1.13 1.13M4.78 11.22l-1.13 1.13M12.35 12.35l-1.13-1.13M4.78 4.78 3.65 3.65" />
     </svg>
   );
 }
@@ -53,9 +53,9 @@ export function IconCollapse({ className }: { className?: string }) {
 
 export function IconTable({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.3">
-      <rect x="2" y="2.5" width="12" height="11" rx="1.2" />
-      <path d="M2 6.3h12M6.3 6.3v7.2" strokeLinecap="round" />
+    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
+      <path d="M1.5 6h13M6 6v7.5M10.5 6v7.5" />
     </svg>
   );
 }
@@ -141,15 +141,37 @@ export function IconHLine({ className }: { className?: string }) {
   );
 }
 
+export function IconBar({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
+      <path d="M4 3v10M3 6h2M3 11h2M8 2v12M7 5h2M7 10h2M12 4v9M11 7h2M11 12h2" />
+    </svg>
+  );
+}
+
+export function IconArea({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="currentColor" fillOpacity="0.2" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+      <path d="M2 12 5 6l3 3 3-5 3 4v4H2Z" />
+    </svg>
+  );
+}
+
+export function IconLine({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12 6 7l3 2.5L14 3" />
+    </svg>
+  );
+}
+
 export function IconCandles({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
-      <path d="M4 3v2.4M4 10.6V13" />
-      <rect x="2.4" y="5.4" width="3.2" height="5.2" rx="0.6" />
-      <path d="M8 2v1.6M8 9.4V14" />
-      <rect x="6.4" y="3.6" width="3.2" height="5.8" rx="0.6" />
-      <path d="M12 4v1.8M12 10.2V12.4" />
-      <rect x="10.4" y="5.8" width="3.2" height="4.4" rx="0.6" />
+      <path d="M4 2v2M4 12v2M8 3v1.5M8 10.5v2M12 4v2M12 10v2" />
+      <rect x="2.8" y="4" width="2.4" height="8" rx="0.4" />
+      <rect x="6.8" y="4.5" width="2.4" height="6" rx="0.4" />
+      <rect x="10.8" y="6" width="2.4" height="4" rx="0.4" />
     </svg>
   );
 }

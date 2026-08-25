@@ -18,6 +18,7 @@ Sector Rotation data rather than an invented macro model.
 from __future__ import annotations
 
 import csv
+import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -26,7 +27,11 @@ PHASES = ["Early", "Mid", "Late", "Recession"]
 
 
 def _default_csv_path() -> Path:
-    # server/app/infrastructure/nse/business_cycle.py -> repo root
+    override = os.environ.get("AETHER_CONFIG_DIR")
+    if override:
+        return Path(override) / "business_cycle_map.csv"
+    # Local dev only: server/app/infrastructure/nse/business_cycle.py -> repo root.
+    # See taxonomy.py's _default_csv_path for why Docker needs AETHER_CONFIG_DIR.
     return Path(__file__).resolve().parents[4] / "config" / "business_cycle_map.csv"
 
 

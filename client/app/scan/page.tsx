@@ -6,6 +6,7 @@ import { ChartGrid } from "@/components/charts/ChartGrid";
 import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type ScanHit, type ScanSlice } from "@/lib/api";
 import { downloadCsv } from "@/lib/exportDesk";
 import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
@@ -14,6 +15,7 @@ import { FilterBank } from "@/components/scan/FilterBank";
 import { FilterPalette } from "@/components/scan/FilterPalette";
 import { ScanChrome, useFlash } from "@/components/scan/ScanChrome";
 import { ScanOverview } from "@/components/scan/ScanOverview";
+import { ScanPicker } from "@/components/scan/ScanPicker";
 import { Tip } from "@/components/ui/Tip";
 import {
   clauseCount,
@@ -23,7 +25,7 @@ import {
   type ScanClause,
   type ScanGroup,
 } from "@/lib/scanAtoms";
-import { PRESETS, PRESET_FOLDERS } from "@/lib/scanPresets";
+import { PRESETS } from "@/lib/scanPresets";
 import {
   deleteScan,
   listScans,
@@ -32,6 +34,20 @@ import {
   setDefaultScan,
   type SavedScan,
 } from "@/lib/scanStore";
+
+type ColTab = "overview" | "performance" | "technicals" | "valuation" | "custom";
+
+const COL_SHOW: Record<Exclude<ColTab, "custom">, Set<string>> = {
+  overview: new Set(["symbol", "name", "close", "chg", "vol", "mcap", "sector"]),
+  performance: new Set(["symbol", "chg", "w", "m", "m3", "m6", "rs", "vs52"]),
+  technicals: new Set(["symbol", "close", "rs", "rvol", "deliv", "adr", "acc", "tv"]),
+  valuation: new Set(["symbol", "mcap", "pe", "beta", "sales", "pat", "opm", "roe", "roce"]),
+};
+
+function showCol(tab: ColTab, key: string) {
+  if (tab === "custom") return true;
+  return COL_SHOW[tab].has(key);
+}
 
 export default function ScanPage() {
   const [groups, setGroups] = useState<ScanGroup[]>([emptyGroup()]);
@@ -57,6 +73,7 @@ export default function ScanPage() {
   // whole tree. The real URL-based restore happens in the mount effect below,
   // which only ever runs post-hydration.
   const [viewMode, setViewModeState] = useState<"table" | "charts">("table");
+  const [colTab, setColTab] = useState<"overview" | "performance" | "technicals" | "valuation" | "custom">("overview");
   const [filtersOpen, setFiltersOpen] = useState(true);
 
   useEffect(() => {
@@ -143,9 +160,6 @@ export default function ScanPage() {
     for (const g of groups) for (const c of g.clauses) s.add(c.id);
     return s;
   }, [groups]);
-
-  const rules = clauseCount(groups);
-  const liveGroups = groups.filter((g) => g.clauses.length).length;
 
   const addClause = (clause: ScanClause) => {
     const flag = ["above_ema20", "above_ema50", "above_sma50", "above_sma200", "ma_stack", "new_52w", "no_circuit", "turnaround", "accel_sales", "accel_eps", "accel_opm", "year_eps_up", "latest_q", "fcf_pos"].includes(clause.id);
@@ -364,26 +378,23 @@ export default function ScanPage() {
         onPick={(w) => addClause(stampWidget(w))}
       />
       <div className="flex h-[calc(100vh-var(--header-h)-16px)] min-h-0 flex-col gap-1.5">
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
+        {viewMode === "table" && (
+        <header className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="bg-transparent text-[15px] font-semibold tracking-tight outline-none"
+              className="min-w-[8rem] max-w-[16rem] truncate bg-transparent text-[15px] font-semibold tracking-tight outline-none"
+              aria-label="Scan name"
             />
-            <span className="font-data text-[12px] text-muted">
-              <span className="text-primary">{loading ? "…" : hits.toLocaleString("en-IN")}</span>
-              <span className="text-muted"> / {universe ? universe.toLocaleString("en-IN") : "—"}</span>
-              {asof ? <span className="ml-2">{asof}</span> : null}
-              <span className="ml-2">
-                {liveGroups}g · {rules}
-              </span>
-              {windows["1w"] ? <span className="ml-2 text-muted">1W {windows["1w"]}</span> : null}
+            <span className="font-data shrink-0 text-[12px] text-muted">
+              <span className="font-semibold text-primary">{loading ? "…" : hits.toLocaleString("en-IN")}</span>
+              <span> / {universe ? universe.toLocaleString("en-IN") : "—"}</span>
             </span>
             <ScanOverview hits={hits} universe={universe} sectors={sectors} industries={industries} />
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex rounded-md border border-border p-0.5">
+            <div className="flex overflow-hidden rounded-md border border-border">
               {PINNED_UNIVERSES.map((u) => {
                 const on = (u.code || "") === index;
                 const hit = u.code ? universes.find((x) => x.code === u.code) : null;
@@ -394,42 +405,21 @@ export default function ScanPage() {
                     type="button"
                     title={hit ? `${hit.members} names` : u.label}
                     onClick={() => setIndex(u.code)}
-                    className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                      on ? "is-selected-slab" : ""
-                    }`}
-                    style={on ? undefined : { color: "var(--text-secondary)" }}
+                    className={`px-2 py-1 text-[11px] font-semibold ${on ? "is-selected-slab" : "text-secondary"}`}
                   >
                     {u.label}
                   </button>
                 );
               })}
             </div>
-            <select
-              value={activeId ?? ""}
-              onChange={(e) => (e.target.value ? openScan(e.target.value) : undefined)}
-              className="rounded border border-border bg-surface px-2 py-1 text-[12px]"
-            >
-              <option value="">Open…</option>
-              {PRESET_FOLDERS.map((folder) => (
-                <optgroup key={folder} label={folder}>
-                  {PRESETS.filter((p) => p.folder === folder).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              {saved.length > 0 && (
-                <optgroup label="Saved">
-                  {saved.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                      {s.id === defaultId ? " · def" : ""}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+            <ScanPicker
+              name={PRESETS.find((p) => p.name === name)?.name ?? (activeId ? name : "Screens")}
+              activeId={activeId}
+              defaultId={defaultId}
+              saved={saved}
+              onPickPreset={(p) => openPreset(p.id)}
+              onPickSaved={openScan}
+            />
             <ScanChrome
               dirty={dirty}
               isDefault={!!activeId && activeId === defaultId}
@@ -470,11 +460,13 @@ export default function ScanPage() {
                   ])
                 )
               }
+              dense
             />
           </div>
         </header>
+        )}
 
-        {!filtersOpen && (
+        {viewMode === "table" && !filtersOpen && (
           <div
             className="flex shrink-0 items-center justify-between rounded-lg px-3 py-2"
             style={{ background: "var(--charcoal)", color: "#f5f5f2" }}
@@ -492,7 +484,7 @@ export default function ScanPage() {
             </button>
           </div>
         )}
-        {filtersOpen && (
+        {viewMode === "table" && filtersOpen && (
         <FilterBank onAdd={addClause} live={on} onOpenPalette={() => setPalette(true)}>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5 text-[11px] text-white/40">
@@ -553,6 +545,14 @@ export default function ScanPage() {
               <span className="ml-auto text-[10px] text-white/30">
                 Print {printHits}/{rows.length || 0} · click headers to sort
               </span>
+              <button
+                type="button"
+                onClick={() => setFiltersOpen(false)}
+                className="text-[11px] font-semibold"
+                style={{ color: "var(--accent)" }}
+              >
+                Hide filters
+              </button>
             </div>
           </div>
         </FilterBank>
@@ -562,18 +562,38 @@ export default function ScanPage() {
               {error && <p className="px-3 py-2 text-sm text-down">{error}</p>}
 
               <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
+                {viewMode === "charts" && (
+                  <span className="mr-2 truncate font-data text-[12px] text-muted">
+                    <span className="font-semibold text-primary">{name}</span>
+                    <span className="ml-2">
+                      {hits.toLocaleString("en-IN")} / {universe ? universe.toLocaleString("en-IN") : "—"}
+                    </span>
+                  </span>
+                )}
+                {viewMode === "table" &&
+                  (["overview", "performance", "technicals", "valuation", "custom"] as ColTab[]).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setColTab(t)}
+                      className={`rounded-md px-2.5 py-1.5 text-[12px] font-semibold capitalize ${colTab === t ? "is-selected-slab" : ""}`}
+                      style={colTab === t ? undefined : { color: "var(--text-secondary)" }}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                <span className="ml-auto" />
                 <button
                   type="button"
-                  title="Table"
                   onClick={() => {
+                    // Only force filters back open when actually arriving from
+                    // Charts view — a Table click while already in Table view
+                    // shouldn't undo a deliberate "Hide filters" collapse.
+                    if (viewMode !== "table") setFiltersOpen(true);
                     setViewMode("table");
-                    setFiltersOpen(true);
                   }}
-                  className="flex items-center justify-center rounded-md px-2.5 py-1.5"
-                  style={{
-                    background: viewMode === "table" ? "var(--accent)" : "transparent",
-                    color: viewMode === "table" ? "var(--accent-ink)" : "var(--text-secondary)",
-                  }}
+                  className={`flex items-center justify-center rounded-md px-2.5 py-1.5 ${viewMode === "table" ? "is-selected-slab" : ""}`}
+                  style={viewMode === "table" ? undefined : { color: "var(--text-secondary)" }}
                 >
                   <IconTable />
                 </button>
@@ -584,11 +604,8 @@ export default function ScanPage() {
                     setViewMode("charts");
                     setFiltersOpen(false);
                   }}
-                  className="flex items-center justify-center rounded-md px-2.5 py-1.5"
-                  style={{
-                    background: viewMode === "charts" ? "var(--accent)" : "transparent",
-                    color: viewMode === "charts" ? "var(--accent-ink)" : "var(--text-secondary)",
-                  }}
+                  className={`flex items-center justify-center rounded-md px-2.5 py-1.5 ${viewMode === "charts" ? "is-selected-slab" : ""}`}
+                  style={viewMode === "charts" ? undefined : { color: "var(--text-secondary)" }}
                 >
                   <IconCandles />
                 </button>
@@ -596,147 +613,250 @@ export default function ScanPage() {
 
               <div className="min-h-0 flex-1 overflow-hidden">
                 {viewMode === "charts" ? (
-                  <ChartGrid items={view.map((r) => ({ symbol: r.symbol, label: r.rs_rating != null ? `RS ${r.rs_rating}` : undefined }))} />
+                  loading && !view.length ? (
+                    <DeskLoader variant="fill" label="Scanning" />
+                  ) : (
+                    <ChartGrid items={view.map((r) => ({ symbol: r.symbol, label: r.rs_rating != null ? `RS ${r.rs_rating}` : undefined }))} />
+                  )
                 ) : (
               <div className="h-full overflow-auto">
                 <table className="desk-table">
                   <thead>
                     <tr>
                       <th>#</th>
-                      <Th k="symbol" sort={sort} onSort={clickSort}>
+                      <Th k="symbol" sort={sort} onSort={clickSort} pin>
                         Symbol
                       </Th>
-                      <Th k="name" sort={sort} onSort={clickSort}>
-                        Name
-                      </Th>
-                      <Th k="rs" sort={sort} onSort={clickSort} num>
-                        RS
-                      </Th>
-                      <Th k="close" sort={sort} onSort={clickSort} num>
-                        Close
-                      </Th>
-                      <Th k="chg" sort={sort} onSort={clickSort} num>
-                        1D
-                      </Th>
-                      <Th k="w" sort={sort} onSort={clickSort} num>
-                        1W
-                      </Th>
-                      <Th k="m" sort={sort} onSort={clickSort} num>
-                        1M
-                      </Th>
-                      <Th k="m3" sort={sort} onSort={clickSort} num>
-                        3M
-                      </Th>
-                      <Th k="m6" sort={sort} onSort={clickSort} num>
-                        6M
-                      </Th>
-                      <Th k="vs52" sort={sort} onSort={clickSort} num>
-                        vs 52W
-                      </Th>
-                      <Th k="vol" sort={sort} onSort={clickSort} num>
-                        Vol
-                      </Th>
-                      <Th k="rvol" sort={sort} onSort={clickSort} num>
-                        RVOL
-                      </Th>
-                      <Th k="deliv" sort={sort} onSort={clickSort} num>
-                        Deliv%
-                      </Th>
-                      <Th k="acc" sort={sort} onSort={clickSort}>
-                        A/D
-                      </Th>
-                      <Th k="tv" sort={sort} onSort={clickSort} num>
-                        TV
-                      </Th>
-                      <Th k="adr" sort={sort} onSort={clickSort} num>
-                        ADR
-                      </Th>
-                      <Th k="mcap" sort={sort} onSort={clickSort} num>
-                        Mcap
-                      </Th>
-                      <Th k="pe" sort={sort} onSort={clickSort} num>
-                        PE
-                      </Th>
-                      <Th k="beta" sort={sort} onSort={clickSort} num>
-                        Beta
-                      </Th>
-                      <Th k="sales" sort={sort} onSort={clickSort} num>
-                        Sales YoY
-                      </Th>
-                      <Th k="pat" sort={sort} onSort={clickSort} num>
-                        PAT YoY
-                      </Th>
-                      <Th k="opm" sort={sort} onSort={clickSort} num>
-                        OPM
-                      </Th>
-                      <Th k="roe" sort={sort} onSort={clickSort} num>
-                        ROE
-                      </Th>
-                      <Th k="roce" sort={sort} onSort={clickSort} num>
-                        ROCE
-                      </Th>
-                      <Th k="sector" sort={sort} onSort={clickSort}>
-                        Sector
-                      </Th>
+                      {showCol(colTab, "name") && (
+                        <Th k="name" sort={sort} onSort={clickSort}>
+                          Name
+                        </Th>
+                      )}
+                      {showCol(colTab, "rs") && (
+                        <Th k="rs" sort={sort} onSort={clickSort} num>
+                          RS
+                        </Th>
+                      )}
+                      {showCol(colTab, "close") && (
+                        <Th k="close" sort={sort} onSort={clickSort} num>
+                          Close
+                        </Th>
+                      )}
+                      {showCol(colTab, "chg") && (
+                        <Th k="chg" sort={sort} onSort={clickSort} num>
+                          1D
+                        </Th>
+                      )}
+                      {showCol(colTab, "w") && (
+                        <Th k="w" sort={sort} onSort={clickSort} num>
+                          1W
+                        </Th>
+                      )}
+                      {showCol(colTab, "m") && (
+                        <Th k="m" sort={sort} onSort={clickSort} num>
+                          1M
+                        </Th>
+                      )}
+                      {showCol(colTab, "m3") && (
+                        <Th k="m3" sort={sort} onSort={clickSort} num>
+                          3M
+                        </Th>
+                      )}
+                      {showCol(colTab, "m6") && (
+                        <Th k="m6" sort={sort} onSort={clickSort} num>
+                          6M
+                        </Th>
+                      )}
+                      {showCol(colTab, "vs52") && (
+                        <Th k="vs52" sort={sort} onSort={clickSort} num>
+                          vs 52W
+                        </Th>
+                      )}
+                      {showCol(colTab, "vol") && (
+                        <Th k="vol" sort={sort} onSort={clickSort} num>
+                          Vol
+                        </Th>
+                      )}
+                      {showCol(colTab, "rvol") && (
+                        <Th k="rvol" sort={sort} onSort={clickSort} num>
+                          RVOL
+                        </Th>
+                      )}
+                      {showCol(colTab, "deliv") && (
+                        <Th k="deliv" sort={sort} onSort={clickSort} num>
+                          Deliv%
+                        </Th>
+                      )}
+                      {showCol(colTab, "acc") && (
+                        <Th k="acc" sort={sort} onSort={clickSort}>
+                          A/D
+                        </Th>
+                      )}
+                      {showCol(colTab, "tv") && (
+                        <Th k="tv" sort={sort} onSort={clickSort} num>
+                          TV
+                        </Th>
+                      )}
+                      {showCol(colTab, "adr") && (
+                        <Th k="adr" sort={sort} onSort={clickSort} num>
+                          ADR
+                        </Th>
+                      )}
+                      {showCol(colTab, "mcap") && (
+                        <Th k="mcap" sort={sort} onSort={clickSort} num>
+                          Mcap
+                        </Th>
+                      )}
+                      {showCol(colTab, "pe") && (
+                        <Th k="pe" sort={sort} onSort={clickSort} num>
+                          PE
+                        </Th>
+                      )}
+                      {showCol(colTab, "beta") && (
+                        <Th k="beta" sort={sort} onSort={clickSort} num>
+                          Beta
+                        </Th>
+                      )}
+                      {showCol(colTab, "sales") && (
+                        <Th k="sales" sort={sort} onSort={clickSort} num>
+                          Sales YoY
+                        </Th>
+                      )}
+                      {showCol(colTab, "pat") && (
+                        <Th k="pat" sort={sort} onSort={clickSort} num>
+                          PAT YoY
+                        </Th>
+                      )}
+                      {showCol(colTab, "opm") && (
+                        <Th k="opm" sort={sort} onSort={clickSort} num>
+                          OPM
+                        </Th>
+                      )}
+                      {showCol(colTab, "roe") && (
+                        <Th k="roe" sort={sort} onSort={clickSort} num>
+                          ROE
+                        </Th>
+                      )}
+                      {showCol(colTab, "roce") && (
+                        <Th k="roce" sort={sort} onSort={clickSort} num>
+                          ROCE
+                        </Th>
+                      )}
+                      {showCol(colTab, "sector") && (
+                        <Th k="sector" sort={sort} onSort={clickSort}>
+                          Sector
+                        </Th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
                     {pageRows.map((r, i) => (
                       <tr key={r.symbol}>
                         <td className="font-data text-muted">{pageClamped * pageSize + i + 1}</td>
-                        <td>
+                        <td data-pin="true">
                           <StockLink symbol={r.symbol} />
                         </td>
-                        <td className="max-w-[150px] truncate text-secondary">{r.name}</td>
-                        <td className="num font-data font-semibold">{r.rs_rating ?? "—"}</td>
-                        <td className="num font-data">{r.close != null ? fmtPrice(r.close) : "—"}</td>
-                        <td className={`num font-data ${r.change_pct != null ? changeClass(r.change_pct) : ""}`}>
-                          {r.change_pct != null ? fmtPct(r.change_pct) : "—"}
-                        </td>
-                        <td className={`num font-data ${r.chg_1w != null ? changeClass(r.chg_1w) : ""}`}>
-                          {r.chg_1w != null ? fmtPct(r.chg_1w) : "—"}
-                        </td>
-                        <td className={`num font-data ${r.chg_1m != null ? changeClass(r.chg_1m) : ""}`}>
-                          {r.chg_1m != null ? fmtPct(r.chg_1m) : "—"}
-                        </td>
-                        <td className={`num font-data ${r.chg_3m != null ? changeClass(r.chg_3m) : ""}`}>
-                          {r.chg_3m != null ? fmtPct(r.chg_3m) : "—"}
-                        </td>
-                        <td className={`num font-data ${r.chg_6m != null ? changeClass(r.chg_6m) : ""}`}>
-                          {r.chg_6m != null ? fmtPct(r.chg_6m) : "—"}
-                        </td>
-                        <td className={`num font-data ${r.pct_from_52w != null ? changeClass(r.pct_from_52w) : ""}`}>
-                          {r.pct_from_52w != null ? fmtPct(r.pct_from_52w) : "—"}
-                        </td>
-                        <td className="num font-data">{r.volume != null ? fmtVolume(r.volume) : "—"}</td>
-                        <td className="num font-data">{r.rvol != null ? parseFloat(r.rvol).toFixed(2) : "—"}</td>
-                        <td className="num font-data">
-                          {r.delivery_pct != null ? parseFloat(r.delivery_pct).toFixed(1) : "—"}
-                        </td>
-                        <td className="font-data">{r.acc_dis ?? "—"}</td>
-                        <td className="num font-data">
-                          {r.tv_cr != null ? parseFloat(r.tv_cr).toFixed(1) : "—"}
-                        </td>
-                        <td className="num font-data">{r.adr != null ? parseFloat(r.adr).toFixed(1) : "—"}</td>
-                        <td className="num font-data text-secondary">
-                          {r.market_cap_cr != null ? Math.round(parseFloat(r.market_cap_cr)).toLocaleString("en-IN") : "—"}
-                        </td>
-                        <td className="num font-data">
-                          {r.trailing_pe != null ? parseFloat(r.trailing_pe).toFixed(1) : "—"}
-                        </td>
-                        <td className="num font-data">{r.beta != null ? parseFloat(r.beta).toFixed(2) : "—"}</td>
-                        <td className={`num font-data ${r.sales_yoy != null ? changeClass(parseFloat(r.sales_yoy) * 100) : ""}`}>
-                          {r.sales_yoy != null ? fmtPct(parseFloat(r.sales_yoy) * 100) : "—"}
-                        </td>
-                        <td className={`num font-data ${r.pat_yoy != null ? changeClass(parseFloat(r.pat_yoy) * 100) : ""}`}>
-                          {r.pat_yoy != null ? fmtPct(parseFloat(r.pat_yoy) * 100) : "—"}
-                        </td>
-                        <td className="num font-data">{r.opm_pct != null ? `${parseFloat(r.opm_pct).toFixed(1)}%` : "—"}</td>
-                        <td className="num font-data">{r.roe != null ? `${parseFloat(r.roe).toFixed(1)}%` : "—"}</td>
-                        <td className="num font-data">{r.roce != null ? `${parseFloat(r.roce).toFixed(1)}%` : "—"}</td>
-                        <td className="text-muted">{r.sector ?? "—"}</td>
+                        {showCol(colTab, "name") && (
+                          <td className="max-w-[150px] truncate text-secondary">{r.name}</td>
+                        )}
+                        {showCol(colTab, "rs") && (
+                          <td className="num font-data font-semibold">{r.rs_rating ?? "—"}</td>
+                        )}
+                        {showCol(colTab, "close") && (
+                          <td className="num font-data">{r.close != null ? fmtPrice(r.close) : "—"}</td>
+                        )}
+                        {showCol(colTab, "chg") && (
+                          <td className={`num font-data ${r.change_pct != null ? changeClass(r.change_pct) : ""}`}>
+                            {r.change_pct != null ? fmtPct(r.change_pct) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "w") && (
+                          <td className={`num font-data ${r.chg_1w != null ? changeClass(r.chg_1w) : ""}`}>
+                            {r.chg_1w != null ? fmtPct(r.chg_1w) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "m") && (
+                          <td className={`num font-data ${r.chg_1m != null ? changeClass(r.chg_1m) : ""}`}>
+                            {r.chg_1m != null ? fmtPct(r.chg_1m) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "m3") && (
+                          <td className={`num font-data ${r.chg_3m != null ? changeClass(r.chg_3m) : ""}`}>
+                            {r.chg_3m != null ? fmtPct(r.chg_3m) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "m6") && (
+                          <td className={`num font-data ${r.chg_6m != null ? changeClass(r.chg_6m) : ""}`}>
+                            {r.chg_6m != null ? fmtPct(r.chg_6m) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "vs52") && (
+                          <td className={`num font-data ${r.pct_from_52w != null ? changeClass(r.pct_from_52w) : ""}`}>
+                            {r.pct_from_52w != null ? fmtPct(r.pct_from_52w) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "vol") && (
+                          <td className="num font-data">{r.volume != null ? fmtVolume(r.volume) : "—"}</td>
+                        )}
+                        {showCol(colTab, "rvol") && (
+                          <td className="num font-data">{r.rvol != null ? parseFloat(r.rvol).toFixed(2) : "—"}</td>
+                        )}
+                        {showCol(colTab, "deliv") && (
+                          <td className="num font-data">
+                            {r.delivery_pct != null ? parseFloat(r.delivery_pct).toFixed(1) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "acc") && <td className="font-data">{r.acc_dis ?? "—"}</td>}
+                        {showCol(colTab, "tv") && (
+                          <td className="num font-data">
+                            {r.tv_cr != null ? parseFloat(r.tv_cr).toFixed(1) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "adr") && (
+                          <td className="num font-data">{r.adr != null ? parseFloat(r.adr).toFixed(1) : "—"}</td>
+                        )}
+                        {showCol(colTab, "mcap") && (
+                          <td className="num font-data text-secondary">
+                            {r.market_cap_cr != null ? Math.round(parseFloat(r.market_cap_cr)).toLocaleString("en-IN") : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "pe") && (
+                          <td className="num font-data">
+                            {r.trailing_pe != null ? parseFloat(r.trailing_pe).toFixed(1) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "beta") && (
+                          <td className="num font-data">{r.beta != null ? parseFloat(r.beta).toFixed(2) : "—"}</td>
+                        )}
+                        {showCol(colTab, "sales") && (
+                          <td className={`num font-data ${r.sales_yoy != null ? changeClass(parseFloat(r.sales_yoy) * 100) : ""}`}>
+                            {r.sales_yoy != null ? fmtPct(parseFloat(r.sales_yoy) * 100) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "pat") && (
+                          <td className={`num font-data ${r.pat_yoy != null ? changeClass(parseFloat(r.pat_yoy) * 100) : ""}`}>
+                            {r.pat_yoy != null ? fmtPct(parseFloat(r.pat_yoy) * 100) : "—"}
+                          </td>
+                        )}
+                        {showCol(colTab, "opm") && (
+                          <td className="num font-data">{r.opm_pct != null ? `${parseFloat(r.opm_pct).toFixed(1)}%` : "—"}</td>
+                        )}
+                        {showCol(colTab, "roe") && (
+                          <td className="num font-data">{r.roe != null ? `${parseFloat(r.roe).toFixed(1)}%` : "—"}</td>
+                        )}
+                        {showCol(colTab, "roce") && (
+                          <td className="num font-data">{r.roce != null ? `${parseFloat(r.roce).toFixed(1)}%` : "—"}</td>
+                        )}
+                        {showCol(colTab, "sector") && <td className="text-muted">{r.sector ?? "—"}</td>}
                       </tr>
                     ))}
+                    {loading && !rows.length && (
+                      <tr>
+                        <td colSpan={24} className="py-8">
+                          <DeskLoader variant="inline" label="Scanning" />
+                        </td>
+                      </tr>
+                    )}
                     {!loading && !rows.length && (
                       <tr>
                         <td colSpan={24} className="py-8 text-center text-sm text-muted">
@@ -784,11 +904,9 @@ export default function ScanPage() {
                           setPageSize(n);
                           setPage(0);
                         }}
-                        className="px-2 py-1 font-data text-[11px] font-semibold"
-                        style={{
-                          background: pageSize === n ? "var(--accent)" : "transparent",
-                          color: pageSize === n ? "var(--accent-ink)" : "var(--text-secondary)",
-                        }}
+                        className={`px-2 py-1 font-data text-[11px] font-semibold ${
+                          pageSize === n ? "is-selected-slab" : "text-secondary"
+                        }`}
                       >
                         {n}
                       </button>
@@ -807,20 +925,28 @@ function Th({
   sort,
   onSort,
   num,
+  pin,
   children,
 }: {
   k: string;
   sort: { key: string; dir: "asc" | "desc" };
   onSort: (k: string) => void;
   num?: boolean;
+  pin?: boolean;
   children: ReactNode;
 }) {
   const on = sort.key === k;
   return (
-    <th className={num ? "num" : undefined}>
-      <button type="button" onClick={() => onSort(k)} className="inline-flex items-center gap-1 hover:text-primary">
+    <th className={num ? "num" : undefined} data-pin={pin ? "true" : undefined}>
+      <button type="button" onClick={() => onSort(k)} className="group inline-flex items-center gap-1 hover:text-primary">
         {children}
-        <span className="font-data text-[10px] text-muted">{on ? (sort.dir === "desc" ? "↓" : "↑") : ""}</span>
+        <span className="font-data text-[10px] text-muted">
+          {on ? (
+            sort.dir === "desc" ? "↓" : "↑"
+          ) : (
+            <span className="opacity-0 group-hover:opacity-60">↕</span>
+          )}
+        </span>
       </button>
     </th>
   );

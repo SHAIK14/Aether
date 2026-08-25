@@ -42,9 +42,13 @@ class IndexTapeRow:
     change_pct: Decimal | None
     chg_1w: Decimal | None
     chg_1m: Decimal | None
+    chg_3m: Decimal | None
+    chg_6m: Decimal | None
+    chg_ytd: Decimal | None
     volume: int | None
     turnover_cr: Decimal | None
     pe: Decimal | None
+    pb: Decimal | None
     members: int
 
 
@@ -120,8 +124,20 @@ class IndexIngestService:
             return None, []
         w_day = await self._session_back(asof, 5)
         m_day = await self._session_back(asof, 21)
+        m3_day = await self._session_back(asof, 63)
+        m6_day = await self._session_back(asof, 126)
+        ytd_day = (
+            await self._session.execute(
+                select(func.min(IndexPriceModel.trading_date))
+                .where(IndexPriceModel.trading_date >= date(asof.year, 1, 1))
+                .where(IndexPriceModel.trading_date <= asof)
+            )
+        ).scalar_one_or_none()
         close_w = await self._close_map(w_day) if w_day else {}
         close_m = await self._close_map(m_day) if m_day else {}
+        close_3m = await self._close_map(m3_day) if m3_day else {}
+        close_6m = await self._close_map(m6_day) if m6_day else {}
+        close_ytd = await self._close_map(ytd_day) if ytd_day else {}
         counts = dict(
             (
                 await self._session.execute(
@@ -138,12 +154,11 @@ class IndexIngestService:
         if kind not in ("", "all"):
             stmt = stmt.where(MarketIndexModel.kind == kind)
         out: list[IndexTapeRow] = []
+        def chg(cur: Decimal, prior: Decimal | None) -> Decimal | None:
+            return (((cur / prior) - 1) * 100).quantize(Decimal("0.01")) if prior else None
+
         for idx, px in (await self._session.execute(stmt)).all():
             close = Decimal(str(px.close))
-            cw = close_w.get(idx.code)
-            cm = close_m.get(idx.code)
-            chg_w = (((close / cw) - 1) * 100).quantize(Decimal("0.01")) if cw else None
-            chg_m = (((close / cm) - 1) * 100).quantize(Decimal("0.01")) if cm else None
             chg_d = Decimal(str(px.change_pct)) if px.change_pct is not None else None
             out.append(
                 IndexTapeRow(
@@ -152,15 +167,25 @@ class IndexIngestService:
                     kind=idx.kind,
                     close=close,
                     change_pct=chg_d,
-                    chg_1w=chg_w,
-                    chg_1m=chg_m,
+                    chg_1w=chg(close, close_w.get(idx.code)),
+                    chg_1m=chg(close, close_m.get(idx.code)),
+                    chg_3m=chg(close, close_3m.get(idx.code)),
+                    chg_6m=chg(close, close_6m.get(idx.code)),
+                    chg_ytd=chg(close, close_ytd.get(idx.code)),
                     volume=int(px.volume) if px.volume is not None else None,
                     turnover_cr=Decimal(str(px.turnover_cr)) if px.turnover_cr is not None else None,
                     pe=Decimal(str(px.pe)) if px.pe is not None else None,
+                    pb=Decimal(str(px.pb)) if px.pb is not None else None,
                     members=int(counts.get(idx.code, 0)),
                 )
             )
-        key = {"1w": lambda r: r.chg_1w, "1m": lambda r: r.chg_1m}.get(window, lambda r: r.change_pct)
+        key = {
+            "1w": lambda r: r.chg_1w,
+            "1m": lambda r: r.chg_1m,
+            "3m": lambda r: r.chg_3m,
+            "6m": lambda r: r.chg_6m,
+            "ytd": lambda r: r.chg_ytd,
+        }.get(window, lambda r: r.change_pct)
         out.sort(key=lambda r: (key(r) is None, -(key(r) or Decimal(0)), r.name))
         return asof, out
 

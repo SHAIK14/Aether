@@ -115,6 +115,10 @@ class SectorOverviewRowSchema(BaseModel):
     breadth_5d_total: int = 0
     conviction_score_5d: Decimal | None = None
     conviction_score_22d: Decimal | None = None
+    avg_delivery_pct: Decimal | None = None
+    acc_dis_ab_pct: Decimal | None = None
+    acc_dis_rated: int = 0
+    pe_percentile: Decimal | None = None
 
 
 class SectorOverviewResponse(BaseModel):
@@ -139,6 +143,10 @@ class BusinessCycleResponse(BaseModel):
     leading_count: int = 0
     unclassified_leading: list[str] = Field(default_factory=list)
     sectors: list[SectorCycleTagSchema] = Field(default_factory=list)
+    fii_net_cr: Decimal | None = None
+    dii_net_cr: Decimal | None = None
+    flow_days: int = 0
+    flow_asof: date | None = None
     methodology: str = ""
 
 
@@ -260,6 +268,35 @@ class GroupRankResponse(BaseModel):
     groups: list[GroupRankRowSchema]
 
 
+class GroupRotationRowSchema(BaseModel):
+    rank: int
+    industry: str
+    sector: str | None = None
+    member_count: int
+    chg_1d_pct: Decimal | None = None
+    chg_1w_pct: Decimal | None = None
+    chg_1m_pct: Decimal | None = None
+    chg_3m_pct: Decimal | None = None
+    chg_6m_pct: Decimal | None = None
+    chg_ytd_pct: Decimal | None = None
+    median_volume: int | None = None
+    median_avg_volume_20d: int | None = None
+    median_rvol: Decimal | None = None
+    turnover_cr: Decimal | None = None
+    avg_turnover_20d_cr: Decimal | None = None
+    conviction_score_5d: Decimal | None = None
+    conviction_score_22d: Decimal | None = None
+    leaders: list[IndustryStockSchema] = Field(default_factory=list)
+
+
+class GroupRotationResponse(BaseModel):
+    asof: date | None = None
+    sort_window: str = "6m"
+    group_count: int = 0
+    formula: str = ""
+    groups: list[GroupRotationRowSchema] = Field(default_factory=list)
+
+
 class SectorRowSchema(BaseModel):
     sector: str
     avg_change_pct: Decimal
@@ -307,6 +344,37 @@ class SyncJobDetailSchema(BaseModel):
 class SyncJobsDetailResponse(BaseModel):
     scheduler_enabled: bool
     jobs: list[SyncJobDetailSchema]
+
+
+class MeResponse(BaseModel):
+    user_id: str
+    is_admin: bool
+
+
+class ApiKeyCreateRequest(BaseModel):
+    label: str
+    scopes: list[str] = ["read"]
+    rate_limit_per_minute: int = 60
+
+
+class ApiKeySchema(BaseModel):
+    id: str
+    key_prefix: str
+    label: str
+    scopes: list[str]
+    rate_limit_per_minute: int
+    created_at: datetime
+    last_used_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class ApiKeyCreatedResponse(BaseModel):
+    key: ApiKeySchema
+    raw_key: str  # shown once — caller must copy it now, we never store or show it again
+
+
+class ApiKeyListResponse(BaseModel):
+    keys: list[ApiKeySchema]
 
 
 class HealthResponse(BaseModel):
@@ -729,6 +797,7 @@ class ScanHitSchema(BaseModel):
     acc_dis: str | None = None
     is_fno: bool | None = None
     promoter_pledge_pct: Decimal | None = None
+    public_pct: Decimal | None = None
     pcr: Decimal | None = None
     fno_ban: bool | None = None
     inst_qoq_pp: Decimal | None = None
@@ -788,9 +857,13 @@ class IndexTapeRowSchema(BaseModel):
     change_pct: Decimal | None = None
     chg_1w: Decimal | None = None
     chg_1m: Decimal | None = None
+    chg_3m: Decimal | None = None
+    chg_6m: Decimal | None = None
+    chg_ytd: Decimal | None = None
     volume: int | None = None
     turnover_cr: Decimal | None = None
     pe: Decimal | None = None
+    pb: Decimal | None = None
     members: int = 0
 
 

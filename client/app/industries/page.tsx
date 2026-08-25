@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ChartGrid } from "@/components/charts/ChartGrid";
-import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
+import { IconCandles, IconGrid4, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type IndustryDay, type IndustryDayStock } from "@/lib/api";
+import { deskParam } from "@/lib/deskQuery";
 import { exportPulseCsv } from "@/lib/exportDesk";
-import { changeClass, fmtDateShort, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
+import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
 
 type WindowKey = "1d" | "1w" | "1m";
 type RankBy = "hot" | "median";
@@ -35,6 +36,8 @@ export default function DeskPage() {
   const [minMcap, setMinMcap] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [pane, setPane] = useState<"heat" | "table">("heat");
+  const [hover, setHover] = useState<string | null>(null);
 
   const load = useCallback(
     async (opts?: {
@@ -74,7 +77,14 @@ export default function DeskPage() {
         setOverallGainers(res.overall_gainers ?? []);
         setDates(d.dates);
         setTradingDate(res.trading_date);
+        const want = deskParam("industry");
+        const wantSector = deskParam("sector");
+        if (wantSector) setSectorFilter(wantSector);
         setSelected((prev) => {
+          if (want) {
+            const hit = res.industries.find((r) => r.industry === want);
+            if (hit) return hit;
+          }
           if (!prev) return res.industries[0] ?? null;
           return res.industries.find((r) => r.industry === prev.industry) ?? res.industries[0] ?? null;
         });
@@ -106,6 +116,36 @@ export default function DeskPage() {
     [rows, sectorFilter]
   );
 
+  const [sortKey, setSortKey] = useState<keyof IndustryDay>("rank");
+  const [sortDir, setSortDir] = useState<1 | -1>(1);
+
+  function sortBy(key: keyof IndustryDay) {
+    if (sortKey === key) setSortDir((d) => (d === 1 ? -1 : 1));
+    else {
+      setSortKey(key);
+      setSortDir(key === "rank" ? 1 : -1);
+    }
+  }
+
+  const th = (label: string, key: keyof IndustryDay) => (
+    <th className="num cursor-pointer select-none" onClick={() => sortBy(key)}>
+      {label}
+      {sortKey === key ? (sortDir === 1 ? " ↑" : " ↓") : ""}
+    </th>
+  );
+
+  const tableRows = useMemo(() => {
+    const copy = [...filtered];
+    copy.sort((a, b) => {
+      const av = a[sortKey];
+      const bv = b[sortKey];
+      const af = av == null ? -Infinity : typeof av === "number" ? av : parseFloat(String(av));
+      const bf = bv == null ? -Infinity : typeof bv === "number" ? bv : parseFloat(String(bv));
+      return (af - bf) * sortDir;
+    });
+    return copy;
+  }, [filtered, sortKey, sortDir]);
+
   const breadth = useMemo(() => {
     const adv = filtered.reduce((a, r) => a + r.advancers, 0);
     const dec = filtered.reduce((a, r) => a + r.decliners, 0);
@@ -130,6 +170,9 @@ export default function DeskPage() {
     : focus?.top_gainers ?? [];
   const weakInGroup = focus?.top_losers ?? [];
 
+  const hoverRow = hover ? filtered.find((r) => r.industry === hover) : null;
+  const insight = hoverRow ?? focus;
+
   const retLabel = WINDOW_LABEL[window];
 
   const filteredUniverse = useMemo(() => {
@@ -146,6 +189,7 @@ export default function DeskPage() {
   return (
     <AppShell
       dense
+      fill
       tradingDate={tradingDate}
       dates={dates}
       onDateChange={(d) => {
@@ -153,27 +197,9 @@ export default function DeskPage() {
         void load({ date: d });
       }}
     >
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {tradingDate && (
-            <span className="font-data text-[12px] text-secondary">
-              As of {fmtDateShort(tradingDate)}
-            </span>
-          )}
-          <DeskActions
-            symbols={filteredUniverse.map((s) => s.symbol)}
-            onExport={() =>
-              exportPulseCsv(
-                `aether-pulse-filtered-${tradingDate ?? "asof"}.csv`,
-                filteredUniverse,
-                retLabel
-              )
-            }
-          />
-        </div>
-
-        <div className="rounded-xl border border-border bg-surface px-3 py-2.5">
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 text-[12px]">
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        <div className="shrink-0 rounded-xl border border-border bg-surface px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px]">
             <FilterGroup label="Time">
               <select
                 value={window}
@@ -211,9 +237,7 @@ export default function DeskPage() {
                     className={`rounded px-2.5 py-1 text-[12px] font-semibold ${
                       rankBy === m.key ? "is-selected-slab" : ""
                     }`}
-                    style={{
-                      color: rankBy === m.key ? "var(--accent-ink)" : "var(--text-secondary)",
-                    }}
+                    style={rankBy === m.key ? undefined : { color: "var(--text-secondary)" }}
                   >
                     {m.label}
                   </button>
@@ -221,28 +245,14 @@ export default function DeskPage() {
               </div>
             </FilterGroup>
 
-            <FilterGroup label="Hot cutoff">
-              <div className="flex flex-wrap gap-1">
-                {[0, 5, 10, 15].map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => {
-                      setMinPct(p);
-                      void load({ pct: p });
-                    }}
-                    className={`rounded-md border px-2.5 py-1 font-data text-[12px] ${
-                      minPct === p ? "is-selected-slab" : ""
-                    }`}
-                    style={{
-                      borderColor: minPct === p ? "var(--accent-ink)" : "var(--border)",
-                      color: minPct === p ? "var(--accent-ink)" : "var(--text-secondary)",
-                    }}
-                  >
-                    {p === 0 ? "Any" : `>${p}%`}
-                  </button>
-                ))}
-              </div>
+            <FilterGroup label="Hot cutoff" title="Share of names in the industry up more than this. Default 5%.">
+              <HotCutoff
+                value={minPct}
+                onChange={(p) => {
+                  setMinPct(p);
+                  void load({ pct: p });
+                }}
+              />
             </FilterGroup>
 
             <FilterGroup label="Min names">
@@ -298,83 +308,132 @@ export default function DeskPage() {
                 <option value={25}>≥ 25</option>
               </select>
             </FilterGroup>
+            <div className="ml-auto">
+              <DeskActions
+                dense
+                symbols={filteredUniverse.map((s) => s.symbol)}
+                onExport={() =>
+                  exportPulseCsv(
+                    `aether-pulse-filtered-${tradingDate ?? "asof"}.csv`,
+                    filteredUniverse,
+                    retLabel
+                  )
+                }
+              />
+            </div>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <StripChip k="Industries matching" v={String(breadth.n)} />
-          <StripChip k="Advancers" v={String(breadth.adv)} />
-          <StripChip k="Decliners" v={String(breadth.dec)} />
-          <StripChip k="Avg Hot %" v={`${breadth.hotAvg.toFixed(1)}%`} />
-          <StripChip
-            k="Avg Median"
-            v={fmtPct(breadth.medAvg)}
-            tone={breadth.medAvg >= 0 ? "up" : "down"}
-          />
         </div>
 
         {error && <p className="text-sm text-down">{error}</p>}
         {loading && !rows.length && <DeskLoader label="Loading industries" />}
 
-        <div className="grid h-[calc(100vh-200px)] min-h-[420px] gap-3 lg:grid-cols-[140px_minmax(0,1.2fr)_minmax(380px,1.1fr)]">
+        <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[140px_minmax(0,1.2fr)_minmax(380px,1.1fr)]">
           <aside className="h-full overflow-y-auto rounded-xl border border-border bg-surface p-2">
-            <h2 className="px-2 py-2 text-sm font-semibold text-primary">Sectors</h2>
+            <h2 className="px-2 py-1.5 text-[12px] font-medium text-muted">Sectors</h2>
             <button
               type="button"
               onClick={() => setSectorFilter("all")}
               className={`mb-0.5 w-full rounded-md px-2 py-2 text-left text-[13px] font-medium ${
-                sectorFilter === "all" ? "is-selected-slab" : ""
+                sectorFilter === "all" ? "is-selected-slab" : "text-secondary"
               }`}
-              style={{
-                color: sectorFilter === "all" ? "var(--accent-ink)" : "var(--text-secondary)",
-              }}
             >
               All ({rows.length})
             </button>
             {sectors.map((s) => {
-              const n = rows.filter((r) => r.sector === s).length;
+              const group = rows.filter((r) => r.sector === s);
+              const n = group.length;
               const on = sectorFilter === s;
+              const med =
+                group.reduce((a, r) => a + (parseFloat(r.median_change_pct) || 0), 0) / Math.max(1, n);
               return (
                 <button
                   key={s}
                   type="button"
                   onClick={() => setSectorFilter(s)}
-                  className={`mb-0.5 w-full truncate rounded-md px-2 py-2 text-left text-[13px] font-medium ${
-                    on ? "is-selected-slab" : ""
+                  className={`mb-0.5 flex w-full items-center gap-2 truncate rounded-md px-2 py-2 text-left text-[13px] font-medium ${
+                    on ? "is-selected-slab" : "text-secondary"
                   }`}
-                  style={{
-                    color: on ? "var(--accent-ink)" : "var(--text-secondary)",
-                  }}
                   title={s}
                 >
-                  {s} ({n})
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                    style={{ background: wash(med) }}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 truncate">
+                    {s} ({n})
+                  </span>
                 </button>
               );
             })}
           </aside>
 
           <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface">
-            <div className="shrink-0 border-b border-border bg-surface px-3 py-2.5">
-              <h2 className="text-sm font-semibold text-primary">Industries</h2>
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+              <div className="min-w-0">
+                <h2 className="text-[13px] font-semibold">Industries</h2>
+                <p className="min-w-0 truncate font-data text-[11px] text-muted">
+                  {insight ? (
+                    <>
+                      {insight.industry} · hot {fmtPct(insight.hot_pct).replace("+", "")} ·{" "}
+                      {insight.hot_count}/{insight.stock_count} ·{" "}
+                      <span className={changeClass(insight.median_change_pct)}>{fmtPct(insight.median_change_pct)}</span>
+                    </>
+                  ) : (
+                    <>
+                      {breadth.n} · A {breadth.adv} / D {breadth.dec} · hot {breadth.hotAvg.toFixed(1)}%
+                    </>
+                  )}
+                </p>
+              </div>
+              <div className="flex overflow-hidden rounded-md border border-border">
+                <button
+                  type="button"
+                  title="Heat"
+                  onClick={() => setPane("heat")}
+                  className={`flex items-center justify-center px-2 py-1 ${pane === "heat" ? "is-selected-slab" : ""}`}
+                  style={pane === "heat" ? undefined : { color: "var(--text-secondary)" }}
+                >
+                  <IconGrid4 />
+                </button>
+                <button
+                  type="button"
+                  title="Table"
+                  onClick={() => setPane("table")}
+                  className={`flex items-center justify-center px-2 py-1 ${pane === "table" ? "is-selected-slab" : ""}`}
+                  style={pane === "table" ? undefined : { color: "var(--text-secondary)" }}
+                >
+                  <IconTable />
+                </button>
+              </div>
             </div>
             <div className="min-h-0 flex-1 overflow-auto">
-            <table className="desk-table">
+              {pane === "heat" ? (
+                <IndustryHeat
+                  rows={filtered}
+                  focus={focus?.industry ?? null}
+                  onPick={setSelected}
+                  onHover={setHover}
+                />
+              ) : (
+                <>
+                <table className="desk-table">
               <thead>
                 <tr>
-                  <th>#</th>
+                  {th("#", "rank")}
                   <th>Industry</th>
                   <th>Sector</th>
-                  <th className="num">Hot %</th>
-                  <th className="num">In / N</th>
-                  <th className="num">Median</th>
-                  <th className="num">Avg</th>
-                  <th className="num">Adv</th>
-                  <th className="num">Dec</th>
-                  <th className="num">Max</th>
+                  {th("Hot %", "hot_pct")}
+                  {th("In / N", "hot_count")}
+                  {th("Median", "median_change_pct")}
+                  {th("Avg", "avg_change_pct")}
+                  {th("Adv", "advancers")}
+                  {th("Dec", "decliners")}
+                  {th("Max", "max_return_pct")}
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((row) => {
+                {tableRows.map((row) => {
                   const on = focus?.industry === row.industry;
                   return (
                     <tr
@@ -412,6 +471,8 @@ export default function DeskPage() {
                 No industries match these filters.
               </p>
             )}
+                </>
+              )}
             </div>
           </section>
 
@@ -451,6 +512,62 @@ export default function DeskPage() {
   );
 }
 
+function wash(pct: number): string {
+  const t = Math.min(0.5, Math.abs(pct) / 8);
+  const ink = pct >= 0 ? "var(--up)" : "var(--down)";
+  return `color-mix(in srgb, ${ink} ${t * 100}%, var(--bg-surface))`;
+}
+
+function IndustryHeat({
+  rows,
+  focus,
+  onPick,
+  onHover,
+}: {
+  rows: IndustryDay[];
+  focus: string | null;
+  onPick: (row: IndustryDay) => void;
+  onHover: (name: string | null) => void;
+}) {
+  if (!rows.length) {
+    return <p className="py-10 text-center text-sm text-secondary">No industries match these filters.</p>;
+  }
+  return (
+    <div className="flex min-h-full flex-wrap content-start gap-1 p-2">
+      {rows.map((row) => {
+        const med = parseFloat(row.median_change_pct) || 0;
+        const on = focus === row.industry;
+        const weight = Math.max(2, Math.sqrt(Math.max(1, row.stock_count)));
+        return (
+          <button
+            key={row.industry}
+            type="button"
+            onClick={() => onPick(row)}
+            onMouseEnter={() => onHover(row.industry)}
+            onMouseLeave={() => onHover(null)}
+            className="flex min-h-[4.5rem] min-w-[7.5rem] flex-col justify-between rounded-lg px-2 py-1.5 text-left"
+            style={{
+              flex: `${weight} 1 ${weight * 18}px`,
+              background: wash(med),
+              boxShadow: on ? "inset 0 0 0 1.5px var(--text-primary)" : "inset 0 0 0 1px var(--border)",
+            }}
+          >
+            <span className="line-clamp-2 text-[12px] font-medium leading-tight tracking-tight">{row.industry}</span>
+            <span className="flex items-baseline justify-between gap-2">
+              <span className={`font-data text-[13px] font-semibold ${changeClass(row.median_change_pct)}`}>
+                {fmtPct(row.median_change_pct)}
+              </span>
+              <span className="font-data text-[10px] text-muted">
+                {row.hot_count}/{row.stock_count}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function FilterGroup({
   label,
   title,
@@ -461,37 +578,66 @@ function FilterGroup({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1">
-      <span
-        className="text-[11px] font-semibold uppercase tracking-wide text-secondary"
-        title={title}
-      >
-        {label}
-      </span>
+    <label className="flex items-center gap-1.5" title={title}>
+      <span className="text-[11px] text-muted">{label}</span>
       {children}
-    </div>
+    </label>
   );
 }
 
-function StripChip({
-  k,
-  v,
-  tone,
-}: {
-  k: string;
-  v: string;
-  tone?: "up" | "down";
-}) {
+const HOT_PRESETS = [5, 10, 15];
+
+function HotCutoff({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const preset = HOT_PRESETS.includes(value) ? String(value) : "custom";
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = () => {
+    const n = Number(draft);
+    if (!Number.isFinite(n)) {
+      setDraft(String(value));
+      return;
+    }
+    onChange(Math.max(0, Math.min(80, Math.round(n))));
+  };
+
   return (
-    <div className="rounded-md border border-border bg-surface px-2.5 py-1.5">
-      <span className="mr-1.5 text-[11px] text-secondary">{k}</span>
-      <span
-        className={`font-data text-[13px] font-semibold ${
-          tone === "up" ? "text-up" : tone === "down" ? "text-down" : ""
-        }`}
+    <div className="flex items-center gap-1">
+      <select
+        value={preset}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === "custom") {
+            onChange(HOT_PRESETS.includes(value) ? 3 : value);
+            return;
+          }
+          onChange(Number(v));
+        }}
+        className="rounded-md border border-border bg-page px-2 py-1.5 font-data text-[12px] text-primary"
       >
-        {v}
-      </span>
+        <option value="5">5%</option>
+        <option value="10">10%</option>
+        <option value="15">15%</option>
+        <option value="custom">Custom</option>
+      </select>
+      {preset === "custom" && (
+        <input
+          type="number"
+          min={0}
+          max={80}
+          step={1}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          }}
+          className="w-14 rounded-md border border-border bg-page px-1.5 py-1.5 font-data text-[12px] text-primary"
+          aria-label="Custom hot cutoff percent"
+        />
+      )}
     </div>
   );
 }
@@ -571,10 +717,7 @@ function PulseStockBlotter({
   const active = tabs.find((t) => t.id === tab) ?? tabs[0];
 
   return (
-    <section
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface"
-      style={tab === "drivers" ? { borderColor: "var(--accent-ink)" } : undefined}
-    >
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5">
         <div className="flex overflow-hidden rounded-md border border-border">
           {tabs.map((t) => {
@@ -587,9 +730,7 @@ function PulseStockBlotter({
                 className={`px-2.5 py-1 text-[12px] font-semibold ${
                   on ? "is-selected-slab" : ""
                 }`}
-                style={{
-                  color: on ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
+                style={on ? undefined : { color: "var(--text-secondary)" }}
               >
                 {t.label}
                 <span className="ml-1 font-data text-[10px] opacity-70">{t.rows.length}</span>
@@ -603,11 +744,8 @@ function PulseStockBlotter({
               type="button"
               title="Table"
               onClick={() => setView("table")}
-              className="flex items-center justify-center px-2 py-1"
-              style={{
-                background: view === "table" ? "var(--accent)" : "transparent",
-                color: view === "table" ? "var(--accent-ink)" : "var(--text-secondary)",
-              }}
+              className={`flex items-center justify-center px-2 py-1 ${view === "table" ? "is-selected-slab" : ""}`}
+              style={view === "table" ? undefined : { color: "var(--text-secondary)" }}
             >
               <IconTable />
             </button>
@@ -615,11 +753,8 @@ function PulseStockBlotter({
               type="button"
               title="Charts"
               onClick={() => setView("charts")}
-              className="flex items-center justify-center px-2 py-1"
-              style={{
-                background: view === "charts" ? "var(--accent)" : "transparent",
-                color: view === "charts" ? "var(--accent-ink)" : "var(--text-secondary)",
-              }}
+              className={`flex items-center justify-center px-2 py-1 ${view === "charts" ? "is-selected-slab" : ""}`}
+              style={view === "charts" ? undefined : { color: "var(--text-secondary)" }}
             >
               <IconCandles />
             </button>

@@ -1,24 +1,51 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChartTile } from "@/components/charts/ChartTile";
-import { DEFAULT_CHART_SETTINGS, loadChartSettings, saveChartSettings, type ChartSettings } from "@/components/charts/chartSettings";
-import { IconCollapse, IconExpand, IconGrid1, IconGrid2, IconGrid4, IconSettings } from "@/components/charts/LayoutIcons";
+import { ChartSettingsModal } from "@/components/charts/ChartSettingsModal";
+import {
+  CHART_SETTINGS_EVENT,
+  DEFAULT_CHART_SETTINGS,
+  loadChartSettings,
+  saveChartSettings,
+  type ChartSettings,
+  type ChartType,
+} from "@/components/charts/chartSettings";
+import {
+  IconArea,
+  IconBar,
+  IconCandles,
+  IconCollapse,
+  IconExpand,
+  IconGrid1,
+  IconGrid2,
+  IconGrid4,
+  IconLine,
+  IconSettings,
+} from "@/components/charts/LayoutIcons";
 import { loadIndicatorInstances, saveIndicatorInstances, type IndicatorInstance } from "@/components/charts/indicatorInstances";
 
 const PANES = [
-  { count: 1, icon: IconGrid1, colsClass: "grid-cols-1", title: "1 column" },
-  { count: 2, icon: IconGrid2, colsClass: "grid-cols-1 md:grid-cols-2", title: "2 columns" },
-  { count: 4, icon: IconGrid4, colsClass: "grid-cols-1 sm:grid-cols-2", title: "4 columns (2×2)" },
+  { count: 1, icon: IconGrid1, colsClass: "grid-cols-1", title: "1 chart" },
+  { count: 2, icon: IconGrid2, colsClass: "grid-cols-1 md:grid-cols-2", title: "2 charts" },
+  // 2 columns is what turns exactly 4 paged tiles into a 2x2 block (they
+  // wrap after the 2nd via normal grid auto-flow) -- both fullscreen and
+  // windowed page to exactly `count` items, so this is shared by both.
+  { count: 4, icon: IconGrid4, colsClass: "grid-cols-1 sm:grid-cols-2", title: "4 charts (2×2)" },
 ] as const;
 
-type BoolSettingKey = "volume" | "week52Lines" | "hoverTooltip";
+const RANGES = [
+  { sessions: 90, label: "3M" },
+  { sessions: 180, label: "6M" },
+  { sessions: 252, label: "1Y" },
+  { sessions: 756, label: "3Y" },
+] as const;
 
-const TOGGLES: { key: BoolSettingKey; label: string }[] = [
-  { key: "volume", label: "Volume" },
-  { key: "week52Lines", label: "52W high/low lines" },
-  { key: "hoverTooltip", label: "Hover OHLCV tooltip" },
+const TYPES: { type: ChartType; Icon: typeof IconCandles; title: string }[] = [
+  { type: "Candles", Icon: IconCandles, title: "Candles" },
+  { type: "Bar", Icon: IconBar, title: "Bar" },
+  { type: "Area", Icon: IconArea, title: "Area" },
+  { type: "Line", Icon: IconLine, title: "Line" },
 ];
 
 const pagerBtn =
@@ -29,31 +56,34 @@ function isTypingTarget(el: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || (el as HTMLElement | null)?.isContentEditable === true;
 }
 
-/** Two different views sharing one column-count picker and one settings
- * popover:
- *  - Normal (inline): every matching symbol, big tiles, scrollable, zoom
- *    OFF -- the wheel always scrolls the page, no matter where the cursor
- *    sits, since nothing on screen claims it.
- *  - Fullscreen: exactly N panes filling the screen (fixed, no scroll),
- *    zoom ON for all of them -- there's nothing else for the wheel to do
- *    within one page of N, so every visible chart can be interactive.
- *    Moving to the next/previous set of N is Prev/Next or Up/Down arrow
- *    keys, a separate input channel from the wheel. */
 export function ChartGrid({ items }: { items: { symbol: string; label?: string }[] }) {
   const [cols, setCols] = useState<1 | 2 | 4>(2);
   const [pageStart, setPageStart] = useState(0);
   const [settings, setSettings] = useState<ChartSettings>(DEFAULT_CHART_SETTINGS);
   const [instances, setInstances] = useState<IndicatorInstance[]>([]);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalTab, setModalTab] = useState<"symbol" | "indicators">("symbol");
   const [fullscreen, setFullscreen] = useState(false);
-  const settingsRef = useRef<HTMLDivElement | null>(null);
+  const [compareInput, setCompareInput] = useState("");
+  const [compareSymbol, setCompareSymbol] = useState<string | null>(null);
 
   useEffect(() => {
     const s = loadChartSettings();
     setSettings(s);
     setCols(s.defaultCols);
     setInstances(loadIndicatorInstances());
+    const onExt = (e: Event) => {
+      const next = (e as CustomEvent<ChartSettings>).detail;
+      if (next) setSettings(next);
+    };
+    window.addEventListener(CHART_SETTINGS_EVENT, onExt);
+    return () => window.removeEventListener(CHART_SETTINGS_EVENT, onExt);
   }, []);
+
+  function updateSettings(next: ChartSettings) {
+    setSettings(next);
+    saveChartSettings(next);
+  }
 
   function updateInstances(next: IndicatorInstance[]) {
     setInstances(next);
@@ -68,14 +98,6 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
   useEffect(() => {
     setPageStart((p) => Math.min(p, Math.max(0, items.length - 1)));
   }, [cols, items.length]);
-
-  useEffect(() => {
-    const onDoc = (e: MouseEvent) => {
-      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) setSettingsOpen(false);
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, []);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -105,21 +127,6 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullscreen, cols, items.length]);
 
-  function toggle(key: BoolSettingKey) {
-    const next = { ...settings, [key]: !settings[key] };
-    setSettings(next);
-    saveChartSettings(next);
-  }
-
-  function toggleIndicator(id: string) {
-    const next = {
-      ...settings,
-      indicators: settings.indicators.map((ind) => (ind.id === id ? { ...ind, visible: !ind.visible } : ind)),
-    };
-    setSettings(next);
-    saveChartSettings(next);
-  }
-
   function toggleFullscreen() {
     if (!fullscreen) {
       setFullscreen(true);
@@ -145,13 +152,83 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
   const from = items.length ? pageStart + 1 : 0;
   const to = Math.min(pageStart + cols, items.length);
 
+  const pill = (on: boolean) => (on ? "is-selected-slab" : "");
+
+  const openSettings = (tab: "symbol" | "indicators") => {
+    setModalTab(tab);
+    setModalOpen(true);
+  };
+
   const toolbar = (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-2 py-1.5">
-      <div className="flex items-center gap-2">
-        <span className="hidden text-[11px] text-muted sm:inline">
-          {fullscreen ? "Click a symbol name to open its full dossier · ↑/↓ to page" : "Click a symbol name to open its full dossier · scroll for more"}
-        </span>
-        {fullscreen && items.length > 0 && (
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className="flex overflow-hidden rounded-md border border-border">
+          {RANGES.map((r) => (
+            <button
+              key={r.sessions}
+              type="button"
+              onClick={() => updateSettings({ ...settings, defaultSessions: r.sessions })}
+              className={`px-2 py-1 font-data text-[11px] font-semibold ${pill(settings.defaultSessions === r.sessions)}`}
+              style={settings.defaultSessions === r.sessions ? undefined : { color: "var(--text-secondary)" }}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex overflow-hidden rounded-md border border-border">
+          {TYPES.map((t) => {
+            const Icon = t.Icon;
+            return (
+              <button
+                key={t.type}
+                type="button"
+                title={t.title}
+                aria-label={t.title}
+                onClick={() => updateSettings({ ...settings, chartType: t.type })}
+                className={`flex items-center justify-center px-2 py-1.5 ${pill(settings.chartType === t.type)}`}
+                style={settings.chartType === t.type ? undefined : { color: "var(--text-secondary)" }}
+              >
+                <Icon />
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={() => openSettings("indicators")}
+          className="rounded-md border border-border px-2.5 py-1 text-[12px] font-semibold text-secondary hover:text-primary"
+        >
+          Indicators
+        </button>
+        <form
+          className="flex items-center gap-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = compareInput.trim().toUpperCase();
+            setCompareSymbol(v || null);
+          }}
+        >
+          <input
+            type="text"
+            value={compareInput}
+            onChange={(e) => setCompareInput(e.target.value)}
+            placeholder="Compare…"
+            className="w-24 rounded-md border border-border bg-page px-1.5 py-1 font-data text-[11px] text-primary placeholder:text-muted"
+          />
+          {compareSymbol ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCompareSymbol(null);
+                setCompareInput("");
+              }}
+              className="text-[11px] font-semibold text-secondary hover:text-primary"
+            >
+              Clear
+            </button>
+          ) : null}
+        </form>
+        {items.length > 0 && (
           <span className="flex items-center gap-1.5">
             <button type="button" onClick={goPrev} disabled={from <= 1} className={pagerBtn}>
               ‹ Prev
@@ -175,59 +252,22 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
                 type="button"
                 title={l.title}
                 onClick={() => setCols(l.count)}
-                className="flex items-center justify-center px-2.5 py-1.5"
-                style={{
-                  background: cols === l.count ? "var(--accent)" : "transparent",
-                  color: cols === l.count ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
+                className={`flex items-center justify-center px-2.5 py-1.5 ${pill(cols === l.count)}`}
+                style={cols === l.count ? undefined : { color: "var(--text-secondary)" }}
               >
                 <Icon />
               </button>
             );
           })}
         </div>
-
-        <div className="relative" ref={settingsRef}>
-          <button
-            type="button"
-            title="Chart settings"
-            onClick={() => setSettingsOpen((v) => !v)}
-            className="flex items-center justify-center rounded-md border border-border px-2 py-1.5 text-secondary hover:text-primary"
-          >
-            <IconSettings />
-          </button>
-          {settingsOpen && (
-            <div className="absolute right-0 top-[calc(100%+4px)] z-20 w-60 rounded-lg border border-border bg-surface p-2 shadow-lg">
-              {settings.indicators.length > 0 && (
-                <>
-                  <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Indicators</p>
-                  {settings.indicators.map((ind) => (
-                    <label key={ind.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-[12px] hover:bg-hover">
-                      <input type="checkbox" checked={ind.visible} onChange={() => toggleIndicator(ind.id)} />
-                      <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: ind.color }} />
-                      {ind.type}
-                      {ind.length}
-                    </label>
-                  ))}
-                </>
-              )}
-              <p className="mb-1.5 mt-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Show on chart</p>
-              {TOGGLES.map((t) => (
-                <label key={t.key} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-[12px] hover:bg-hover">
-                  <input type="checkbox" checked={settings[t.key]} onChange={() => toggle(t.key)} />
-                  {t.label}
-                </label>
-              ))}
-              <Link
-                href="/settings/charts"
-                className="mt-1.5 block border-t border-border px-1 pt-1.5 text-[11px] font-semibold text-accent hover:underline"
-              >
-                Add indicators, colors, spacing →
-              </Link>
-            </div>
-          )}
-        </div>
-
+        <button
+          type="button"
+          title="Chart settings"
+          onClick={() => openSettings("symbol")}
+          className="flex items-center justify-center rounded-md border border-border px-2 py-1.5 text-secondary hover:text-primary"
+        >
+          <IconSettings />
+        </button>
         <button
           type="button"
           title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
@@ -240,57 +280,79 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
     </div>
   );
 
+  const tileProps = {
+    size: "lg" as const,
+    settings,
+    instances,
+    onInstancesChange: updateInstances,
+    onOpenAllSettings: () => openSettings("indicators"),
+    onToggleMa: (id: string) =>
+      updateSettings({
+        ...settings,
+        indicators: settings.indicators.map((ind) => (ind.id === id ? { ...ind, visible: !ind.visible } : ind)),
+      }),
+    compareSymbol,
+  };
+
   const grid = fullscreen ? (
     <div className={`grid min-h-0 flex-1 gap-2 p-2 ${pane.colsClass} ${cols === 4 ? "grid-rows-2" : "grid-rows-1"}`}>
       {pagedVisible.map((it) => (
-        <ChartTile
-          key={it.symbol}
-          symbol={it.symbol}
-          label={it.label}
-          size="lg"
-          settings={settings}
-          instances={instances}
-          onInstancesChange={updateInstances}
-          stretch
-          interactive
-        />
+        <ChartTile key={it.symbol} symbol={it.symbol} label={it.label} {...tileProps} stretch interactive />
       ))}
       {pagedVisible.length === 0 && (
         <p className="col-span-full self-center py-8 text-center text-[12px] text-muted">No matches to chart.</p>
       )}
     </div>
   ) : (
-    <div className={`grid min-h-0 flex-1 auto-rows-min gap-2 overflow-y-auto p-2 ${pane.colsClass}`}>
-      {items.map((it) => (
+    // Paged to exactly `cols` tiles, same as fullscreen (via pagedVisible +
+    // the Prev/Next pager above) -- not the old "whole result list, N per
+    // row" infinite scroll. overflow-y-auto + scrollbar-gutter is a fallback
+    // for short viewports where even one page of "lg" tiles doesn't fit;
+    // the reserved gutter keeps that scrollbar from overlapping the tiles.
+    <div
+      className={`grid min-h-0 flex-1 auto-rows-min gap-2 overflow-y-auto p-2 pr-3 ${pane.colsClass}`}
+      style={{ scrollbarGutter: "stable" }}
+    >
+      {pagedVisible.map((it) => (
         <ChartTile
           key={it.symbol}
           symbol={it.symbol}
           label={it.label}
-          size="lg"
-          settings={settings}
-          instances={instances}
-          onInstancesChange={updateInstances}
+          {...tileProps}
           interactive={false}
           onExpand={() => expandTo(it.symbol)}
         />
       ))}
-      {items.length === 0 && <p className="col-span-full py-8 text-center text-[12px] text-muted">No matches to chart.</p>}
+      {pagedVisible.length === 0 && (
+        <p className="col-span-full py-8 text-center text-[12px] text-muted">No matches to chart.</p>
+      )}
     </div>
+  );
+
+  const chrome = (
+    <>
+      {toolbar}
+      {grid}
+      {modalOpen && (
+        <ChartSettingsModal
+          settings={settings}
+          onSettingsChange={setSettings}
+          instances={instances}
+          onInstancesChange={updateInstances}
+          initialTab={modalTab}
+          onClose={() => setModalOpen(false)}
+        />
+      )}
+    </>
   );
 
   if (fullscreen) {
     return (
       <div className="fixed inset-0 z-999 flex flex-col" style={{ background: "var(--bg-page)" }}>
-        {toolbar}
-        {grid}
+        {chrome}
       </div>
     );
   }
 
-  return (
-    <div className="flex h-full flex-col">
-      {toolbar}
-      {grid}
-    </div>
-  );
+  return <div className="flex h-full flex-col">{chrome}</div>;
 }

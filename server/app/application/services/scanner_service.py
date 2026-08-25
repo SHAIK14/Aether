@@ -102,6 +102,7 @@ CLAUSE_IDS = frozenset(
         "acc_dis_min",
         "is_fno",
         "pledge_pct_max",
+        "public_pct_max",
         "pcr_min",
         "pcr_max",
         "fno_ban",
@@ -118,6 +119,7 @@ CLAUSE_IDS = frozenset(
         "vcp_ready",
         "vcp_contractions_min",
         "stage2_breakout_recent",
+        "ma",
     }
 )
 
@@ -221,6 +223,7 @@ class ScanHit:
     acc_dis: str | None = None
     is_fno: bool | None = None
     promoter_pledge_pct: Decimal | None = None
+    public_pct: Decimal | None = None
     pcr: Decimal | None = None
     fno_ban: bool | None = None
     inst_qoq_pp: Decimal | None = None
@@ -331,6 +334,18 @@ class ScannerService:
             industries=[ScanSlice(name=k[0], sector=k[1], count=n) for k, n in ind.most_common(16)],
             rows=hits[:limit],
         )
+
+    async def universe_rows(self, asof: date) -> tuple[list[tuple[UUID, dict]], dict[str, date | None]]:
+        """Public entry point for other services (e.g. group_rotation_service.py)
+        that want the same per-stock computation the scanner uses -- correct
+        adj_factor handling, RS, RVOL, multi-window returns -- without going
+        through scan clause matching. One source of truth for "what did this
+        stock do," rather than a second slightly-different aggregator."""
+        return await self._universe(asof)
+
+    async def close_map(self, day: date | None) -> dict[UUID, Decimal]:
+        """Public wrapper around _close_map for the same reuse reason."""
+        return await self._close_map(day)
 
     async def _on_or_before(self, target: date) -> date | None:
         return (
@@ -521,6 +536,8 @@ class ScannerService:
                         "vs50": vs50,
                         "vs200": vs200,
                         "vs150": vs150,
+                        "vs20": ((close / ema20) - Decimal(1)) * Decimal("100") if close and ema20 else None,
+                        "vs_ema50": ((close / ema50) - Decimal(1)) * Decimal("100") if close and ema50 else None,
                         "sma150": sma150,
                         "sma150_rising": bool(r.sma150_rising) if r.sma150_rising is not None else False,
                         "vcp_contractions": r.vcp_contractions or 0,
@@ -541,6 +558,7 @@ class ScannerService:
                         "bb_width_pct": _d(r.bb_width_pct),
                         "bb_squeeze": bool(r.bb_squeeze) if r.bb_squeeze is not None else False,
                         "vol": vol,
+                        "avg_vol20": int(v20) if v20 is not None else None,
                         "rvol": rvol,
                         "tv": tv,
                         "tv20": _d(r.tv20),
@@ -608,6 +626,7 @@ class ScannerService:
             out[sid] = {
                 "pledge_pct": _d(cur.promoter_pledge_pct),
                 "shp_promoter_pct": _d(cur.promoter_pct),
+                "public_pct": _d(cur.public_pct),
                 "inst_qoq_pp": inst_qoq,
                 "fii_holder_count": cur.fii_holder_count,
                 "dii_holder_count": cur.dii_holder_count,
@@ -992,6 +1011,8 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             return _ret_ok(row, v)
         case "band":
             return _band_ok(row, v)
+        case "ma":
+            return _ma_ok(row, v)
         case "growth":
             return _growth_ok(feat, v)
         case "streak":
@@ -1048,6 +1069,9 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             return bool(row.get("is_fno"))
         case "pledge_pct_max":
             p = feat.get("pledge_pct")
+            return p is not None and p <= Decimal(str(v or 0))
+        case "public_pct_max":
+            p = feat.get("public_pct")
             return p is not None and p <= Decimal(str(v or 0))
         case "pcr_min":
             p = feat.get("pcr")
@@ -1144,6 +1168,47 @@ def _ret_ok(row: dict, v) -> bool:
     a = _num(p[2])
     b = _num(p[3]) if len(p) > 3 else None
     return _cmp(got if isinstance(got, Decimal) or got is None else _d(got), p[1], a, b)
+
+
+# close vs MA as % (close/ma − 1)×100. TV "SMA below price" = close > MA = vs > 0.
+_MA_VS = {
+    ("sma", "50"): "vs50",
+    ("sma", "150"): "vs150",
+    ("sma", "200"): "vs200",
+    ("ema", "20"): "vs20",
+    ("ema", "50"): "vs_ema50",
+}
+
+
+def _ma_ok(row: dict, v) -> bool:
+    p = _parts(v)
+    if len(p) < 3:
+        return False
+    kind, period, op = p[0], p[1], p[2]
+    got = row.get(_MA_VS.get((kind, period), ""))
+    if got is None:
+        return False
+    if not isinstance(got, Decimal):
+        got = _d(got)
+    if got is None:
+        return False
+    if op == "below":
+        return got > 0
+    if op == "above":
+        return got < 0
+    a = _num(p[3]) if len(p) > 3 else None
+    b = _num(p[4]) if len(p) > 4 else None
+    if op == "below_pct" and a is not None and b is not None:
+        lo, hi = (a, b) if a <= b else (b, a)
+        return lo <= got <= hi
+    if op == "below_min" and a is not None:
+        return got >= a
+    if op == "above_pct" and a is not None and b is not None:
+        lo, hi = (a, b) if a <= b else (b, a)
+        return lo <= -got <= hi
+    if op == "above_min" and a is not None:
+        return -got >= a
+    return False
 
 
 def _band_ok(row: dict, v) -> bool:
@@ -1251,6 +1316,7 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         acc_dis=row.get("acc_dis"),
         is_fno=row.get("is_fno"),
         promoter_pledge_pct=feat.get("pledge_pct"),
+        public_pct=feat.get("public_pct"),
         pcr=feat.get("pcr"),
         fno_ban=feat.get("fno_ban"),
         inst_qoq_pp=feat.get("inst_qoq_pp"),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { InternalsDay } from "@/lib/api";
 
 type Hover = { i: number; x: number };
@@ -328,24 +328,40 @@ function pathFromNullable(vals: (number | null)[], xAt: (i: number) => number, y
 }
 
 export function SparkAd({ series, className }: { series: InternalsDay[]; className?: string }) {
-  const pts = useMemo(() => {
-    if (series.length < 2) return "";
+  const gradientId = useId();
+  const { line, area, endpoint } = useMemo(() => {
+    if (series.length < 2) return { line: "", area: "", endpoint: null as { x: number; y: number } | null };
     const ys = series.map((d) => d.ad_line);
     const lo = Math.min(...ys);
     const hi = Math.max(...ys);
     const span = hi - lo || 1;
-    return ys
-      .map((v, i) => {
-        const x = (i / (ys.length - 1)) * 120;
-        const y = 22 - ((v - lo) / span) * 20;
-        return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(" ");
+    const pts = ys.map((v, i) => ({
+      x: (i / (ys.length - 1)) * 120,
+      y: 22 - ((v - lo) / span) * 20,
+    }));
+    const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const last = pts[pts.length - 1];
+    const areaPath = `${linePath} L${last.x.toFixed(1)},24 L0,24 Z`;
+    return { line: linePath, area: areaPath, endpoint: last };
   }, [series]);
-  if (!pts) return null;
+  if (!line) return null;
+  // Neutral tone on purpose: this spark shows the multi-session A/D trend, a
+  // different metric from the up/down-colored headline number next to it —
+  // tinting it by its own trend read as a color clash against that number.
+  const tone = "var(--series-focus)";
   return (
     <svg viewBox="0 0 120 24" className={className} preserveAspectRatio="none">
-      <path d={pts} fill="none" stroke="var(--series-focus)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={tone} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={tone} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${gradientId})`} />
+      <path d={line} fill="none" stroke={tone} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      {endpoint && (
+        <circle cx={endpoint.x} cy={endpoint.y} r="1.8" fill="var(--bg-surface)" stroke={tone} strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+      )}
     </svg>
   );
 }

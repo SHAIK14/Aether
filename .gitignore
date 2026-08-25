@@ -26,6 +26,9 @@ data/raw/screener/
 *.parquet
 *.xlsx
 
+# DB backups — real data, never committed
+backups/
+
 # Editor
 .cursor/
 .idea/

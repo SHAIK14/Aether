@@ -7,6 +7,9 @@ pydantic>=2.10.0
 pydantic-settings>=2.6.0
 python-dotenv>=1.0.0
 httpx>=0.28.0
+redis>=5.2.0
+pyjwt[crypto]>=2.10.0
+mcp==1.29.0
 huggingface_hub>=0.26.0
 pyarrow>=18.0.0
 pandas>=2.2.0

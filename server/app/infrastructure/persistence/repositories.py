@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1505,3 +1505,21 @@ class SqlAlchemySyncRunRepository:
         run.status = SyncJobStatus.FAILED.value
         run.finished_at = func.now()
         run.error_message = error
+
+    async def reap_stale(self, *, older_than_minutes: int) -> int:
+        """Mark orphaned `running` rows as failed -- the process that owned them died
+        (container restart, laptop sleep killing Docker) without ever calling
+        complete_failed, which otherwise leaves them blocking retry logic forever."""
+        cutoff = func.now() - text(f"interval '{int(older_than_minutes)} minutes'")
+        stmt = (
+            update(SyncRunModel)
+            .where(SyncRunModel.status == SyncJobStatus.RUNNING.value)
+            .where(SyncRunModel.started_at < cutoff)
+            .values(
+                status=SyncJobStatus.FAILED.value,
+                finished_at=func.now(),
+                error_message="reaped: orphaned running row (process died mid-run)",
+            )
+        )
+        result = await self._session.execute(stmt)
+        return result.rowcount or 0

@@ -2,12 +2,11 @@
 
 type DeskLoaderProps = {
   label?: string;
-  /** page = viewport center · inline = compact · fill = stretch into parent */
   variant?: "page" | "inline" | "fill";
   className?: string;
 };
 
-/** Shared loader: charcoal Æ, one spin, no card. */
+/** Amicro-style morph bars — currentColor, no lime. */
 export function DeskLoader({
   label = "Loading",
   variant = "page",
@@ -21,15 +20,18 @@ export function DeskLoader({
         : "flex min-h-[calc(100vh-var(--header-h)-24px)] flex-col items-center justify-center gap-3";
 
   return (
-    <div className={`${shell} ${className}`} role="status" aria-live="polite" aria-busy="true">
-      <div className="desk-loader-mark" aria-hidden>
-        <span className="desk-loader-spin" />
-        <span className="desk-loader-core">Æ</span>
+    <div className={`${shell} ${className}`} aria-busy="true">
+      <div className="desk-morph" aria-hidden>
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
       </div>
-      <p className="font-data text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">
+      <p className="font-data text-[11px] font-semibold uppercase tracking-[0.18em] text-muted" aria-hidden>
         {label}
       </p>
-      <span className="sr-only">{label}</span>
+      <span className="sr-only" role="status" aria-live="polite">{label}</span>
     </div>
   );
 }

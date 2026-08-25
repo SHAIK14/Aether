@@ -8,13 +8,20 @@ This file adds Macro Economic Sector + Sector (~22) parents.
 from __future__ import annotations
 
 import csv
+import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 
 def _default_csv_path() -> Path:
-    # server/app/infrastructure/nse/taxonomy.py → repo root
+    override = os.environ.get("AETHER_CONFIG_DIR")
+    if override:
+        return Path(override) / "nse_taxonomy.csv"
+    # Local dev only: server/app/infrastructure/nse/taxonomy.py → repo root.
+    # Docker sets AETHER_CONFIG_DIR because its WORKDIR/app layout is one
+    # directory shallower (no server/ nesting) and config/ isn't in the
+    # build context at all -- see docker-compose.yml's config bind mount.
     return Path(__file__).resolve().parents[4] / "config" / "nse_taxonomy.csv"
 
 

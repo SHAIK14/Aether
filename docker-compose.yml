@@ -5,10 +5,13 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: aether
-      POSTGRES_PASSWORD: aether
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: aether
     ports:
-      - "5432:5432"
+      # localhost-only — the api container reaches this over the internal
+      # Docker network by hostname, it never needs the host port. This just
+      # lets you psql in from the VM itself for debugging.
+      - "127.0.0.1:5432:5432"
     volumes:
       - aether_pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -26,15 +29,29 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://aether:aether@postgres:5432/aether
+      DATABASE_URL: postgresql+asyncpg://aether:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/aether
       CORS_ORIGINS: http://localhost:3000
+      # No local override -- REDIS_URL comes straight from .env (Upstash).
+      # A local redis container previously shadowed it here; removed so the
+      # same Upstash instance is used in every environment, not just prod.
+      # ./config lives at the repo root, outside the `context: ./server`
+      # build, so it's never baked into the image -- mount it in and point
+      # taxonomy.py at it explicitly instead of relying on parent-dir math
+      # that only holds for the local (non-Docker) directory layout.
+      AETHER_CONFIG_DIR: /app/config
     ports:
-      - "8001:8001"
+      # localhost-only for now -- same reasoning as postgres above. The real
+      # public entry point will be Cloudflare Tunnel on the OCI VM, which
+      # connects out to cloudflared and never needs this port bound to
+      # 0.0.0.0. Binding wide open here just exposes it to the local LAN
+      # for no reason until that's actually wired up.
+      - "127.0.0.1:8001:8001"
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - ./data:/app/data:ro
+      - ./config:/app/config:ro
 
 volumes:
   aether_pg_data:

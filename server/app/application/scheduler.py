@@ -49,6 +49,7 @@ class DeskScheduler:
         self._delivery_lock = asyncio.Lock()
         self._universe_lock = asyncio.Lock()
         self._bse_lock = asyncio.Lock()
+        self._corp_lock = asyncio.Lock()
         self._stop = asyncio.Event()
 
     async def run_forever(self) -> None:
@@ -73,6 +74,7 @@ class DeskScheduler:
 
     async def tick(self) -> None:
         now = datetime.now(IST)
+        await self._reap_stale_runs()
         if self._eod_due(now) and not self._eod_lock.locked():
             asyncio.create_task(self._run_eod(now), name="sched-eod")
         if self._nse_window(now) and not self._nse_lock.locked():
@@ -87,6 +89,32 @@ class DeskScheduler:
             asyncio.create_task(self._run_universe(now), name="sched-universe")
         if self._bse_due(now) and not self._bse_lock.locked():
             asyncio.create_task(self._run_bse_results(now), name="sched-bse")
+        if self._corp_due(now) and not self._corp_lock.locked():
+            asyncio.create_task(self._run_corp_actions(now), name="sched-corp")
+
+    async def _reap_stale_runs(self) -> None:
+        """Mark `running` sync_runs rows whose owning process is clearly dead
+        (Docker restarted from under a sleeping laptop, container OOM, etc.) as
+        failed, so the age-based busy/cooling checks below and the catch-up
+        gates on the weekly jobs don't stay blind to a run that never finished."""
+        try:
+            engine, Session = await self._sessions()
+            try:
+                from app.infrastructure.persistence.repositories import SqlAlchemySyncRunRepository
+
+                async with Session() as session:
+                    # 360min matches the longest legitimate run (yahoo_fundamentals/
+                    # statements can take hours over ~2.4k symbols) -- long enough that
+                    # nothing real is still in flight, short enough that an orphaned row
+                    # doesn't sit blocking catch-up for days.
+                    reaped = await SqlAlchemySyncRunRepository(session).reap_stale(older_than_minutes=360)
+                    if reaped:
+                        await session.commit()
+                        log.warning("scheduler reaped %s stale running sync_runs rows", reaped)
+            finally:
+                await engine.dispose()
+        except Exception:
+            log.exception("scheduler stale-run reap failed")
 
     def _eod_due(self, now: datetime) -> bool:
         cutoff = _parse_hhmm(settings.scheduler_eod_after)
@@ -105,16 +133,28 @@ class DeskScheduler:
         return now.weekday() < 5 and (now.hour, now.minute) >= (cutoff.hour, cutoff.minute)
 
     def _mcap_due(self, now: datetime) -> bool:
-        # Sunday 06:00–18:00 IST
-        return now.weekday() == 6 and 6 <= now.hour < 18
+        # Daily 06:00-22:00 IST check window; actual weekly cadence comes from
+        # the "last success < 6 days ago" gate inside _run_yahoo_mcap, not from
+        # this being Sunday-only. A laptop that's asleep through Sunday's slot
+        # would otherwise wait a full extra week before this job is even tried.
+        return 6 <= now.hour < 22
 
     def _universe_due(self, now: datetime) -> bool:
-        # Sunday 05:00–06:00 IST — before mcap, so new listings get an mcap pull same day
-        return now.weekday() == 6 and now.hour == 5
+        # Same story as mcap: broad daily window, real cadence enforced by the
+        # staleness gate inside _run_universe. The old Sunday 05:00-06:00-only
+        # slot meant one missed hour of laptop-sleep = up to two weeks stale.
+        return 5 <= now.hour < 22
 
     def _statements_due(self, now: datetime) -> bool:
         # 1st–3rd of month, 07:00–18:00 IST — recent filers only
         return now.day <= 3 and 7 <= now.hour < 18
+
+    def _corp_due(self, now: datetime) -> bool:
+        # Own daily window, own lock, own job_type -- previously this ran nested
+        # inside _run_yahoo_mcap, so a Yahoo-side crash (e.g. the process getting
+        # killed mid-run by a sleeping laptop) silently took corp-actions ingestion
+        # down with it for the rest of the week. See _run_corp_actions.
+        return 6 <= now.hour < 22
 
     def _bse_due(self, now: datetime) -> bool:
         # Same window as NSE detection (08:00–23:00 IST) -- earnings-day
@@ -302,6 +342,12 @@ class DeskScheduler:
                         )
                     except Exception:
                         log.exception("scheduler fno-ban failed")
+                    try:
+                        from app.core.cache import flush_desk_cache
+
+                        await flush_desk_cache()
+                    except Exception:
+                        log.exception("scheduler desk cache flush failed")
             except Exception:
                 log.exception("scheduler EOD failed")
             finally:
@@ -588,24 +634,51 @@ class DeskScheduler:
                         )
                     except Exception:
                         log.exception("scheduler mcap audit failed")
-                    try:
-                        from app.application.services.corp_actions_service import CorpActionsService
-
-                        ca = await CorpActionsService(
-                            session,
-                            SqlAlchemySymbolRepository(session),
-                            SqlAlchemySyncRunRepository(session),
-                        ).ingest(from_year=date.today().year - 1)
-                        log.info(
-                            "scheduler corp actions actions=%s touched=%s rows=%s",
-                            ca.actions,
-                            ca.symbols_touched,
-                            ca.rows_updated,
-                        )
-                    except Exception:
-                        log.exception("scheduler corp actions ingest failed")
             except Exception:
                 log.exception("scheduler Yahoo mcap failed")
+            finally:
+                await engine.dispose()
+
+    async def _run_corp_actions(self, now: datetime) -> None:
+        """Splits/bonuses/rights/dividends -> adj_factor. Runs on its own lock and
+        job_type (decoupled from yahoo_fundamentals, see _corp_due) so a crash on
+        the Yahoo side can no longer take this down with it for a week."""
+        async with self._corp_lock:
+            engine, Session = await self._sessions()
+            try:
+                latest = await self._latest(Session, "corp_actions")
+                if self._busy_or_cooling(latest, now, fail_minutes=60, run_hours=2):
+                    return
+                finished = _aware(latest.finished_at) if latest else None
+                if (
+                    latest
+                    and latest.status == SyncJobStatus.SUCCESS.value
+                    and finished
+                    and now - finished.astimezone(IST) < timedelta(days=6)
+                ):
+                    return
+
+                from app.application.services.corp_actions_service import CorpActionsService
+                from app.infrastructure.persistence.repositories import (
+                    SqlAlchemySymbolRepository,
+                    SqlAlchemySyncRunRepository,
+                )
+
+                log.info("scheduler corp actions (weekly, decoupled from yahoo mcap)")
+                async with Session() as session:
+                    ca = await CorpActionsService(
+                        session,
+                        SqlAlchemySymbolRepository(session),
+                        SqlAlchemySyncRunRepository(session),
+                    ).ingest(from_year=date.today().year - 1)
+                    log.info(
+                        "scheduler corp actions actions=%s touched=%s rows=%s",
+                        ca.actions,
+                        ca.symbols_touched,
+                        ca.rows_updated,
+                    )
+            except Exception:
+                log.exception("scheduler corp actions failed")
             finally:
                 await engine.dispose()
 

@@ -154,11 +154,8 @@ export default function MoversPage() {
                 type="button"
                 title="Table"
                 onClick={() => setViewMode("table")}
-                className="flex items-center justify-center rounded-md px-2.5 py-1.5"
-                style={{
-                  background: viewMode === "table" ? "var(--accent)" : "transparent",
-                  color: viewMode === "table" ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
+                className={`flex items-center justify-center rounded-md px-2.5 py-1.5 ${viewMode === "table" ? "is-selected-slab" : ""}`}
+                style={viewMode === "table" ? undefined : { color: "var(--text-secondary)" }}
               >
                 <IconTable />
               </button>
@@ -166,11 +163,8 @@ export default function MoversPage() {
                 type="button"
                 title="Charts"
                 onClick={() => setViewMode("charts")}
-                className="flex items-center justify-center rounded-md px-2.5 py-1.5"
-                style={{
-                  background: viewMode === "charts" ? "var(--accent)" : "transparent",
-                  color: viewMode === "charts" ? "var(--accent-ink)" : "var(--text-secondary)",
-                }}
+                className={`flex items-center justify-center rounded-md px-2.5 py-1.5 ${viewMode === "charts" ? "is-selected-slab" : ""}`}
+                style={viewMode === "charts" ? undefined : { color: "var(--text-secondary)" }}
               >
                 <IconCandles />
               </button>

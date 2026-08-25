@@ -29,13 +29,13 @@ export function ScanChrome({
   return (
     <div className="flex items-center gap-1">
       {flash ? (
-        <span className="font-data mr-1 text-[11px] text-accent">{flash}</span>
+        <span className="font-data mr-1 text-[11px] text-secondary">{flash}</span>
       ) : dirty ? (
         <span className="font-data mr-1 text-[10px] text-muted">unsaved</span>
       ) : null}
       <IconBtn title={dirty ? "Save (unsaved changes)" : "Save"} onClick={onSave}>
         <IconSave />
-        {dirty && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" />}
+        {dirty && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary" />}
       </IconBtn>
       <IconBtn title="Save as a new scan" onClick={onSaveAs}>
         <IconSaveAs />

@@ -13,6 +13,7 @@ import {
   type StructureStock,
 } from "@/lib/api";
 import { downloadCsv } from "@/lib/exportDesk";
+import { deskParam } from "@/lib/deskQuery";
 import { changeClass, fmtDateShort, fmtPct } from "@/lib/format";
 
 type MaPeriod = 50 | 200;
@@ -78,11 +79,9 @@ function ScoreMeter({
             className="min-w-0 flex-1 rounded-[1px] transition-colors duration-200"
             style={{
               background: lit
-                ? on
-                  ? "var(--accent-ink)"
-                  : "var(--text-primary)"
+                ? "currentColor"
                 : on
-                  ? "rgba(0,0,0,0.14)"
+                  ? "color-mix(in srgb, currentColor 16%, transparent)"
                   : "var(--track)",
             }}
           />
@@ -108,6 +107,11 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [loadingSide, setLoadingSide] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const l = deskParam("lens");
+    if (l === "ma" || l === "rs" || l === "near52w") setLens(l);
+  }, []);
 
   const metric = scoreLabel(lens, maPeriod);
 
@@ -162,10 +166,13 @@ export default function AnalyticsPage() {
         setSectors(res.sectors);
         setTradingDate(res.trading_date);
 
+        const want = deskParam("sector");
         const keep =
-          selectedSector && res.sectors.some((s) => s.sector === selectedSector)
-            ? selectedSector
-            : res.sectors[0]?.sector ?? null;
+          want && res.sectors.some((s) => s.sector === want)
+            ? want
+            : selectedSector && res.sectors.some((s) => s.sector === selectedSector)
+              ? selectedSector
+              : res.sectors[0]?.sector ?? null;
 
         if (keep) {
           const industryKeep =
@@ -225,6 +232,37 @@ export default function AnalyticsPage() {
     }));
   }, [industries]);
 
+  type IndustryRow = (typeof industriesWithContrib)[number];
+  const [indSortKey, setIndSortKey] = useState<keyof IndustryRow>("score_pct");
+  const [indSortDir, setIndSortDir] = useState<1 | -1>(-1);
+
+  function sortIndBy(key: keyof IndustryRow) {
+    if (indSortKey === key) setIndSortDir((d) => (d === 1 ? -1 : 1));
+    else {
+      setIndSortKey(key);
+      setIndSortDir(-1);
+    }
+  }
+
+  const indTh = (label: string, key: keyof IndustryRow, title?: string) => (
+    <th className="num cursor-pointer select-none" onClick={() => sortIndBy(key)} title={title}>
+      {label}
+      {indSortKey === key ? (indSortDir === 1 ? " ↑" : " ↓") : ""}
+    </th>
+  );
+
+  const sortedIndustries = useMemo(() => {
+    const copy = [...industriesWithContrib];
+    copy.sort((a, b) => {
+      const av = a[indSortKey];
+      const bv = b[indSortKey];
+      const af = av == null ? -Infinity : typeof av === "number" ? av : parseFloat(String(av));
+      const bf = bv == null ? -Infinity : typeof bv === "number" ? bv : parseFloat(String(bv));
+      return (af - bf) * indSortDir;
+    });
+    return copy;
+  }, [industriesWithContrib, indSortKey, indSortDir]);
+
   const exportStocks = () => {
     downloadCsv(
       `aether-sector-stocks-${selectedSector ?? "none"}-${tradingDate ?? "asof"}.csv`,
@@ -258,18 +296,6 @@ export default function AnalyticsPage() {
   return (
     <AppShell dense>
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {tradingDate && (
-            <span className="font-data text-[12px] text-secondary">
-              As of {fmtDateShort(tradingDate)}
-            </span>
-          )}
-          <DeskActions
-            symbols={stocks.map((s) => s.symbol)}
-            onExport={exportStocks}
-          />
-        </div>
-
         <div className="rounded-xl border border-border bg-surface p-1">
           <div className="grid gap-1 sm:grid-cols-3">
             {LENSES.map((l) => {
@@ -281,19 +307,13 @@ export default function AnalyticsPage() {
                   onClick={() => setLens(l.id)}
                   title={l.blurb}
                   className={`rounded-lg px-3 py-2.5 text-left transition-colors ${
-                    on ? "is-selected-slab" : ""
+                    on ? "is-selected-slab" : "text-primary"
                   }`}
-                  style={{
-                    color: on ? "var(--accent-ink)" : "var(--text-primary)",
-                  }}
                 >
                   <div className="text-sm font-semibold">{l.label}</div>
                   <div
                     className="mt-0.5 text-[11px] leading-snug"
-                    style={{
-                      color: on ? "var(--accent-ink)" : "var(--text-secondary)",
-                      opacity: on ? 0.85 : 1,
-                    }}
+                    style={{ opacity: on ? 0.72 : 1, color: on ? "inherit" : "var(--text-secondary)" }}
                   >
                     {l.question}
                   </div>
@@ -372,11 +392,8 @@ export default function AnalyticsPage() {
                   type="button"
                   onClick={() => void reloadStocks(true)}
                   className={`rounded px-2.5 py-1 text-[12px] font-semibold ${
-                    hitsOnly ? "is-selected-slab" : ""
+                    hitsOnly ? "is-selected-slab" : "text-secondary"
                   }`}
-                  style={{
-                    color: hitsOnly ? "var(--accent-ink)" : "var(--text-secondary)",
-                  }}
                 >
                   Hits only
                 </button>
@@ -384,11 +401,8 @@ export default function AnalyticsPage() {
                   type="button"
                   onClick={() => void reloadStocks(false)}
                   className={`rounded px-2.5 py-1 text-[12px] font-semibold ${
-                    !hitsOnly ? "is-selected-slab" : ""
+                    !hitsOnly ? "is-selected-slab" : "text-secondary"
                   }`}
-                  style={{
-                    color: !hitsOnly ? "var(--accent-ink)" : "var(--text-secondary)",
-                  }}
                 >
                   All names
                 </button>
@@ -408,8 +422,11 @@ export default function AnalyticsPage() {
         ) : (
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
             <section className="flex max-h-[calc(100vh-260px)] flex-col overflow-hidden rounded-xl border border-border bg-surface">
-              <div className="shrink-0 border-b border-border px-4 py-2.5">
+              <div className="shrink-0 flex items-baseline justify-between border-b border-border px-4 py-2.5">
                 <h2 className="text-sm font-semibold text-primary">Sectors · {metric}</h2>
+                {tradingDate && (
+                  <span className="font-data text-[11px] text-muted">As of {fmtDateShort(tradingDate)}</span>
+                )}
               </div>
               <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
                 {sectors.map((s) => {
@@ -426,30 +443,30 @@ export default function AnalyticsPage() {
                       }`}
                     >
                       <div className="mb-1 flex items-center justify-between gap-2 text-sm">
-                        <span className="font-medium text-primary">{s.sector}</span>
-                        <span className="font-data font-semibold text-primary">
-                          {pct.toFixed(0)}%
-                        </span>
+                        <span className="font-medium">{s.sector}</span>
+                        <span className="font-data font-semibold">{pct.toFixed(0)}%</span>
                       </div>
                       <ScoreMeter pct={pct} active={active} />
-                      {/* Relative-to-leader — same ink family, no second accent */}
                       <div
                         className="mt-1 h-0.5 overflow-hidden rounded-full"
                         style={{
-                          background: active ? "rgba(0,0,0,0.12)" : "var(--track)",
+                          background: active
+                            ? "color-mix(in srgb, currentColor 16%, transparent)"
+                            : "var(--track)",
                         }}
                       >
                         <div
                           className="h-full rounded-full transition-[width] duration-300"
                           style={{
                             width: `${Math.max(2, vsLead)}%`,
-                            background: active
-                              ? "rgba(0,0,0,0.35)"
-                              : "var(--text-muted)",
+                            background: active ? "currentColor" : "var(--text-muted)",
                           }}
                         />
                       </div>
-                      <div className="mt-1 flex justify-between font-data text-[11px] text-secondary">
+                      <div
+                        className="mt-1 flex justify-between font-data text-[11px]"
+                        style={{ opacity: active ? 0.7 : 1, color: active ? "inherit" : "var(--text-secondary)" }}
+                      >
                         <span>
                           {s.hit_count}/{s.total} · {s.industry_count} industries
                         </span>
@@ -485,31 +502,6 @@ export default function AnalyticsPage() {
                       {metric} = heat inside industry · Contrib = share of sector hits
                     </p>
                   </div>
-                  <DeskActions
-                    symbols={industriesWithContrib.map((i) => i.industry)}
-                    onExport={() =>
-                      downloadCsv(
-                        `aether-industries-${selectedSector ?? "none"}.csv`,
-                        [
-                          "industry",
-                          "score_pct",
-                          "contrib_pct",
-                          "hit_count",
-                          "stock_count",
-                          "median_rs",
-                        ],
-                        industriesWithContrib.map((i) => [
-                          i.industry,
-                          i.score_pct,
-                          i.contrib_pct.toFixed(2),
-                          i.hit_count,
-                          i.stock_count,
-                          i.median_rs ?? "",
-                        ])
-                      )
-                    }
-                    dense
-                  />
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto">
                   {loadingSide && !industries.length ? (
@@ -519,27 +511,17 @@ export default function AnalyticsPage() {
                       <thead>
                         <tr>
                           <th>Industry</th>
-                          <th
-                            className="num"
-                            title="Share of names in this industry that pass the lens"
-                          >
-                            {metric}
-                          </th>
-                          <th
-                            className="num"
-                            title="This industry's hits as % of all hits in the sector"
-                          >
-                            Contrib
-                          </th>
+                          {indTh("" + metric, "score_pct", "Share of names in this industry that pass the lens")}
+                          {indTh("Contrib", "contrib_pct", "This industry's hits as % of all hits in the sector")}
                           <th className="w-24" title="Contrib as LED share">
                             Share
                           </th>
-                          <th className="num">n</th>
-                          <th className="num">RS</th>
+                          {indTh("n", "hit_count")}
+                          {indTh("RS", "median_rs")}
                         </tr>
                       </thead>
                       <tbody>
-                        {industriesWithContrib.map((i) => {
+                        {sortedIndustries.map((i) => {
                           const on = selectedIndustry === i.industry;
                           return (
                           <tr

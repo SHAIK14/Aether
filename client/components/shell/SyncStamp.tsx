@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import { api, type SyncJob } from "@/lib/api";
 
-const SHOW = new Set(["eod_prices", "nse_results", "nse_indices"]);
-
 function fmtIst(iso: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -19,25 +17,15 @@ function fmtIst(iso: string | null): string {
   });
 }
 
-function line(job: SyncJob): string {
-  if (job.status === "never") return `${job.label} —`;
-  if (job.status === "running") return `${job.label} …`;
-  if (job.status === "failed") return `${job.label} fail ${fmtIst(job.last_sync_at)}`;
-  return `${job.label} ${fmtIst(job.last_sync_at)}`;
-}
-
 export function SyncStamp() {
   const [jobs, setJobs] = useState<SyncJob[]>([]);
-  const [auto, setAuto] = useState(false);
 
   useEffect(() => {
     let on = true;
     const load = async () => {
       try {
         const res = await api.syncJobs();
-        if (!on) return;
-        setAuto(res.scheduler_enabled);
-        setJobs(res.jobs.filter((j) => SHOW.has(j.job_type)));
+        if (on) setJobs(res.jobs);
       } catch {
         if (on) setJobs([]);
       }
@@ -50,20 +38,20 @@ export function SyncStamp() {
     };
   }, []);
 
-  if (jobs.length === 0) return null;
+  const eod = jobs.find((j) => j.job_type === "eod_prices");
+  if (!eod?.last_sync_at) return null;
 
   const title = jobs
-    .map((j) => `${j.label}: ${j.status} ${j.last_sync_at ?? "never"}`)
+    .filter((j) => j.last_sync_at)
+    .map((j) => `${j.label}: ${fmtIst(j.last_sync_at)}`)
     .join("\n");
 
   return (
-    <div
-      className="hidden max-w-[220px] truncate font-mono text-[10px] leading-tight md:block"
-      style={{ color: "var(--text-muted)" }}
-      title={`${auto ? "Auto on" : "Auto off"}\n${title}`}
+    <span
+      className="hidden font-data text-[11px] text-muted md:inline"
+      title={title || undefined}
     >
-      {auto ? "auto · " : ""}
-      {jobs.map(line).join(" · ")}
-    </div>
+      {fmtIst(eod.last_sync_at)}
+    </span>
   );
 }

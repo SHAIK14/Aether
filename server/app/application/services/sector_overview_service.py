@@ -25,10 +25,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.application.services.sector_index_service import LEVEL_INDUSTRY, LEVEL_SECTOR
 from app.infrastructure.nse.taxonomy import get_nse_taxonomy
 from app.infrastructure.persistence.models import (
+    DailyMetricsModel,
     DailyPriceModel,
     SectorIndexModel,
     SymbolMetaModel,
 )
+
+# A/B = top two of our disclosed A-E accumulation/distribution rating
+# (65-session up-vs-down volume share, see daily_metrics_service.py) --
+# same "accumulation" cutoff the acc_dis_min scanner clause defaults to.
+ACC_DIS_STRONG = frozenset({"A", "B"})
 
 RSI_PERIOD = 14
 SCORE_WINDOWS = (5, 22)
@@ -55,6 +61,14 @@ class SectorOverviewRow:
     breadth_5d_total: int
     conviction_score_5d: float | None
     conviction_score_22d: float | None
+    avg_delivery_pct: float | None = None
+    acc_dis_ab_pct: float | None = None
+    acc_dis_rated: int = 0
+    # Where this sector's pe_median ranks against every other sector's pe_median
+    # *today* (0 = cheapest, 100 = most expensive) -- a relative read, not a
+    # historical one: we don't warehouse a PE time series per sector to compare
+    # against its own past, only the live snapshot symbol_meta already carries.
+    pe_percentile: float | None = None
 
 
 class SectorOverviewService:
@@ -76,6 +90,7 @@ class SectorOverviewService:
         symbol_ids = {sid for ids in member_map.values() for sid in ids}
         price_hist = await self._member_price_history(symbol_ids, asof)
         pe_map = await self._pe_map(symbol_ids)
+        snapshot = await self._member_snapshot(symbol_ids, asof)
 
         out: list[SectorOverviewRow] = []
         for sector, series in index_hist.items():
@@ -106,6 +121,11 @@ class SectorOverviewService:
             pes = [pe_map[sid] for sid in members if sid in pe_map and pe_map[sid] and pe_map[sid] > 0]
             pe_median = sorted(pes)[len(pes) // 2] if pes else None
 
+            delivs = [snapshot[sid]["deliv"] for sid in members if snapshot.get(sid, {}).get("deliv") is not None]
+            avg_deliv = sum(delivs) / len(delivs) if delivs else None
+            rated = [snapshot[sid]["acc_dis"] for sid in members if snapshot.get(sid, {}).get("acc_dis")]
+            ab_pct = (sum(1 for r in rated if r in ACC_DIS_STRONG) / len(rated) * 100) if rated else None
+
             out.append(
                 SectorOverviewRow(
                     sector=sector,
@@ -124,10 +144,13 @@ class SectorOverviewService:
                     breadth_5d_total=breadth_total,
                     conviction_score_5d=score_5d,
                     conviction_score_22d=score_22d,
+                    avg_delivery_pct=avg_deliv,
+                    acc_dis_ab_pct=ab_pct,
+                    acc_dis_rated=len(rated),
                 )
             )
         out.sort(key=lambda r: (r.conviction_score_5d is None, -(r.conviction_score_5d or 0)))
-        return out
+        return _with_pe_percentile(out)
 
     async def latest_date(self, level: str) -> date | None:
         from sqlalchemy import func
@@ -209,6 +232,49 @@ class SectorOverviewService:
             )
         ).all()
         return {sid: float(pe) for sid, pe in rows if pe is not None}
+
+    async def _member_snapshot(self, symbol_ids: set[UUID], asof: date) -> dict[UUID, dict]:
+        """Asof-day delivery% (daily_prices) and Acc/Dis rating (daily_metrics)
+        per member -- same fields the scanner's delivery_pct_min/acc_dis_min
+        clauses already trust, just rolled up to sector level here."""
+        if not symbol_ids:
+            return {}
+        out: dict[UUID, dict] = {}
+        deliv_rows = (
+            await self._session.execute(
+                select(DailyPriceModel.symbol_id, DailyPriceModel.delivery_pct)
+                .where(DailyPriceModel.symbol_id.in_(symbol_ids))
+                .where(DailyPriceModel.trading_date == asof)
+            )
+        ).all()
+        for sid, deliv in deliv_rows:
+            out.setdefault(sid, {})["deliv"] = float(deliv) if deliv is not None else None
+        acc_rows = (
+            await self._session.execute(
+                select(DailyMetricsModel.symbol_id, DailyMetricsModel.acc_dis)
+                .where(DailyMetricsModel.symbol_id.in_(symbol_ids))
+                .where(DailyMetricsModel.asof_date == asof)
+            )
+        ).all()
+        for sid, acc_dis in acc_rows:
+            out.setdefault(sid, {})["acc_dis"] = acc_dis
+        return out
+
+
+def _with_pe_percentile(rows: list[SectorOverviewRow]) -> list[SectorOverviewRow]:
+    """Rank each sector's pe_median against every other sector's pe_median in
+    this same snapshot -- 0 = cheapest, 100 = most expensive. Frozen dataclass,
+    so this rebuilds rows via replace() rather than mutating in place."""
+    from dataclasses import replace
+
+    priced = sorted((r.pe_median, i) for i, r in enumerate(rows) if r.pe_median is not None)
+    if len(priced) < 2:
+        return rows
+    percentile_by_index = {i: 100 * rank / (len(priced) - 1) for rank, (_pe, i) in enumerate(priced)}
+    return [
+        replace(r, pe_percentile=percentile_by_index[i]) if i in percentile_by_index else r
+        for i, r in enumerate(rows)
+    ]
 
 
 def _rsi(values: list[float], period: int) -> float | None:

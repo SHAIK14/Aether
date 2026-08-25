@@ -37,6 +37,7 @@ import { EpsRevenueTable } from "@/components/charts/EpsRevenueTable";
 import { IndicatorLegend } from "@/components/charts/IndicatorLegend";
 import { IndicatorSettingsModal } from "@/components/charts/IndicatorSettingsModal";
 import { paneIndexFor, paneKeyFor, type IndicatorInstance } from "@/components/charts/indicatorInstances";
+import { snapToBar, toPriceScaleMode } from "@/components/charts/chartScale";
 import { DrawingsPrimitive } from "@/components/charts/drawingPrimitive";
 import { loadDrawings, newDrawingId, saveDrawings, type Drawing, type DrawingPoint } from "@/components/charts/drawings";
 import { DrawToolbar, type DrawMode } from "@/components/charts/DrawToolbar";
@@ -107,6 +108,9 @@ export function ChartTile({
   stretch = false,
   interactive = true,
   onExpand,
+  onOpenAllSettings,
+  onToggleMa,
+  compareSymbol,
 }: {
   symbol: string;
   label?: string;
@@ -114,18 +118,23 @@ export function ChartTile({
   settings: ChartSettings;
   instances: IndicatorInstance[];
   onInstancesChange: (next: IndicatorInstance[]) => void;
+  onOpenAllSettings?: () => void;
+  onToggleMa?: (id: string) => void;
+  compareSymbol?: string | null;
   /** Fill the parent's height instead of a fixed px height -- used by the
    * pane layouts so each chart genuinely uses the available screen space. */
   stretch?: boolean;
-  /** Zoom/pan on or off. Off in scrollable grids (so the wheel always
-   * scrolls the page, no matter where the cursor is); on in the fixed
-   * exact-pane fullscreen layout, where nothing else needs the wheel. */
+  /** Click-to-draw tools (trendline/hline, DrawToolbar, select+drag) on or
+   * off. Zoom/pan is unconditional now (see handleScroll/handleScale below)
+   * -- this only gates drawing, which stays fullscreen-only so the small
+   * scrollable-grid tiles don't render draw UI. */
   interactive?: boolean;
   /** Shows a small expand icon in the header (non-interactive tiles only)
    * that jumps into single-chart Fullscreen focused on this symbol. */
   onExpand?: () => void;
 }) {
   const cfg = SIZE[size];
+  const lookback = settings.defaultSessions;
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
@@ -151,6 +160,11 @@ export function ChartTile({
   const [failed, setFailed] = useState(false);
   const [modalId, setModalId] = useState<string | null>(null);
   const [points, setPoints] = useState<PricePoint[]>([]);
+  const pointsRef = useRef<PricePoint[]>([]);
+  pointsRef.current = points;
+  const magnetRef = useRef(settings.magnetSnap);
+  magnetRef.current = settings.magnetSnap;
+  const compareSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const [priceHeight, setPriceHeight] = useState<number | null>(null);
   const [drawMode, setDrawMode] = useState<DrawMode>("none");
   const drawModeRef = useRef<DrawMode>("none");
@@ -337,10 +351,18 @@ export function ChartTile({
     const chart = createChart(el, {
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: text, panes: { separatorColor: border } },
       grid: { vertLines: { visible: settings.gridVertical }, horzLines: { visible: settings.gridHorizontal } },
-      rightPriceScale: { borderVisible: false, mode: settings.priceScaleLog ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal },
+      rightPriceScale: {
+        borderVisible: false,
+        mode: toPriceScaleMode(settings.priceScaleMode),
+        invertScale: settings.invertScale,
+      },
       timeScale: { borderVisible: false, timeVisible: false, rightOffset: settings.rightOffset },
-      handleScroll: interactive,
-      handleScale: interactive,
+      // Zoom/pan is always on, grid or fullscreen -- `interactive` below only
+      // gates click-to-draw/DrawToolbar. Hovering a tile and scrolling pans
+      // its time axis (ctrl+wheel/pinch zooms); to scroll the page itself,
+      // move off the chart canvas (gutters, header) or use the scrollbar.
+      handleScroll: true,
+      handleScale: true,
       crosshair: { mode: 0, horzLine: { visible: settings.crosshairHorizontal, labelVisible: settings.crosshairHorizontal } },
       autoSize: true,
     });
@@ -378,9 +400,12 @@ export function ChartTile({
     // stay a no-op rather than silently start a trendline.
     const onChartClick: Parameters<typeof chart.subscribeClick>[0] = (param) => {
       if (!interactive || drawModeRef.current === "none" || !param.point || param.time == null) return;
-      const price = priceSeries.coordinateToPrice(param.point.y);
-      if (price == null) return;
-      const time = Number(param.time);
+      const rawPrice = priceSeries.coordinateToPrice(param.point.y);
+      if (rawPrice == null) return;
+      const snapped = magnetRef.current
+        ? snapToBar(pointsRef.current, Number(param.time), rawPrice)
+        : { time: Number(param.time), price: rawPrice };
+      const { time, price } = snapped;
       if (drawModeRef.current === "hline") {
         addDrawing({ id: newDrawingId(), kind: "hline", color: drawColorRef.current, price });
         drawingsPrimitive.setPreview(null);
@@ -417,8 +442,13 @@ export function ChartTile({
         if (drawModeRef.current !== "trendline" || !pendingPointRef.current) drawingsPrimitive.setPreview(null);
         return;
       }
-      const price = priceSeries.coordinateToPrice(param.point.y);
-      if (price == null) return;
+      const rawPrice = priceSeries.coordinateToPrice(param.point.y);
+      if (rawPrice == null) return;
+      const snapped =
+        magnetRef.current && param.time != null
+          ? snapToBar(pointsRef.current, Number(param.time), rawPrice)
+          : { time: param.time != null ? Number(param.time) : 0, price: rawPrice };
+      const price = snapped.price;
       if (drawModeRef.current === "hline") {
         drawingsPrimitive.setPreview({ id: "preview", kind: "hline", color: drawColorRef.current, price });
         return;
@@ -428,7 +458,7 @@ export function ChartTile({
           id: "preview",
           kind: "trendline",
           color: drawColorRef.current,
-          points: [pendingPointRef.current, { time: Number(param.time), price }],
+          points: [pendingPointRef.current, { time: snapped.time, price }],
         });
       }
     });
@@ -471,10 +501,13 @@ export function ChartTile({
       const drag = dragRef.current;
       if (!drag) return;
       const { x, y } = mediaXY(e);
-      const price = priceSeries.coordinateToPrice(y);
-      if (price == null) return;
+      const rawPrice = priceSeries.coordinateToPrice(y);
+      if (rawPrice == null) return;
       const timeRaw = chart.timeScale().coordinateToTime(x);
-      const time = timeRaw != null ? Number(timeRaw) : null;
+      const timeGuess = timeRaw != null ? Number(timeRaw) : drag.grabTime ?? 0;
+      const snapped = magnetRef.current ? snapToBar(pointsRef.current, timeGuess, rawPrice) : { time: timeGuess, price: rawPrice };
+      const price = snapped.price;
+      const time = snapped.time;
 
       if (drag.part === "line" && drag.origPrice != null) {
         updateDrawing(drag.id, { price }, false);
@@ -496,7 +529,6 @@ export function ChartTile({
         );
         return;
       }
-      if (time == null) return;
       const target = liveDrawingsRef.current.find((d) => d.id === drag.id);
       if (!target || target.kind !== "trendline") return;
       if (drag.part === "start") {
@@ -566,7 +598,7 @@ export function ChartTile({
     }
 
     void api
-      .priceHistory(symbol, cfg.sessions)
+      .priceHistory(symbol, lookback)
       .then((r) => {
         if (cancelled) return;
         if (r.points.length === 0) {
@@ -794,7 +826,20 @@ export function ChartTile({
             });
           }
         }
-        chart.timeScale().fitContent();
+        // Not fitContent(): that always crams the *entire* fetched lookback
+        // (90/180/252/756 sessions, whatever the range button loaded) into
+        // whatever pixel width this tile has, so candles get thinner the
+        // more columns are on screen and the longer the range is -- the
+        // "compressed" look, independent of which range button is active.
+        // Show a fixed, legible slice of the most recent bars instead; pan
+        // (now on everywhere, see handleScroll/handleScale above) reveals
+        // the rest of what was actually fetched.
+        const total = r.points.length;
+        const visibleBars = Math.min(total, 70);
+        chart.timeScale().setVisibleLogicalRange({
+          from: total - visibleBars,
+          to: total - 1 + settings.rightOffset,
+        });
         setLoaded(true);
         setPoints(r.points);
         setPriceHeight(priceLikePaneHeight(chart));
@@ -827,9 +872,42 @@ export function ChartTile({
       bollingerUpperRef.current = null;
       bollingerMidRef.current = null;
       bollingerLowerRef.current = null;
+      compareSeriesRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, symbol, cfg.sessions, cfg.height, settings, interactive, ppvConfig]);
+  }, [visible, symbol, lookback, cfg.height, settings, interactive, ppvConfig]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !visible) return;
+    if (!compareSymbol) {
+      if (compareSeriesRef.current) {
+        safeRemoveSeries(chart, compareSeriesRef.current);
+        compareSeriesRef.current = null;
+      }
+      return;
+    }
+    let cancelled = false;
+    void api
+      .priceHistory(compareSymbol, lookback)
+      .then((r) => {
+        if (cancelled || !chartRef.current) return;
+        if (!compareSeriesRef.current) {
+          const focus = cssVar("--series-focus") || "#1a5cff";
+          compareSeriesRef.current = chartRef.current.addSeries(
+            LineSeries,
+            { color: focus, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, priceScaleId: "compare" },
+            0
+          );
+          chartRef.current.priceScale("compare").applyOptions({ mode: PriceScaleMode.Percentage, visible: false });
+        }
+        compareSeriesRef.current.setData(r.points.map((p) => ({ time: toTime(p.trading_date), value: parseFloat(p.close) })));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [compareSymbol, lookback, visible, settings, interactive]);
 
   // Simplified Alpha overlay -- same mechanism as the stock dossier chart
   // (see PriceChart.tsx for the full rationale): reuses the RS Line
@@ -872,7 +950,7 @@ export function ChartTile({
 
     let cancelled = false;
     void api
-      .rsLine(symbol, Math.min(cfg.sessions, 252), cfg2.benchmark)
+      .rsLine(symbol, Math.min(lookback, 252), cfg2.benchmark)
       .then((r) => {
         if (cancelled) return;
         const alpha = computeAlpha(
@@ -922,7 +1000,7 @@ export function ChartTile({
   }, [
     visible,
     symbol,
-    cfg.sessions,
+    lookback,
     interactive,
     paneKey,
     alphaConfig?.benchmark,
@@ -1168,7 +1246,17 @@ export function ChartTile({
           className="pointer-events-none absolute bottom-1 left-1 z-10 rounded bg-surface/90 px-1.5 py-0.5 font-data text-[10px]"
           style={{ display: "none" }}
         />
-        {(loaded || visible) && <IndicatorLegend instances={instances} onChange={onInstancesChange} onOpenSettings={setModalId} />}
+        {(loaded || visible) && (
+          <IndicatorLegend
+            instances={instances}
+            onChange={onInstancesChange}
+            onOpenSettings={setModalId}
+            maSlots={settings.indicators}
+            onToggleMa={onToggleMa}
+            onOpenAllSettings={onOpenAllSettings}
+            defaultCollapsed={!interactive}
+          />
+        )}
         {interactive && (
           <DrawToolbar
             mode={drawMode}
@@ -1233,6 +1321,7 @@ export function ChartTile({
           {settings.markerStage2 && <span style={{ color: "var(--up)" }}>▲ S2</span>}
           {settings.markerEarnings && <span style={{ color: "#2f6fed" }}>● Earnings</span>}
           {settings.markerCorpAction && <span style={{ color: "#8a8f98" }}>■ Corp action</span>}
+          {compareSymbol && <span style={{ color: "var(--series-focus)" }}>— {compareSymbol} (% compare)</span>}
         </div>
       )}
     </div>

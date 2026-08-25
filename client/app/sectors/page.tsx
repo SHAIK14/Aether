@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type SectorOverviewResponse, type SectorOverviewRow } from "@/lib/api";
+import { deskParam } from "@/lib/deskQuery";
 import { changeClass } from "@/lib/format";
 
 const LEVEL_LABEL: Record<string, string> = { sector: "Sector", industry: "Industry" };
@@ -42,6 +43,16 @@ export default function SectorIndicesPage() {
   const [methodHover, setMethodHover] = useState(false);
   const [sortKey, setSortKey] = useState<keyof SectorOverviewRow>("conviction_score_5d");
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
+  const [focusName, setFocusName] = useState<string | null>(null);
+  const focusRef = useRef<HTMLTableRowElement>(null);
+
+  useEffect(() => {
+    setFocusName(deskParam("name"));
+  }, []);
+
+  useEffect(() => {
+    focusRef.current?.scrollIntoView({ block: "center" });
+  }, [focusName, data]);
 
   useEffect(() => {
     let on = true;
@@ -156,9 +167,16 @@ export default function SectorIndicesPage() {
                   <th className="num">66D%</th>
                   <th className="num">RSI</th>
                   <th className="num">PE</th>
+                  <th className="num" title="This sector's PE rank vs every other sector today — 0 = cheapest, 100 = priciest">
+                    PE Pctl
+                  </th>
                   <th className="num">5D Turn (Cr)</th>
                   <th className="num">22D Turn (Cr)</th>
                   <th className="num">Surge%</th>
+                  <th className="num">Deliv%</th>
+                  <th className="num" title="% of rated constituents with our A/B accumulation rating">
+                    Acc A/B%
+                  </th>
                   <th className="num">Breadth 5D</th>
                   {th("Score 5D", "conviction_score_5d")}
                   {th("Score 22D", "conviction_score_22d")}
@@ -167,8 +185,13 @@ export default function SectorIndicesPage() {
               <tbody>
                 {rows.map((r) => {
                   const accel = isAccelerating(r);
+                  const on = focusName === r.sector;
                   return (
-                    <tr key={r.sector}>
+                    <tr
+                      key={r.sector}
+                      ref={on ? focusRef : undefined}
+                      className={on ? "selected" : undefined}
+                    >
                       <td className="max-w-40 truncate font-medium">
                         {r.sector}
                         {accel && (
@@ -196,6 +219,7 @@ export default function SectorIndicesPage() {
                       </td>
                       <td className="num font-data text-secondary">{n(r.rsi14, 1)}</td>
                       <td className="num font-data text-secondary">{n(r.pe_median, 1)}</td>
+                      <td className="num font-data text-muted">{n(r.pe_percentile, 0)}</td>
                       <td className="num font-data text-muted">{n(r.avg_turnover_5d_cr, 0)}</td>
                       <td className="num font-data text-muted">{n(r.avg_turnover_22d_cr, 0)}</td>
                       <td
@@ -205,10 +229,14 @@ export default function SectorIndicesPage() {
                       >
                         {pct(r.turnover_surge_pct, 1)}
                       </td>
+                      <td className="num font-data text-secondary">{n(r.avg_delivery_pct, 1)}</td>
+                      <td className="num font-data text-secondary" title={`${r.acc_dis_rated} rated`}>
+                        {n(r.acc_dis_ab_pct, 0)}
+                      </td>
                       <td className="num font-data text-secondary">
                         {r.breadth_5d_up}/{r.breadth_5d_total}
                       </td>
-                      <td className="num font-data font-semibold text-accent">{n(r.conviction_score_5d, 0)}</td>
+                      <td className="num font-data font-semibold text-primary">{n(r.conviction_score_5d, 0)}</td>
                       <td className="num font-data text-muted">{n(r.conviction_score_22d, 0)}</td>
                     </tr>
                   );

@@ -5,15 +5,19 @@ import {
   clauseCaption,
   encodeBand,
   encodeGrowth,
+  encodeMa,
   encodeRet,
   encodeStreak,
   LEGACY_LABEL,
+  MA_OPS,
+  MA_PERIODS,
   parsePipe,
+  WIDGETS,
   type ScanClause,
 } from "@/lib/scanAtoms";
 import { useScanTaxonomy } from "@/lib/scanTaxonomy";
 
-const sel = "bg-black/15 font-data text-[13px] outline-none";
+const sel = "bg-white/10 font-data text-[13px] outline-none";
 const inp = "w-14 bg-transparent font-data text-[14px] font-semibold outline-none";
 
 export function ClauseChip({
@@ -31,7 +35,7 @@ export function ClauseChip({
   return (
     <div
       className="flex items-center gap-1.5 rounded-md px-2 py-1.5"
-      style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+      style={{ background: "rgba(255,255,255,0.12)", color: "#f5f5f2" }}
     >
       {clause.id === "ret" && (
         <>
@@ -54,9 +58,56 @@ export function ClauseChip({
           <span className="text-[10px] opacity-60">%</span>
         </>
       )}
+      {clause.id === "ma" && (
+        <>
+          <select
+            value={p[0] ?? "sma"}
+            onChange={(e) => {
+              const k = e.target.value;
+              const next = MA_PERIODS[k] ?? ["50"];
+              const per = next.includes(p[1]) ? p[1] : next[0];
+              onVal(encodeMa(k, per, p[2] ?? "below", p[3] ?? "0", p[4] ?? "10"));
+            }}
+            className={sel}
+          >
+            <option value="sma">SMA</option>
+            <option value="ema">EMA</option>
+          </select>
+          <select
+            value={p[1] ?? "50"}
+            onChange={(e) => onVal(encodeMa(p[0] ?? "sma", e.target.value, p[2] ?? "below", p[3] ?? "0", p[4] ?? "10"))}
+            className={sel}
+          >
+            {(MA_PERIODS[p[0] ?? "sma"] ?? ["50"]).map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <select
+            value={p[2] ?? "below"}
+            onChange={(e) => onVal(encodeMa(p[0] ?? "sma", p[1] ?? "50", e.target.value, p[3] ?? "0", p[4] ?? "10"))}
+            className={sel}
+          >
+            {MA_OPS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
       {clause.id === "band" && (
         <>
-          <span className="text-[11px] font-semibold">{clauseCaption(clause).replace(/ [\d.].*$/, "")}</span>
+          <span className="text-[11px] font-semibold">
+            {p[0] === "from_high"
+              ? "% from 52W high"
+              : p[0] === "from_low"
+                ? "% from 52W low"
+                : p[0] === "float_pct"
+                  ? "Float"
+                  : (p[0] ?? "band").toUpperCase()}
+          </span>
           <input value={p[1] ?? ""} onChange={(e) => onVal(encodeBand(p[0] ?? "rs", e.target.value, p[2] ?? ""))} className={inp} />
           <span className="opacity-40">–</span>
           <input value={p[2] ?? ""} onChange={(e) => onVal(encodeBand(p[0] ?? "rs", p[1] ?? "0", e.target.value))} className={inp} />
@@ -120,9 +171,15 @@ export function ClauseChip({
           </select>
         </>
       )}
-      {clause.id !== "ret" && clause.id !== "band" && clause.id !== "growth" && clause.id !== "streak" && !isPick && (
+      {clause.id !== "ret" && clause.id !== "band" && clause.id !== "ma" && clause.id !== "growth" && clause.id !== "streak" && !isPick && (
         <>
-          <span className="text-[11px] font-semibold">{LEGACY_LABEL[clause.id] ?? clauseCaption(clause)}</span>
+          <span className="text-[11px] font-semibold">
+            {LEGACY_LABEL[clause.id] ??
+              WIDGETS.find((x) => x.kind === "min" && x.clause === clause.id)?.label ??
+              WIDGETS.find((x) => x.kind === "flag" && x.clause === clause.id)?.label ??
+              WIDGETS.find((x) => x.kind === "text" && x.clause === clause.id)?.label ??
+              clause.id}
+          </span>
           {typeof clause.value === "number" && <TinyNum value={clause.value} onCommit={onVal} />}
           {typeof clause.value === "string" && (
             <input value={clause.value} onChange={(e) => onVal(e.target.value)} className="w-20 bg-transparent text-[12px] font-semibold outline-none" />

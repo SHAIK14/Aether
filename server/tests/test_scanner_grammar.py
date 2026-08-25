@@ -50,6 +50,18 @@ def test_and_across_groups():
     assert groups_match([price, tape], _row(rs=40, above50=True), {}) is False
 
 
+def test_ma_below_price_is_close_above_ma():
+    g = ScanGroup(mode="all", clauses=[ScanClause("ma", "sma|50|below")])
+    assert groups_match([g], _row(vs50=Decimal("2")), {}) is True
+    assert groups_match([g], _row(vs50=Decimal("-1")), {}) is False
+
+
+def test_ma_below_pct_band():
+    g = ScanGroup(mode="all", clauses=[ScanClause("ma", "sma|50|below_pct|0|10")])
+    assert groups_match([g], _row(vs50=Decimal("4")), {}) is True
+    assert groups_match([g], _row(vs50=Decimal("15")), {}) is False
+
+
 def test_blank_string_clause_is_ignored():
     g = ScanGroup(mode="all", clauses=[ScanClause("rs_min", 80), ScanClause("sector", "  ")])
     assert groups_match([g], _row(rs=80), {}) is True

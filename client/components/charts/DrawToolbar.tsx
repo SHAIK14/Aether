@@ -26,17 +26,17 @@ export function DrawToolbar({
   hasDrawings: boolean;
 }) {
   const btn = (active: boolean) =>
-    `flex items-center justify-center rounded px-1.5 py-1 ${active ? "text-primary" : "text-muted hover:text-primary"}`;
+    `flex items-center justify-center rounded px-1.5 py-1 ${active ? "is-selected-slab" : "text-muted hover:text-primary"}`;
 
   return (
     <div className="pointer-events-auto absolute right-1 top-1 z-20 flex items-center gap-0.5 rounded bg-surface/85 px-1 py-0.5 backdrop-blur-sm">
-      <button type="button" title="Cursor (no drawing)" onClick={() => onModeChange("none")} className={btn(mode === "none")} style={mode === "none" ? { background: "var(--accent)", color: "var(--accent-ink)" } : undefined}>
+      <button type="button" title="Cursor (no drawing)" onClick={() => onModeChange("none")} className={btn(mode === "none")}>
         <IconCursor />
       </button>
-      <button type="button" title="Trendline — click a start point, then an end point" onClick={() => onModeChange("trendline")} className={btn(mode === "trendline")} style={mode === "trendline" ? { background: "var(--accent)", color: "var(--accent-ink)" } : undefined}>
+      <button type="button" title="Trendline — click a start point, then an end point" onClick={() => onModeChange("trendline")} className={btn(mode === "trendline")}>
         <IconTrendline />
       </button>
-      <button type="button" title="Horizontal ray — click a price" onClick={() => onModeChange("hline")} className={btn(mode === "hline")} style={mode === "hline" ? { background: "var(--accent)", color: "var(--accent-ink)" } : undefined}>
+      <button type="button" title="Horizontal ray — click a price" onClick={() => onModeChange("hline")} className={btn(mode === "hline")}>
         <IconHLine />
       </button>
       <label title="Drawing color" className="relative flex h-5.5 w-5.5 shrink-0 cursor-pointer items-center justify-center rounded">

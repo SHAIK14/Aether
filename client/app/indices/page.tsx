@@ -9,11 +9,12 @@ import { DeskLoader } from "@/components/ui/DeskLoader";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { api, type IndexMember, type IndexTapeRow } from "@/lib/api";
+import { deskParam } from "@/lib/deskQuery";
 import { downloadCsv } from "@/lib/exportDesk";
-import { changeClass, fmtPct, fmtPrice } from "@/lib/format";
+import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
 
 type Kind = "all" | "broad" | "sectoral" | "thematic";
-type WindowKey = "1d" | "1w" | "1m";
+type WindowKey = "1d" | "1w" | "1m" | "3m" | "6m" | "ytd";
 
 const KINDS: { id: Kind; label: string }[] = [
   { id: "broad", label: "Broad" },
@@ -21,6 +22,17 @@ const KINDS: { id: Kind; label: string }[] = [
   { id: "thematic", label: "Thematic" },
   { id: "all", label: "All" },
 ];
+
+const WINDOW_FIELD: Record<WindowKey, keyof IndexTapeRow> = {
+  "1d": "change_pct",
+  "1w": "chg_1w",
+  "1m": "chg_1m",
+  "3m": "chg_3m",
+  "6m": "chg_6m",
+  ytd: "chg_ytd",
+};
+
+type SortKey = keyof IndexTapeRow;
 
 export default function IndicesPage() {
   const [kind, setKind] = useState<Kind>("broad");
@@ -30,6 +42,8 @@ export default function IndicesPage() {
   const [selected, setSelected] = useState<IndexTapeRow | null>(null);
   const [members, setMembers] = useState<IndexMember[]>([]);
   const [memberView, setMemberView] = useState<"table" | "charts">("table");
+  const [sortKey, setSortKey] = useState<SortKey>("change_pct");
+  const [sortDir, setSortDir] = useState<1 | -1>(-1);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +57,11 @@ export default function IndicesPage() {
       setRows(res.rows);
       setAsof(res.asof);
       setSelected((prev) => {
+        const want = deskParam("code");
+        if (want) {
+          const hit = res.rows.find((r) => r.code === want);
+          if (hit) return hit;
+        }
         if (!prev) return res.rows[0] ?? null;
         return res.rows.find((r) => r.code === prev.code) ?? res.rows[0] ?? null;
       });
@@ -74,10 +93,38 @@ export default function IndicesPage() {
     };
   }, [selected?.code, selected?.members]);
 
-  const chg = (r: IndexTapeRow) =>
-    window === "1w" ? r.chg_1w : window === "1m" ? r.chg_1m : r.change_pct;
+  const chg = (r: IndexTapeRow) => r[WINDOW_FIELD[window]] as string | null;
 
   const leaders = useMemo(() => rows.filter((r) => num(chg(r)) != null).slice(0, 6), [rows, window]);
+
+  const sortedRows = useMemo(() => {
+    const copy = [...rows];
+    copy.sort((a, b) => {
+      const av = a[sortKey];
+      const bv = b[sortKey];
+      const af = av == null ? -Infinity : typeof av === "number" ? av : parseFloat(String(av));
+      const bf = bv == null ? -Infinity : typeof bv === "number" ? bv : parseFloat(String(bv));
+      return (Number.isFinite(af) ? af : -Infinity) < (Number.isFinite(bf) ? bf : -Infinity)
+        ? -sortDir
+        : sortDir;
+    });
+    return copy;
+  }, [rows, sortKey, sortDir]);
+
+  function sortBy(key: SortKey) {
+    if (sortKey === key) setSortDir((d) => (d === 1 ? -1 : 1));
+    else {
+      setSortKey(key);
+      setSortDir(-1);
+    }
+  }
+
+  const th = (label: string, key: SortKey) => (
+    <th className="num cursor-pointer select-none" onClick={() => sortBy(key)}>
+      {label}
+      {sortKey === key ? (sortDir === 1 ? " ↑" : " ↓") : ""}
+    </th>
+  );
 
   return (
     <AppShell dense>
@@ -103,7 +150,7 @@ export default function IndicesPage() {
             ))}
           </div>
           <div className="flex rounded-md border border-border p-0.5">
-            {(["1d", "1w", "1m"] as const).map((w) => (
+            {(["1d", "1w", "1m", "3m", "6m", "ytd"] as const).map((w) => (
               <button
                 key={w}
                 type="button"
@@ -160,8 +207,9 @@ export default function IndicesPage() {
               key={r.code}
               type="button"
               onClick={() => setSelected(r)}
-              className="rounded-lg border border-border bg-surface px-3 py-2 text-left"
-              style={selected?.code === r.code ? { borderColor: "var(--accent-ink)" } : undefined}
+              className={`rounded-lg border border-border bg-surface px-3 py-2 text-left ${
+                selected?.code === r.code ? "is-selected-slab border-transparent" : ""
+              }`}
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate text-[11px] font-semibold">{r.name}</span>
@@ -181,16 +229,22 @@ export default function IndicesPage() {
                   <tr>
                     <th>#</th>
                     <th>Index</th>
-                    <th className="num">Close</th>
-                    <th className="num">1D</th>
-                    <th className="num">1W</th>
-                    <th className="num">1M</th>
-                    <th className="num">PE</th>
-                    <th className="num">Names</th>
+                    {th("Close", "close")}
+                    {th("1D", "change_pct")}
+                    {th("1W", "chg_1w")}
+                    {th("1M", "chg_1m")}
+                    {th("3M", "chg_3m")}
+                    {th("6M", "chg_6m")}
+                    {th("YTD", "chg_ytd")}
+                    {th("Volume", "volume")}
+                    {th("Turnover (Cr)", "turnover_cr")}
+                    {th("PE", "pe")}
+                    {th("PB", "pb")}
+                    {th("Constituents", "members")}
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r, i) => (
+                  {sortedRows.map((r, i) => (
                     <tr
                       key={r.code}
                       onClick={() => setSelected(r)}
@@ -206,7 +260,17 @@ export default function IndicesPage() {
                       <td className={`num font-data ${changeClass(r.change_pct)}`}>{fmtPct(r.change_pct)}</td>
                       <td className={`num font-data ${changeClass(r.chg_1w)}`}>{fmtPct(r.chg_1w)}</td>
                       <td className={`num font-data ${changeClass(r.chg_1m)}`}>{fmtPct(r.chg_1m)}</td>
-                      <td className="num font-data text-muted">{r.pe ?? "—"}</td>
+                      <td className={`num font-data ${changeClass(r.chg_3m)}`}>{fmtPct(r.chg_3m)}</td>
+                      <td className={`num font-data ${changeClass(r.chg_6m)}`}>{fmtPct(r.chg_6m)}</td>
+                      <td className={`num font-data ${changeClass(r.chg_ytd)}`}>{fmtPct(r.chg_ytd)}</td>
+                      <td className="num font-data text-muted">
+                        {r.volume != null ? fmtVolume(r.volume) : "—"}
+                      </td>
+                      <td className="num font-data text-muted">
+                        {r.turnover_cr != null ? Number(r.turnover_cr).toLocaleString("en-IN", { maximumFractionDigits: 0 }) : "—"}
+                      </td>
+                      <td className="num font-data text-secondary">{r.pe ?? "—"}</td>
+                      <td className="num font-data text-secondary">{r.pb ?? "—"}</td>
                       <td className="num font-data">{r.members || "—"}</td>
                     </tr>
                   ))}
@@ -229,11 +293,8 @@ export default function IndicesPage() {
                     type="button"
                     title="Table"
                     onClick={() => setMemberView("table")}
-                    className="flex items-center justify-center px-2 py-1"
-                    style={{
-                      background: memberView === "table" ? "var(--accent)" : "transparent",
-                      color: memberView === "table" ? "var(--accent-ink)" : "var(--text-secondary)",
-                    }}
+                    className={`flex items-center justify-center px-2 py-1 ${memberView === "table" ? "is-selected-slab" : ""}`}
+                    style={memberView === "table" ? undefined : { color: "var(--text-secondary)" }}
                   >
                     <IconTable />
                   </button>
@@ -241,11 +302,8 @@ export default function IndicesPage() {
                     type="button"
                     title="Charts"
                     onClick={() => setMemberView("charts")}
-                    className="flex items-center justify-center px-2 py-1"
-                    style={{
-                      background: memberView === "charts" ? "var(--accent)" : "transparent",
-                      color: memberView === "charts" ? "var(--accent-ink)" : "var(--text-secondary)",
-                    }}
+                    className={`flex items-center justify-center px-2 py-1 ${memberView === "charts" ? "is-selected-slab" : ""}`}
+                    style={memberView === "charts" ? undefined : { color: "var(--text-secondary)" }}
                   >
                     <IconCandles />
                   </button>
