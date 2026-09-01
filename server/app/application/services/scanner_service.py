@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.cache import cache_get, cache_set
 
 from app.infrastructure.persistence.models import (
     DailyMetricsModel,
@@ -248,6 +252,9 @@ class ScanHit:
     vcp_ready: bool = False
     stage2_breakout_recent: bool = False
     stage2_days_since: int | None = None
+    conviction_5d: Decimal | None = None
+    conviction_22d: Decimal | None = None
+    conviction_accel: bool = False
 
 
 @dataclass(slots=True)
@@ -255,6 +262,13 @@ class ScanSlice:
     name: str
     count: int
     sector: str | None = None
+
+
+class _CompareSyms(BaseModel):
+    """Redis payload: the symbol set that matched a clause set at a past
+    metrics snapshot. Immutable history -> safe to cache indefinitely."""
+
+    symbols: list[str]
 
 
 @dataclass(slots=True)
@@ -267,6 +281,10 @@ class ScanResult:
     sectors: list[ScanSlice] = field(default_factory=list)
     industries: list[ScanSlice] = field(default_factory=list)
     rows: list[ScanHit] = field(default_factory=list)
+    # stocks that newly entered the screen vs `compare_asof` -- only when
+    # run() got compare_sessions_back
+    compare_asof: date | None = None
+    entered: list[ScanHit] = field(default_factory=list)
 
 
 class ScannerService:
@@ -285,55 +303,110 @@ class ScannerService:
         pairs = sorted({(r.industry, r.sector or "") for r in rows if r.industry})
         return sectors, list(pairs)
 
-    async def run(self, groups: list[ScanGroup], *, limit: int = 200, index: str | None = None) -> ScanResult:
+    async def run(
+        self,
+        groups: list[ScanGroup],
+        *,
+        limit: int = 200,
+        index: str | None = None,
+        compare_sessions_back: int | None = None,
+    ) -> ScanResult:
         flat = [c for g in groups for c in g.clauses]
         bad = [c.id for c in flat if c.id not in CLAUSE_IDS]
         if bad:
             raise ValueError(f"unknown clause: {', '.join(bad)}")
-        asof = (
-            await self._session.execute(select(func.max(DailyMetricsModel.asof_date)))
-        ).scalar_one_or_none()
-        if asof is None:
-            return ScanResult(asof=None, universe=0, hit_count=0, shown=0, windows={})
 
-        base, windows = await self._universe(asof)
+        # All metrics snapshots, newest first. daily_metrics carries only a
+        # rolling ~3 weeks, so the entered/exited compare is clamped to the
+        # oldest snapshot we actually have.
+        dates = (
+            await self._session.execute(
+                select(DailyMetricsModel.asof_date).distinct().order_by(DailyMetricsModel.asof_date.desc())
+            )
+        ).scalars().all()
+        if not dates:
+            return ScanResult(asof=None, universe=0, hit_count=0, shown=0, windows={})
+        asof = dates[0]
+
+        index_ids: set[UUID] | None = None
         if index:
             from app.infrastructure.persistence.models import IndexMemberModel
 
-            ids = set(
+            index_ids = set(
                 (
                     await self._session.execute(
                         select(IndexMemberModel.symbol_id).where(IndexMemberModel.code == index.upper())
                     )
                 ).scalars().all()
             )
-            if not ids:
+            if not index_ids:
                 raise ValueError(f"unknown index universe: {index}")
-            base = [(sid, row) for sid, row in base if sid in ids]
-        prints = await self._prints({sid for sid, _ in base})
-        shp = await self._shp({sid for sid, _ in base})
-        fno = await self._fno({sid for sid, _ in base})
-        insider = await self._insider({sid for sid, _ in base})
-        hits: list[ScanHit] = []
-        for sid, row in base:
-            feat = {**prints.get(sid, {}), **shp.get(sid, {}), **fno.get(sid, {}), **insider.get(sid, {})}
-            if not groups_match(groups, row, feat):
-                continue
-            hits.append(_hit(row, feat))
 
+        hits, universe, windows = await self._run_at(asof, groups, index_ids)
         hits.sort(key=lambda h: (-(h.rs_rating or -1), h.symbol))
+
+        compare_asof: date | None = None
+        entered: list[ScanHit] = []
+        if compare_sessions_back and compare_sessions_back > 0 and len(dates) > 1:
+            compare_asof = dates[min(compare_sessions_back, len(dates) - 1)]
+            # The compare snapshot + clause set is immutable history. Cache the
+            # matched symbol set so toggling the "NEW" lens isn't a permanent
+            # 2x scan cost -- only the first run for a given screen pays it.
+            gkey = hashlib.sha1(
+                "|".join(
+                    f"{g.mode}:" + ",".join(f"{c.id}={c.value}" for c in g.clauses) for g in groups
+                ).encode()
+            ).hexdigest()[:16]
+            ckey = f"aether:v1:scan_prev:{compare_asof}:{index or '-'}:{gkey}"
+            cached_syms = await cache_get(ckey, _CompareSyms)
+            if cached_syms is not None:
+                prev_syms = set(cached_syms.symbols)
+            else:
+                prev_hits, _, _ = await self._run_at(compare_asof, groups, index_ids)
+                prev_syms = {h.symbol for h in prev_hits}
+                await cache_set(ckey, _CompareSyms(symbols=sorted(prev_syms)))
+            entered = [h for h in hits if h.symbol not in prev_syms]
+
         sec = Counter(h.sector or "Unmapped" for h in hits)
         ind = Counter((h.industry or "Unmapped", h.sector or "Unmapped") for h in hits)
         return ScanResult(
             asof=asof,
-            universe=len(base),
+            universe=universe,
             hit_count=len(hits),
             shown=min(len(hits), limit),
             windows=windows,
             sectors=[ScanSlice(name=k, count=n) for k, n in sec.most_common(16)],
             industries=[ScanSlice(name=k[0], sector=k[1], count=n) for k, n in ind.most_common(16)],
             rows=hits[:limit],
+            compare_asof=compare_asof,
+            entered=entered[:limit],
         )
+
+    async def _run_at(
+        self,
+        asof: date,
+        groups: list[ScanGroup],
+        index_ids: set[UUID] | None,
+    ) -> tuple[list[ScanHit], int, dict[str, date | None]]:
+        """Evaluate the clause set against one metrics snapshot. `row` fields
+        (returns, RS, RVOL, SMAs, mcap, 52w) are as-of `asof`; the prints /
+        shareholding / F&O / insider `feat` fields are always latest -- fine
+        for the common entered/exited diff, a known caveat for clauses keyed
+        off those few flags."""
+        base, windows = await self._universe(asof)
+        if index_ids is not None:
+            base = [(sid, row) for sid, row in base if sid in index_ids]
+        sids = {sid for sid, _ in base}
+        prints = await self._prints(sids)
+        shp = await self._shp(sids)
+        fno = await self._fno(sids)
+        insider = await self._insider(sids)
+        hits: list[ScanHit] = []
+        for sid, row in base:
+            feat = {**prints.get(sid, {}), **shp.get(sid, {}), **fno.get(sid, {}), **insider.get(sid, {})}
+            if groups_match(groups, row, feat):
+                hits.append(_hit(row, feat))
+        return hits, len(base), windows
 
     async def universe_rows(self, asof: date) -> tuple[list[tuple[UUID, dict]], dict[str, date | None]]:
         """Public entry point for other services (e.g. group_rotation_service.py)
@@ -380,6 +453,9 @@ class ScannerService:
 
     async def _universe(self, asof: date) -> tuple[list[tuple[UUID, dict]], dict[str, date | None]]:
         start = asof - timedelta(days=365)
+        # Conviction score cutoffs — 22 and 5 trading sessions back.
+        conv_d22 = await self._session_back(asof, 22)
+        conv_d5 = await self._session_back(asof, 5)
         w_day = await self._session_back(asof, 5)
         m_day = await self._session_back(asof, 21)
         m3_day = await self._session_back(asof, 63)
@@ -416,6 +492,35 @@ class ScannerService:
             .where(DailyPriceModel.trading_date <= asof)
             .group_by(DailyPriceModel.symbol_id)
         ).subquery()
+        # Per-stock Conviction Score — same transparent formula as Sector
+        # Indices / Rotation Groups (sector_overview_service._conviction_score),
+        # single-stock case: sum over the trailing N sessions of
+        #   session_return_% x day's volume / N-session average volume
+        # = SUM(change_pct * volume) / AVG(volume) over that window.
+        conv = None
+        if conv_d22 is not None:
+            conv = (
+                select(
+                    DailyPriceModel.symbol_id.label("sid"),
+                    (
+                        func.sum(DailyPriceModel.change_pct * DailyPriceModel.volume)
+                        / func.nullif(func.avg(DailyPriceModel.volume), 0)
+                    ).label("c22"),
+                    (
+                        func.sum(DailyPriceModel.change_pct * DailyPriceModel.volume).filter(
+                            DailyPriceModel.trading_date > conv_d5
+                        )
+                        / func.nullif(
+                            func.avg(DailyPriceModel.volume).filter(DailyPriceModel.trading_date > conv_d5),
+                            0,
+                        )
+                    ).label("c5"),
+                )
+                .where(DailyPriceModel.trading_date > conv_d22)
+                .where(DailyPriceModel.trading_date <= asof)
+                .where(DailyPriceModel.change_pct.isnot(None))
+                .group_by(DailyPriceModel.symbol_id)
+            ).subquery()
         stmt = (
             select(
                 SymbolModel.id,
@@ -477,6 +582,10 @@ class ScannerService:
             .where(DailyMetricsModel.asof_date == asof)
             .where(SymbolModel.is_active.is_(True))
         )
+        if conv is not None:
+            stmt = stmt.add_columns(conv.c.c5, conv.c.c22).outerjoin(
+                conv, conv.c.sid == SymbolModel.id
+            )
         out: list[tuple[UUID, dict]] = []
         for r in (await self._session.execute(stmt)).all():
             close = _d(r.close)
@@ -508,6 +617,13 @@ class ScannerService:
                 (sma50 > sma150 > sma200) if sma50 is not None and sma150 is not None and sma200 is not None else None
             )
             vs150 = ((close / sma150) - Decimal(1)) * Decimal("100") if close and sma150 else None
+            conv5 = _d(getattr(r, "c5", None))
+            conv22 = _d(getattr(r, "c22", None))
+            conv_accel = (
+                conv5 is not None
+                and conv22 is not None
+                and (conv5 / Decimal(5)) > (conv22 / Decimal(22))
+            )
             out.append(
                 (
                     r.id,
@@ -582,6 +698,9 @@ class ScannerService:
                         "mcap_div": _d(r.mcap_divergence_pct),
                         "acc_dis": r.acc_dis,
                         "is_fno": bool(r.is_fno) if r.is_fno is not None else False,
+                        "conviction_5d": conv5,
+                        "conviction_22d": conv22,
+                        "conviction_accel": conv_accel,
                     },
                 )
             )
@@ -1326,4 +1445,7 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         max_pain_strike=feat.get("max_pain_strike"),
         fii_holder_count=feat.get("fii_holder_count"),
         dii_holder_count=feat.get("dii_holder_count"),
+        conviction_5d=row.get("conviction_5d"),
+        conviction_22d=row.get("conviction_22d"),
+        conviction_accel=bool(row.get("conviction_accel")),
     )

@@ -1676,7 +1676,12 @@ async def run_scanner(
         for g in raw
     ]
     try:
-        result = await ScannerService(session).run(groups, limit=body.limit, index=body.index)
+        result = await ScannerService(session).run(
+            groups,
+            limit=body.limit,
+            index=body.index,
+            compare_sessions_back=body.compare_sessions_back,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ScanRunResponse(
@@ -1688,6 +1693,8 @@ async def run_scanner(
         sectors=[ScanSliceSchema.model_validate(s, from_attributes=True) for s in result.sectors],
         industries=[ScanSliceSchema.model_validate(s, from_attributes=True) for s in result.industries],
         rows=[ScanHitSchema.model_validate(r, from_attributes=True) for r in result.rows],
+        compare_asof=result.compare_asof,
+        entered=[ScanHitSchema.model_validate(r, from_attributes=True) for r in result.entered],
     )
 
 

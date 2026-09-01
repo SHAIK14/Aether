@@ -584,7 +584,11 @@ export const api = {
     fetchApi<PriceHistoryResponse>(
       withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/price-history`, {
         sessions: String(sessions),
-      })
+      }),
+      undefined,
+      // EOD data — safe to cache for the session so scrolling a chart grid
+      // in/out of view (tiles virtualize) doesn't refetch every time.
+      { cached: true }
     ),
 
   quarterlySnapshot: (symbol: string, quarters = 5) =>
@@ -608,6 +612,8 @@ export const api = {
     groups: { mode: "all" | "any"; clauses: { id: string; value: number | boolean | string | null }[] }[];
     limit?: number;
     index?: string | null;
+    /** also diff the same clause set vs ~N trading sessions ago */
+    compare_sessions_back?: number | null;
   }) =>
     fetchApi<ScanRunResponse>("/api/v1/scanner/run", {
       method: "POST",
@@ -1130,6 +1136,9 @@ export type ScanHit = {
   vcp_ready?: boolean;
   stage2_breakout_recent?: boolean;
   stage2_days_since?: number | null;
+  conviction_5d?: string | null;
+  conviction_22d?: string | null;
+  conviction_accel?: boolean;
 };
 
 export type ScanTaxonomy = {
@@ -1152,6 +1161,10 @@ export type ScanRunResponse = {
   sectors: ScanSlice[];
   industries: ScanSlice[];
   rows: ScanHit[];
+  /** stocks that newly entered the screen vs compare_asof — only when
+   * compare_sessions_back was sent */
+  compare_asof: string | null;
+  entered: ScanHit[];
 };
 
 export type StockSearchResponse = {

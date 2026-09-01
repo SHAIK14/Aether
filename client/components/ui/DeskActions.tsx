@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { copyTickers } from "@/lib/exportDesk";
+import { copyTickers, tickerBatches } from "@/lib/exportDesk";
 
 function IconCopy({ className }: { className?: string }) {
   return (
@@ -49,14 +49,24 @@ export function DeskActions({
   symbols,
   onExport,
   dense,
+  selectedSymbols,
+  onExportSelected,
+  onClearSelection,
 }: {
   symbols: string[];
   onExport: () => void;
   dense?: boolean;
+  /** When a row/chart selection exists, this menu also drives it — a
+   * "Selected (N)" copy/export/clear block, shown only while N > 0. Replaces
+   * the old docked selection bar. */
+  selectedSymbols?: string[];
+  onExportSelected?: () => void;
+  onClearSelection?: () => void;
 }) {
+  const selCount = selectedSymbols?.length ?? 0;
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leave = useRef<number | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -108,8 +118,11 @@ export function DeskActions({
         title="Copy tickers or export CSV"
       >
         <IconTake />
-        {!dense && <span>{msg ?? "Copy / Export"}</span>}
+        {!dense && <span>{msg ?? (selCount > 0 ? `Copy / Export · ${selCount}` : "Copy / Export")}</span>}
         {dense && msg && <span className="font-data text-[10px]">{msg}</span>}
+        {dense && !msg && selCount > 0 && (
+          <span className="rounded-full bg-active-mark px-1.5 py-px font-data text-[10px] font-semibold text-white">{selCount}</span>
+        )}
       </button>
       {open && (
         <div
@@ -133,8 +146,40 @@ export function DeskActions({
             }}
           >
             <IconCopy />
-            Copy tickers
+            Copy {tickerBatches(symbols).length ? "all" : "tickers"}
           </button>
+          {tickerBatches(symbols).length > 0 && (
+            <>
+              <p className="px-2.5 pb-0.5 pt-1 font-data text-[9px] uppercase tracking-wider text-muted">
+                Batches of 30 · TradingView free
+              </p>
+              {tickerBatches(symbols).map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  role="menuitem"
+                  className={`${item} justify-between font-data`}
+                  onClick={async () => {
+                    try {
+                      const n = await copyTickers(b.symbols);
+                      flash(`Copied ${b.label}`);
+                      void n;
+                    } catch {
+                      flash("Copy failed");
+                    }
+                    setOpen(false);
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    <IconCopy />
+                    {b.label}
+                  </span>
+                  <span className="text-[10px] text-muted">{b.symbols.length}</span>
+                </button>
+              ))}
+              <div className="my-1 border-t border-border" />
+            </>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -150,6 +195,86 @@ export function DeskActions({
             <IconDownload />
             Export CSV
           </button>
+
+          {selCount > 0 && (
+            <>
+              <div className="my-1 border-t border-border" />
+              <p className="px-2.5 pb-0.5 pt-1 font-data text-[9px] uppercase tracking-wider text-muted">
+                Selected · {selCount}
+              </p>
+              <button
+                type="button"
+                role="menuitem"
+                className={item}
+                title="Copy the selected tickers as NSE:SYMBOL,… (TradingView)"
+                onClick={async () => {
+                  try {
+                    const n = await copyTickers(selectedSymbols ?? []);
+                    flash(n ? `Copied ${n}` : "Nothing to copy");
+                  } catch {
+                    flash("Copy failed");
+                  }
+                  setOpen(false);
+                }}
+              >
+                <IconCopy />
+                Copy selected ({selCount})
+              </button>
+              {tickerBatches(selectedSymbols ?? []).map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  role="menuitem"
+                  className={`${item} justify-between font-data`}
+                  onClick={async () => {
+                    try {
+                      await copyTickers(b.symbols);
+                      flash(`Copied ${b.label}`);
+                    } catch {
+                      flash("Copy failed");
+                    }
+                    setOpen(false);
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    <IconCopy />
+                    {b.label}
+                  </span>
+                  <span className="text-[10px] text-muted">{b.symbols.length}</span>
+                </button>
+              ))}
+              {onExportSelected && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={item}
+                  title="Download the selected rows as CSV"
+                  onClick={() => {
+                    onExportSelected();
+                    flash("CSV saved");
+                    setOpen(false);
+                  }}
+                >
+                  <IconDownload />
+                  Export selected ({selCount})
+                </button>
+              )}
+              {onClearSelection && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={item}
+                  onClick={() => {
+                    onClearSelection();
+                    setOpen(false);
+                  }}
+                >
+                  <IconTake />
+                  Clear selection
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>

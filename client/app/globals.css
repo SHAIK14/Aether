@@ -3,19 +3,19 @@
 /* v3 Contrast tokens — docs/UI_V3.md */
 :root,
 html[data-theme="light"] {
-  --bg-page: #f3f3f1;
+  --bg-page: #f6f7f8;
   --bg-surface: #ffffff;
-  --bg-hover: #ecece8;
+  --bg-hover: #eef0f2;
   /* Ink wash on white — never lime tint */
-  --bg-selected: #ecece8;
+  --bg-selected: #eef0f2;
   --select-surface-bg: var(--bg-hover);
   --select-surface-ring: transparent;
   --select-surface-fg: var(--text-primary);
-  --border: #d4d4d0;
-  --border-strong: #b8b8b4;
-  --text-primary: #121212;
-  --text-secondary: #4a4a46;
-  --text-muted: #5c5c58;
+  --border: #e3e5e8;
+  --border-strong: #cccfd3;
+  --text-primary: #10131a;
+  --text-secondary: #3d424b;
+  --text-muted: #565b64;
   --accent: #d6ff00;
   --accent-ink: #121212;
   --charcoal: #1a1a1a;
@@ -27,6 +27,8 @@ html[data-theme="light"] {
   --series-bench: #5c6570;
   --series-rs: #0f8a6b;
   --series-crosshair: color-mix(in srgb, #121212 35%, transparent);
+  --active-wash: #eef4fb;
+  --active-mark: #3f7fc0;
   --header-h: 64px;
   color-scheme: light;
 }
@@ -54,15 +56,20 @@ html[data-theme="dark"] {
   --series-bench: #9aa3ad;
   --series-rs: #3dd6b0;
   --series-crosshair: color-mix(in srgb, #f5f5f2 50%, transparent);
+  --active-wash: #16232e;
+  --active-mark: #6ba7e4;
   color-scheme: dark;
 }
 
 @theme inline {
+  --color-active-wash: var(--active-wash);
+  --color-active-mark: var(--active-mark);
   --color-page: var(--bg-page);
   --color-surface: var(--bg-surface);
   --color-hover: var(--bg-hover);
   --color-selected: var(--bg-selected);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-primary: var(--text-primary);
   --color-secondary: var(--text-secondary);
   --color-muted: var(--text-muted);
@@ -89,6 +96,36 @@ body {
   font-family: var(--font-body), system-ui, sans-serif;
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
+}
+
+/* One project focus ring for every keyboard-reachable control (better-accessibility). */
+:where(a, button, input, select, textarea, summary, [tabindex], [role="button"], [role="option"], [role="switch"], [role="checkbox"]):focus-visible {
+  outline: 2px solid var(--active-mark);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Thin, quiet scrollbars everywhere — no chunky OS chrome. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+  border: 2px solid var(--bg-surface);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
 }
 
 .font-data {
@@ -159,6 +196,76 @@ body {
 html[data-theme="dark"] .data-table tbody tr.selected td[data-pin="true"],
 html[data-theme="dark"] .desk-table tbody tr.selected td[data-pin="true"] {
   background: var(--text-primary) !important;
+}
+
+/* Column drag-reorder: drop indicator on the header being hovered */
+.desk-table th.col-dropzone {
+  box-shadow: inset 2px 0 0 var(--active-mark);
+}
+.desk-table th[draggable="true"] {
+  cursor: grab;
+}
+.desk-table th[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+/* Small enter for transient chips (e.g. the scan "NEW" lens badge). */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Indeterminate top progress bar — shown while a scan/refresh is in flight
+   even when stale results are still on screen (so a re-run never looks frozen). */
+@keyframes indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+/* Column resize: grab strip on the trailing edge of each header cell. The
+   table runs table-layout:fixed with a <colgroup>, so cells honour the width
+   exactly and long values (Sector, Name) ellipsis until the column is widened. */
+.desk-table th,
+.desk-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk-table th .col-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 3;
+}
+.desk-table th .col-resize::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 3px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+}
+.desk-table th:hover .col-resize::after {
+  background: var(--border-strong);
+}
+.desk-table th .col-resize:hover::after {
+  background: var(--active-mark);
 }
 
 /* Earnings blotter — denser desk, readable type */
@@ -269,11 +376,12 @@ html[data-theme="dark"] .desk-table tbody tr.selected .text-muted {
   color: var(--text-primary);
 }
 
-/* Header: one color — ink slab, page-colored type. No grey + black. */
+/* Header: soft raised surface for the active tab — not an ink slab.
+   The label keeps its normal ink colour; a hairline gives the pill an edge. */
 header .is-nav-active {
-  background: var(--text-primary);
-  color: var(--bg-page);
-  box-shadow: none;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 header .is-nav-active * {
@@ -286,15 +394,10 @@ header .is-nav-active * {
 .nav-dropdown {
   position: relative;
 }
+/* Trigger hover/open: colour only, no chip. */
 header .nav-dropdown:hover > .nav-trigger,
 header .nav-dropdown:focus-within > .nav-trigger {
-  background: var(--text-primary);
-  color: var(--bg-page);
-  box-shadow: none;
-}
-header .nav-dropdown:hover > .nav-trigger *,
-header .nav-dropdown:focus-within > .nav-trigger * {
-  color: inherit;
+  color: var(--text-primary);
 }
 .nav-panel {
   visibility: hidden;
@@ -314,12 +417,20 @@ header .nav-dropdown:focus-within > .nav-trigger * {
 @media (prefers-reduced-motion: reduce) {
   .nav-panel { transition: opacity 80ms linear, visibility 80ms; transform: none !important; }
 }
+/* Chevron: always visible but muted; flips up when the menu is open (shadcn). */
 .nav-caret {
-  transition: transform 150ms ease;
+  opacity: 0.5;
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .nav-dropdown:hover > .nav-trigger .nav-caret,
 .nav-dropdown:focus-within > .nav-trigger .nav-caret {
+  opacity: 0.9;
   transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-caret,
+  .nav-dropdown:hover > .nav-trigger .nav-caret,
+  .nav-dropdown:focus-within > .nav-trigger .nav-caret { transition: opacity 80ms linear; transform: none; }
 }
 
 /* Primary CTA on white — charcoal, not lime */

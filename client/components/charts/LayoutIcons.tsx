@@ -15,6 +15,16 @@ export function IconGrid2({ className }: { className?: string }) {
   );
 }
 
+export function IconGrid3({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.4">
+      <rect x="1.6" y="3" width="3.6" height="10" rx="0.9" />
+      <rect x="6.2" y="3" width="3.6" height="10" rx="0.9" />
+      <rect x="10.8" y="3" width="3.6" height="10" rx="0.9" />
+    </svg>
+  );
+}
+
 export function IconGrid4({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.4">
@@ -22,6 +32,18 @@ export function IconGrid4({ className }: { className?: string }) {
       <rect x="8.8" y="2.5" width="5.2" height="5" rx="0.8" />
       <rect x="2" y="8.5" width="5.2" height="5" rx="0.8" />
       <rect x="8.8" y="8.5" width="5.2" height="5" rx="0.8" />
+    </svg>
+  );
+}
+
+export function IconGrid5({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.1">
+      <rect x="1" y="3" width="2.4" height="10" rx="0.6" />
+      <rect x="3.9" y="3" width="2.4" height="10" rx="0.6" />
+      <rect x="6.8" y="3" width="2.4" height="10" rx="0.6" />
+      <rect x="9.7" y="3" width="2.4" height="10" rx="0.6" />
+      <rect x="12.6" y="3" width="2.4" height="10" rx="0.6" />
     </svg>
   );
 }

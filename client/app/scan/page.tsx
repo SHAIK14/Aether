@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ChartGrid } from "@/components/charts/ChartGrid";
 import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
@@ -9,23 +9,27 @@ import { DeskActions } from "@/components/ui/DeskActions";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type ScanHit, type ScanSlice } from "@/lib/api";
 import { downloadCsv } from "@/lib/exportDesk";
-import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
-import { ClauseChip } from "@/components/scan/ClauseChip";
-import { FilterBank } from "@/components/scan/FilterBank";
-import { FilterPalette } from "@/components/scan/FilterPalette";
 import { ScanChrome, useFlash } from "@/components/scan/ScanChrome";
 import { ScanOverview } from "@/components/scan/ScanOverview";
-import { ScanPicker } from "@/components/scan/ScanPicker";
-import { Tip } from "@/components/ui/Tip";
+import { ScreenSheet } from "@/components/scan/ScreenSheet";
+import { ColumnPicker } from "@/components/scan/ColumnPicker";
 import {
+  clauseCaption,
   clauseCount,
   emptyGroup,
   parsePipe,
-  stampWidget,
   type ScanClause,
   type ScanGroup,
 } from "@/lib/scanAtoms";
 import { PRESETS } from "@/lib/scanPresets";
+import {
+  aggregate,
+  COL_BY_KEY,
+  defaultColPrefs,
+  loadColPrefs,
+  saveColPrefs,
+  type ColPrefs,
+} from "@/lib/scanColumns";
 import {
   deleteScan,
   listScans,
@@ -35,20 +39,6 @@ import {
   type SavedScan,
 } from "@/lib/scanStore";
 
-type ColTab = "overview" | "performance" | "technicals" | "valuation" | "custom";
-
-const COL_SHOW: Record<Exclude<ColTab, "custom">, Set<string>> = {
-  overview: new Set(["symbol", "name", "close", "chg", "vol", "mcap", "sector"]),
-  performance: new Set(["symbol", "chg", "w", "m", "m3", "m6", "rs", "vs52"]),
-  technicals: new Set(["symbol", "close", "rs", "rvol", "deliv", "adr", "acc", "tv"]),
-  valuation: new Set(["symbol", "mcap", "pe", "beta", "sales", "pat", "opm", "roe", "roce"]),
-};
-
-function showCol(tab: ColTab, key: string) {
-  if (tab === "custom") return true;
-  return COL_SHOW[tab].has(key);
-}
-
 export default function ScanPage() {
   const [groups, setGroups] = useState<ScanGroup[]>([emptyGroup()]);
   const [focus, setFocus] = useState<string>("");
@@ -56,7 +46,7 @@ export default function ScanPage() {
   const [defaultId, setDefaultId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [name, setName] = useState("Untitled");
-  const [palette, setPalette] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [rows, setRows] = useState<ScanHit[]>([]);
   const [hits, setHits] = useState(0);
   const [shown, setShown] = useState(0);
@@ -65,6 +55,11 @@ export default function ScanPage() {
   const [windows, setWindows] = useState<Record<string, string | null>>({});
   const [sectors, setSectors] = useState<ScanSlice[]>([]);
   const [industries, setIndustries] = useState<ScanSlice[]>([]);
+  // "NEW entrants" lens: 0 = off, else trading sessions back (1 = 1D, 5 = 1W).
+  // When on, the results table is filtered to only the stocks that newly
+  // entered this screen since `compareAsof`.
+  const [newBack, setNewBack] = useState(0);
+  const [compareAsof, setCompareAsof] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" }>({ key: "rs", dir: "desc" });
   // Deliberately starts at the server-rendered default ("table") on every
   // render, client included -- reading window.location during the initial
@@ -73,13 +68,21 @@ export default function ScanPage() {
   // whole tree. The real URL-based restore happens in the mount effect below,
   // which only ever runs post-hydration.
   const [viewMode, setViewModeState] = useState<"table" | "charts">("table");
-  const [colTab, setColTab] = useState<"overview" | "performance" | "technicals" | "valuation" | "custom">("overview");
-  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [colPrefs, setColPrefsState] = useState<ColPrefs>(defaultColPrefs);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const setColPrefs = useCallback((p: ColPrefs) => {
+    setColPrefsState(p);
+    saveColPrefs(p);
+  }, []);
+  const cols = useMemo(
+    () => colPrefs.order.filter((k) => colPrefs.visible.includes(k)).map((k) => COL_BY_KEY[k]).filter(Boolean),
+    [colPrefs],
+  );
+  const dataCols = useMemo(() => cols.filter((c) => c.key !== "symbol"), [cols]);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("view") === "charts") {
       setViewModeState("charts");
-      setFiltersOpen(false);
     }
   }, []);
 
@@ -107,11 +110,17 @@ export default function ScanPage() {
     setActiveId(scan?.id ?? null);
     setSnap(fp(scan?.name ?? "Untitled", g));
     refreshList();
+    setColPrefsState(loadColPrefs());
     setHydrated(true);
     void api.indexUniverses().then((r) => setUniverses(r.universes)).catch(() => setUniverses([]));
-    const open = () => setPalette(true);
-    document.addEventListener("aether-scan-palette", open);
-    return () => document.removeEventListener("aether-scan-palette", open);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSheetOpen((v) => !v);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   const refreshList = () => {
@@ -120,7 +129,12 @@ export default function ScanPage() {
     setDefaultId(s.defaultId);
   };
 
+  // Only the newest in-flight scan may write state — rapid filter / NEW-lens
+  // toggles otherwise let a slow earlier response (or its error) clobber the
+  // latest result.
+  const runSeq = useRef(0);
   const run = useCallback(async (next: ScanGroup[]) => {
+    const seq = ++runSeq.current;
     setLoading(true);
     setError(null);
     try {
@@ -128,8 +142,11 @@ export default function ScanPage() {
         groups: next.map((g) => ({ mode: g.mode, clauses: g.clauses })),
         limit: 500,
         index: index || null,
+        compare_sessions_back: newBack || undefined,
       });
-      setRows(res.rows);
+      if (seq !== runSeq.current) return;
+      // "NEW" lens on -> the table IS the list of fresh entrants; off -> full screen.
+      setRows(newBack ? res.entered ?? [] : res.rows);
       setHits(res.hit_count);
       setShown(res.shown);
       setUniverse(res.universe);
@@ -137,7 +154,9 @@ export default function ScanPage() {
       setWindows(res.windows ?? {});
       setSectors(res.sectors ?? []);
       setIndustries(res.industries ?? []);
+      setCompareAsof(res.compare_asof ?? null);
     } catch {
+      if (seq !== runSeq.current) return;
       setError("Scan failed. Is the API up?");
       setRows([]);
       setHits(0);
@@ -145,21 +164,15 @@ export default function ScanPage() {
       setSectors([]);
       setIndustries([]);
     } finally {
-      setLoading(false);
+      if (seq === runSeq.current) setLoading(false);
     }
-  }, [index]);
+  }, [index, newBack]);
 
   useEffect(() => {
     if (!hydrated) return;
     const t = window.setTimeout(() => void run(groups), 220);
     return () => window.clearTimeout(t);
   }, [groups, run, hydrated, index]);
-
-  const on = useMemo(() => {
-    const s = new Set<string>();
-    for (const g of groups) for (const c of g.clauses) s.add(c.id);
-    return s;
-  }, [groups]);
 
   const addClause = (clause: ScanClause) => {
     const flag = ["above_ema20", "above_ema50", "above_sma50", "above_sma200", "ma_stack", "new_52w", "no_circuit", "turnaround", "accel_sales", "accel_eps", "accel_opm", "year_eps_up", "latest_q", "fcf_pos"].includes(clause.id);
@@ -195,23 +208,6 @@ export default function ScanPage() {
     setGroups((cur) =>
       cur.map((g) => (g.id === gid ? { ...g, clauses: g.clauses.filter((c) => (c.uid ?? c.id) !== key) } : g))
     );
-  };
-
-  const setMode = (gid: string, mode: "all" | "any") => {
-    setGroups((cur) => cur.map((g) => (g.id === gid ? { ...g, mode } : g)));
-  };
-
-  const addGroup = () => {
-    const g = emptyGroup();
-    setGroups((cur) => [...cur, g]);
-    setFocus(g.id);
-  };
-
-  const dropGroup = (gid: string) => {
-    setGroups((cur) => {
-      const next = cur.filter((g) => g.id !== gid);
-      return next.length ? next : [emptyGroup()];
-    });
   };
 
   const openPreset = (id: string) => {
@@ -275,7 +271,6 @@ export default function ScanPage() {
     show("Deleted");
   };
 
-  const printHits = rows.filter((r) => r.sales_yoy != null || r.roe != null).length;
   const dirty = fp(name, groups) !== snap;
 
   const view = useMemo(() => {
@@ -337,6 +332,10 @@ export default function ScanPage() {
           return num(r.roe);
         case "roce":
           return num(r.roce);
+        case "conv22":
+          return num(r.conviction_22d);
+        case "conv5":
+          return num(r.conviction_5d);
         case "sector":
           return r.sector;
         default:
@@ -360,515 +359,462 @@ export default function ScanPage() {
   const clickSort = (key: string) => {
     setSort((s) => (s.key === key ? { key, dir: s.dir === "desc" ? "asc" : "desc" } : { key, dir: "desc" }));
   };
+  const sortChanged = sort.key !== "rs" || sort.dir !== "desc";
 
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
   useEffect(() => {
     setPage(0);
+    setSelected(new Set());
   }, [rows, sort]);
+
+  const filterSummary = useMemo(
+    () => groups.flatMap((g) => g.clauses).map(clauseCaption).join(" · "),
+    [groups],
+  );
+  const toggleRow = useCallback((sym: string) => {
+    setSelected((s) => {
+      const n = new Set(s);
+      n.has(sym) ? n.delete(sym) : n.add(sym);
+      return n;
+    });
+  }, []);
+
+  const [dragCol, setDragCol] = useState<string | null>(null);
+  const [overCol, setOverCol] = useState<string | null>(null);
+
+  // Per-column width overrides for the fixed-layout results table. Persisted;
+  // double-click a resize handle to clear one back to its default.
+  const [colw, setColw] = useState<Record<string, number>>({});
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("aether.scan.colw.v1");
+      if (raw) setColw(JSON.parse(raw) as Record<string, number>);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const persistColw = (next: Record<string, number>) => {
+    try {
+      localStorage.setItem("aether.scan.colw.v1", JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
+  const colWidth = useCallback(
+    (key: string) => {
+      if (colw[key] != null) return colw[key];
+      if (key === "symbol") return 176;
+      const c = COL_BY_KEY[key];
+      return c?.w ?? (c?.num ? 82 : 128);
+    },
+    [colw],
+  );
+  const startResize = (key: string, e: ReactPointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const th = (e.currentTarget as HTMLElement).closest("th");
+    const startW = th?.getBoundingClientRect().width ?? colWidth(key);
+    const move = (ev: PointerEvent) => {
+      const w = Math.max(48, Math.round(startW + (ev.clientX - startX)));
+      setColw((c) => ({ ...c, [key]: w }));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setColw((c) => {
+        persistColw(c);
+        return c;
+      });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  const resetWidth = (key: string) =>
+    setColw((c) => {
+      const n = { ...c };
+      delete n[key];
+      persistColw(n);
+      return n;
+    });
+  const reorderCol = useCallback(
+    (from: string, to: string) => {
+      if (from === to) return;
+      setColPrefs((() => {
+        const order = [...colPrefs.order];
+        const fi = order.indexOf(from);
+        const ti = order.indexOf(to);
+        if (fi < 0 || ti < 0) return colPrefs;
+        order.splice(fi, 1);
+        order.splice(order.indexOf(to) + (fi < ti ? 1 : 0), 0, from);
+        return { order, visible: order.filter((k) => colPrefs.visible.includes(k)) };
+      })());
+    },
+    [colPrefs, setColPrefs],
+  );
   const pageCount = Math.max(1, Math.ceil(view.length / pageSize));
   const pageClamped = Math.min(page, pageCount - 1);
   const pageRows = view.slice(pageClamped * pageSize, pageClamped * pageSize + pageSize);
 
   return (
-    <AppShell dense>
-      <FilterPalette
-        open={palette}
-        onClose={() => setPalette(false)}
-        onPick={(w) => addClause(stampWidget(w))}
+    <AppShell dense bleed>
+      <h1 className="sr-only">Stock screener</h1>
+      <ScreenSheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        name={name}
+        groups={groups}
+        hits={hits}
+        universe={universe}
+        loading={loading}
+        saved={saved}
+        activeId={activeId}
+        defaultId={defaultId}
+        onAdd={addClause}
+        onSetVal={setVal}
+        onPeel={peel}
+        onReset={() => {
+          const g = [emptyGroup()];
+          setGroups(g);
+          setFocus(g[0].id);
+        }}
+        onOpenPreset={(p) => openPreset(p.id)}
+        onOpenSaved={openScan}
+        universeCode={index}
+        onUniverseChange={setIndex}
+        universeOptions={PINNED_UNIVERSES.filter((u) => u.code)
+          .map((u) => {
+            const hit = universes.find((x) => x.code === u.code);
+            return { code: u.code, name: u.label, members: hit?.members ?? 0 };
+          })
+          .filter((u) => !universes.length || universes.some((x) => x.code === u.code))}
+        chrome={
+          <ScanChrome
+            dirty={dirty}
+            isDefault={!!activeId && activeId === defaultId}
+            canDelete={!!activeId}
+            flash={flash}
+            onSave={() => persist(false)}
+            onSaveAs={() => persist(true)}
+            onDefault={makeDefault}
+            onNew={() => {
+              const g = [emptyGroup()];
+              setGroups(g);
+              setFocus(g[0].id);
+              setName("Untitled");
+              setActiveId(null);
+              setSnap(fp("Untitled", g));
+            }}
+            onDelete={removeSaved}
+          />
+        }
       />
-      <div className="flex h-[calc(100vh-var(--header-h)-16px)] min-h-0 flex-col gap-1.5">
-        {viewMode === "table" && (
-        <header className="flex shrink-0 flex-wrap items-center gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="min-w-[8rem] max-w-[16rem] truncate bg-transparent text-[15px] font-semibold tracking-tight outline-none"
-              aria-label="Scan name"
-            />
-            <span className="font-data shrink-0 text-[12px] text-muted">
-              <span className="font-semibold text-primary">{loading ? "…" : hits.toLocaleString("en-IN")}</span>
-              <span> / {universe ? universe.toLocaleString("en-IN") : "—"}</span>
+      <div className="flex h-[calc(100vh-var(--header-h))] min-h-0 flex-col overflow-hidden bg-surface">
+        {/* ── one strip, one surface ── */}
+        <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="min-w-[6rem] max-w-[13rem] shrink truncate bg-transparent text-[15px] font-semibold tracking-tight outline-none"
+            aria-label="Scan name"
+          />
+          <span className="shrink-0 font-data text-[13px]">
+            <span className="font-semibold tabular-nums text-primary">{loading ? "…" : hits.toLocaleString("en-IN")}</span>
+            <span className="text-muted"> / {universe ? universe.toLocaleString("en-IN") : "—"}</span>
+          </span>
+          {newBack > 0 && (
+            <span
+              className="flex shrink-0 items-center gap-1.5 rounded-full border border-up/30 bg-up/10 px-2 py-0.5 font-data text-[11px] font-semibold text-up motion-safe:animate-[fadeIn_140ms_ease-out]"
+              title={compareAsof ? `Compared against the ${compareAsof} close` : undefined}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-up" />
+              {loading ? "…" : view.length.toLocaleString("en-IN")} new
+              <span className="font-normal text-up/70">since {newBack === 1 ? "1D" : "1W"}</span>
+              {compareAsof && <span className="font-normal text-muted">· {compareAsof}</span>}
             </span>
-            <ScanOverview hits={hits} universe={universe} sectors={sectors} industries={industries} />
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex overflow-hidden rounded-md border border-border">
-              {PINNED_UNIVERSES.map((u) => {
-                const on = (u.code || "") === index;
-                const hit = u.code ? universes.find((x) => x.code === u.code) : null;
-                if (u.code && universes.length && !hit) return null;
-                return (
-                  <button
-                    key={u.code || "all"}
-                    type="button"
-                    title={hit ? `${hit.members} names` : u.label}
-                    onClick={() => setIndex(u.code)}
-                    className={`px-2 py-1 text-[11px] font-semibold ${on ? "is-selected-slab" : "text-secondary"}`}
-                  >
-                    {u.label}
-                  </button>
-                );
-              })}
-            </div>
-            <ScanPicker
-              name={PRESETS.find((p) => p.name === name)?.name ?? (activeId ? name : "Screens")}
-              activeId={activeId}
-              defaultId={defaultId}
-              saved={saved}
-              onPickPreset={(p) => openPreset(p.id)}
-              onPickSaved={openScan}
-            />
-            <ScanChrome
-              dirty={dirty}
-              isDefault={!!activeId && activeId === defaultId}
-              canDelete={!!activeId}
-              flash={flash}
-              onSave={() => persist(false)}
-              onSaveAs={() => persist(true)}
-              onDefault={makeDefault}
-              onNew={() => {
-                const g = [emptyGroup()];
-                setGroups(g);
-                setFocus(g[0].id);
-                setName("Untitled");
-                setActiveId(null);
-                setSnap(fp("Untitled", g));
-              }}
-              onDelete={removeSaved}
-            />
-            <DeskActions
-              symbols={rows.map((r) => r.symbol)}
-              onExport={() =>
-                downloadCsv(
-                  `aether-scan-${name.replace(/\s+/g, "-").toLowerCase()}`,
-                  ["symbol", "rs", "chg", "1w", "1m", "vs52w", "mcap", "pe", "rvol", "sales_yoy", "roe", "sector"],
-                  rows.map((r) => [
-                    r.symbol,
-                    r.rs_rating,
-                    r.change_pct,
-                    r.chg_1w,
-                    r.chg_1m,
-                    r.pct_from_52w,
-                    r.market_cap_cr,
-                    r.trailing_pe,
-                    r.rvol,
-                    r.sales_yoy,
-                    r.roe,
-                    r.sector,
-                  ])
-                )
-              }
-              dense
-            />
-          </div>
-        </header>
-        )}
-
-        {viewMode === "table" && !filtersOpen && (
-          <div
-            className="flex shrink-0 items-center justify-between rounded-lg px-3 py-2"
-            style={{ background: "var(--charcoal)", color: "#f5f5f2" }}
-          >
-            <span className="text-[12px] text-white/60">
-              {clauseCount(groups)} filter{clauseCount(groups) === 1 ? "" : "s"} applied · {hits.toLocaleString("en-IN")} hits
-            </span>
+          )}
+          <span role="status" aria-live="polite" className="sr-only">
+            {loading ? "Scanning…" : `${hits.toLocaleString("en-IN")} of ${universe.toLocaleString("en-IN")} stocks match`}
+          </span>
+          <ScanOverview hits={hits} universe={universe} sectors={sectors} industries={industries} />
+          {filterSummary && (
             <button
               type="button"
-              onClick={() => setFiltersOpen(true)}
-              className="text-[12px] font-semibold"
-              style={{ color: "var(--accent)" }}
+              onClick={() => setSheetOpen(true)}
+              className="hidden min-w-0 flex-1 truncate text-left text-[11px] text-muted hover:text-secondary md:block"
+              title="Edit filters"
             >
-              Show filters
+              {filterSummary}
+            </button>
+          )}
+          <span className="ml-auto" />
+          <div
+            className="flex shrink-0 items-center gap-1.5"
+            title="Filter the table to only the stocks that newly entered this screen since 1 day / 1 week ago"
+          >
+            <span className="font-data text-[10px] uppercase tracking-wider text-muted">New</span>
+            <div className="flex overflow-hidden rounded-md border border-border">
+              {([
+                [0, "Off"],
+                [1, "1D"],
+                [5, "1W"],
+              ] as const).map(([n, lbl]) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setNewBack(n)}
+                  className={`px-2 py-1.5 font-data text-[11px] font-semibold ${
+                    newBack === n ? "is-selected-slab" : "text-secondary hover:text-primary"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSheetOpen(true)}
+            className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-semibold transition-colors ${
+              clauseCount(groups) > 0 || index
+                ? "border-primary text-primary"
+                : "border-border text-secondary hover:border-primary hover:text-primary"
+            }`}
+            title="Edit filters (⌘K)"
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M2 3h12l-4.5 5.5V13L6.5 11V8.5L2 3z" />
+            </svg>
+            Filters
+            {clauseCount(groups) > 0 && (
+              <span className="rounded-full bg-hover px-1.5 py-0.5 font-data text-[10px] text-secondary">{clauseCount(groups)}</span>
+            )}
+          </button>
+          {viewMode === "table" && <ColumnPicker prefs={colPrefs} onChange={setColPrefs} />}
+          <DeskActions
+            symbols={rows.map((r) => r.symbol)}
+            onExport={() =>
+              downloadCsv(
+                `aether-scan-${name.replace(/\s+/g, "-").toLowerCase()}`,
+                ["symbol", "rs", "chg", "1w", "1m", "vs52w", "mcap", "pe", "rvol", "sales_yoy", "roe", "sector"],
+                rows.map((r) => [
+                  r.symbol, r.rs_rating, r.change_pct, r.chg_1w, r.chg_1m, r.pct_from_52w,
+                  r.market_cap_cr, r.trailing_pe, r.rvol, r.sales_yoy, r.roe, r.sector,
+                ])
+              )
+            }
+            selectedSymbols={view.filter((r) => selected.has(r.symbol)).map((r) => r.symbol)}
+            onExportSelected={() =>
+              downloadCsv(
+                `aether-scan-selected`,
+                ["symbol", "rs", "chg", "1w", "1m", "vs52w", "mcap", "sector"],
+                view
+                  .filter((r) => selected.has(r.symbol))
+                  .map((r) => [r.symbol, r.rs_rating, r.change_pct, r.chg_1w, r.chg_1m, r.pct_from_52w, r.market_cap_cr, r.sector])
+              )
+            }
+            onClearSelection={() => setSelected(new Set())}
+            dense
+          />
+          <div className="flex shrink-0 overflow-hidden rounded-md border border-border">
+            <button
+              type="button"
+              aria-label="Table view"
+              onClick={() => setViewMode("table")}
+              className={`flex items-center justify-center px-2.5 py-1.5 ${viewMode === "table" ? "is-selected-slab" : "text-secondary"}`}
+            >
+              <IconTable />
+            </button>
+            <button
+              type="button"
+              aria-label="Charts view"
+              onClick={() => setViewMode("charts")}
+              className={`flex items-center justify-center px-2.5 py-1.5 ${viewMode === "charts" ? "is-selected-slab" : "text-secondary"}`}
+            >
+              <IconCandles />
             </button>
           </div>
-        )}
-        {viewMode === "table" && filtersOpen && (
-        <FilterBank onAdd={addClause} live={on} onOpenPalette={() => setPalette(true)}>
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5 text-[11px] text-white/40">
-              <span>Groups AND together. ALL = every chip in the block. ANY = at least one.</span>
-              <Tip tip="A group is a bucket of filters. The name must pass every group. Inside a group, ALL means pass every filter; ANY means pass one of them. Example: (RS≥80 AND near 52W) AND (Banks OR NBFCs)." />
-            </div>
-            {groups.map((g, i) => (
-              <div key={g.id}>
-                {i > 0 && (
-                  <p className="mb-1 pl-1 font-data text-[10px] font-semibold uppercase tracking-wider text-white/30">and</p>
-                )}
-                <div className="flex items-start gap-2">
-                  <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setFocus(g.id)}
-                      className="font-data text-[12px] font-semibold uppercase tracking-wide text-white/70"
-                      style={{ color: focus === g.id ? "var(--accent)" : undefined }}
-                      title="Filters you add go into the focused group"
-                    >
-                      {i + 1}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMode(g.id, g.mode === "all" ? "any" : "all")}
-                      className="rounded-sm px-1.5 py-0.5 font-data text-[12px] font-semibold"
-                      style={
-                        focus === g.id
-                          ? { background: "var(--accent)", color: "var(--accent-ink)" }
-                          : { color: "rgba(255,255,255,0.35)" }
-                      }
-                      title={g.mode === "all" ? "Must pass every filter in this group" : "Must pass at least one filter in this group"}
-                    >
-                      {g.mode === "all" ? "ALL" : "ANY"}
-                    </button>
-                    {groups.length > 1 && (
-                      <button type="button" onClick={() => dropGroup(g.id)} className="text-[12px] text-white/35 hover:text-white">
-                        ×
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex min-w-0 flex-1 flex-wrap gap-1">
-                    {!g.clauses.length && <span className="py-0.5 text-[13px] text-white/30">Empty — add from the row above</span>}
-                    {g.clauses.map((c) => {
-                      const key = c.uid ?? c.id;
-                      return (
-                        <ClauseChip key={key} clause={c} onVal={(v) => setVal(g.id, key, v)} onPeel={() => peel(g.id, key)} />
-                      );
-                    })}
-                  </div>
+        </header>
+
+        {error && <p className="shrink-0 px-3 py-2 text-sm text-down">{error}</p>}
+
+        <div className="relative min-h-0 flex-1 overflow-hidden" aria-busy={loading}>
+          {loading && (
+            <>
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-30 h-[3px] overflow-hidden bg-hover">
+                <div className="h-full w-1/4 rounded-r bg-active-mark motion-safe:animate-[indeterminate_1.05s_ease-in-out_infinite]" />
+              </div>
+              {rows.length > 0 && (
+                <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full border border-border bg-surface px-3 py-1 font-data text-[11px] font-semibold text-secondary shadow-sm motion-safe:animate-[fadeIn_140ms_ease-out]">
+                  {newBack > 0 ? `Finding new entrants…` : "Scanning…"}
                 </div>
-              </div>
-            ))}
-            <div className="flex items-center gap-3">
-              <button type="button" onClick={addGroup} className="text-[11px] text-white/40 hover:text-white">
-                + Group
-              </button>
-              <span className="ml-auto text-[10px] text-white/30">
-                Print {printHits}/{rows.length || 0} · click headers to sort
-              </span>
-              <button
-                type="button"
-                onClick={() => setFiltersOpen(false)}
-                className="text-[11px] font-semibold"
-                style={{ color: "var(--accent)" }}
-              >
-                Hide filters
-              </button>
-            </div>
-          </div>
-        </FilterBank>
-        )}
-
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
-              {error && <p className="px-3 py-2 text-sm text-down">{error}</p>}
-
-              <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
-                {viewMode === "charts" && (
-                  <span className="mr-2 truncate font-data text-[12px] text-muted">
-                    <span className="font-semibold text-primary">{name}</span>
-                    <span className="ml-2">
-                      {hits.toLocaleString("en-IN")} / {universe ? universe.toLocaleString("en-IN") : "—"}
-                    </span>
-                  </span>
-                )}
-                {viewMode === "table" &&
-                  (["overview", "performance", "technicals", "valuation", "custom"] as ColTab[]).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setColTab(t)}
-                      className={`rounded-md px-2.5 py-1.5 text-[12px] font-semibold capitalize ${colTab === t ? "is-selected-slab" : ""}`}
-                      style={colTab === t ? undefined : { color: "var(--text-secondary)" }}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                <span className="ml-auto" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Only force filters back open when actually arriving from
-                    // Charts view — a Table click while already in Table view
-                    // shouldn't undo a deliberate "Hide filters" collapse.
-                    if (viewMode !== "table") setFiltersOpen(true);
-                    setViewMode("table");
-                  }}
-                  className={`flex items-center justify-center rounded-md px-2.5 py-1.5 ${viewMode === "table" ? "is-selected-slab" : ""}`}
-                  style={viewMode === "table" ? undefined : { color: "var(--text-secondary)" }}
-                >
-                  <IconTable />
-                </button>
-                <button
-                  type="button"
-                  title="Charts"
-                  onClick={() => {
-                    setViewMode("charts");
-                    setFiltersOpen(false);
-                  }}
-                  className={`flex items-center justify-center rounded-md px-2.5 py-1.5 ${viewMode === "charts" ? "is-selected-slab" : ""}`}
-                  style={viewMode === "charts" ? undefined : { color: "var(--text-secondary)" }}
-                >
-                  <IconCandles />
-                </button>
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-hidden">
+              )}
+            </>
+          )}
+          <div className={`h-full transition-opacity duration-150 ${loading && rows.length > 0 ? "pointer-events-none opacity-40" : ""}`}>
                 {viewMode === "charts" ? (
                   loading && !view.length ? (
                     <DeskLoader variant="fill" label="Scanning" />
                   ) : (
-                    <ChartGrid items={view.map((r) => ({ symbol: r.symbol, label: r.rs_rating != null ? `RS ${r.rs_rating}` : undefined }))} />
+                    <ChartGrid
+                      items={view.map((r) => ({ symbol: r.symbol, label: r.rs_rating != null ? `RS ${r.rs_rating}` : undefined }))}
+                      selected={selected}
+                      onToggleSelect={toggleRow}
+                    />
                   )
+                ) : loading && !rows.length ? (
+                  <div className="flex h-full items-center justify-center">
+                    <DeskLoader variant="fill" label="Scanning" />
+                  </div>
+                ) : !rows.length ? (
+                  <div className="flex h-full items-center justify-center text-sm text-muted">
+                    {newBack > 0
+                      ? `No new entrants since ${newBack === 1 ? "1 day" : "1 week"} ago.`
+                      : "Zero hits. Loosen a filter in the Screen panel."}
+                  </div>
                 ) : (
-              <div className="h-full overflow-auto">
-                <table className="desk-table">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <Th k="symbol" sort={sort} onSort={clickSort} pin>
-                        Symbol
-                      </Th>
-                      {showCol(colTab, "name") && (
-                        <Th k="name" sort={sort} onSort={clickSort}>
-                          Name
-                        </Th>
-                      )}
-                      {showCol(colTab, "rs") && (
-                        <Th k="rs" sort={sort} onSort={clickSort} num>
-                          RS
-                        </Th>
-                      )}
-                      {showCol(colTab, "close") && (
-                        <Th k="close" sort={sort} onSort={clickSort} num>
-                          Close
-                        </Th>
-                      )}
-                      {showCol(colTab, "chg") && (
-                        <Th k="chg" sort={sort} onSort={clickSort} num>
-                          1D
-                        </Th>
-                      )}
-                      {showCol(colTab, "w") && (
-                        <Th k="w" sort={sort} onSort={clickSort} num>
-                          1W
-                        </Th>
-                      )}
-                      {showCol(colTab, "m") && (
-                        <Th k="m" sort={sort} onSort={clickSort} num>
-                          1M
-                        </Th>
-                      )}
-                      {showCol(colTab, "m3") && (
-                        <Th k="m3" sort={sort} onSort={clickSort} num>
-                          3M
-                        </Th>
-                      )}
-                      {showCol(colTab, "m6") && (
-                        <Th k="m6" sort={sort} onSort={clickSort} num>
-                          6M
-                        </Th>
-                      )}
-                      {showCol(colTab, "vs52") && (
-                        <Th k="vs52" sort={sort} onSort={clickSort} num>
-                          vs 52W
-                        </Th>
-                      )}
-                      {showCol(colTab, "vol") && (
-                        <Th k="vol" sort={sort} onSort={clickSort} num>
-                          Vol
-                        </Th>
-                      )}
-                      {showCol(colTab, "rvol") && (
-                        <Th k="rvol" sort={sort} onSort={clickSort} num>
-                          RVOL
-                        </Th>
-                      )}
-                      {showCol(colTab, "deliv") && (
-                        <Th k="deliv" sort={sort} onSort={clickSort} num>
-                          Deliv%
-                        </Th>
-                      )}
-                      {showCol(colTab, "acc") && (
-                        <Th k="acc" sort={sort} onSort={clickSort}>
-                          A/D
-                        </Th>
-                      )}
-                      {showCol(colTab, "tv") && (
-                        <Th k="tv" sort={sort} onSort={clickSort} num>
-                          TV
-                        </Th>
-                      )}
-                      {showCol(colTab, "adr") && (
-                        <Th k="adr" sort={sort} onSort={clickSort} num>
-                          ADR
-                        </Th>
-                      )}
-                      {showCol(colTab, "mcap") && (
-                        <Th k="mcap" sort={sort} onSort={clickSort} num>
-                          Mcap
-                        </Th>
-                      )}
-                      {showCol(colTab, "pe") && (
-                        <Th k="pe" sort={sort} onSort={clickSort} num>
-                          PE
-                        </Th>
-                      )}
-                      {showCol(colTab, "beta") && (
-                        <Th k="beta" sort={sort} onSort={clickSort} num>
-                          Beta
-                        </Th>
-                      )}
-                      {showCol(colTab, "sales") && (
-                        <Th k="sales" sort={sort} onSort={clickSort} num>
-                          Sales YoY
-                        </Th>
-                      )}
-                      {showCol(colTab, "pat") && (
-                        <Th k="pat" sort={sort} onSort={clickSort} num>
-                          PAT YoY
-                        </Th>
-                      )}
-                      {showCol(colTab, "opm") && (
-                        <Th k="opm" sort={sort} onSort={clickSort} num>
-                          OPM
-                        </Th>
-                      )}
-                      {showCol(colTab, "roe") && (
-                        <Th k="roe" sort={sort} onSort={clickSort} num>
-                          ROE
-                        </Th>
-                      )}
-                      {showCol(colTab, "roce") && (
-                        <Th k="roce" sort={sort} onSort={clickSort} num>
-                          ROCE
-                        </Th>
-                      )}
-                      {showCol(colTab, "sector") && (
-                        <Th k="sector" sort={sort} onSort={clickSort}>
-                          Sector
-                        </Th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pageRows.map((r, i) => (
-                      <tr key={r.symbol}>
-                        <td className="font-data text-muted">{pageClamped * pageSize + i + 1}</td>
-                        <td data-pin="true">
-                          <StockLink symbol={r.symbol} />
-                        </td>
-                        {showCol(colTab, "name") && (
-                          <td className="max-w-[150px] truncate text-secondary">{r.name}</td>
-                        )}
-                        {showCol(colTab, "rs") && (
-                          <td className="num font-data font-semibold">{r.rs_rating ?? "—"}</td>
-                        )}
-                        {showCol(colTab, "close") && (
-                          <td className="num font-data">{r.close != null ? fmtPrice(r.close) : "—"}</td>
-                        )}
-                        {showCol(colTab, "chg") && (
-                          <td className={`num font-data ${r.change_pct != null ? changeClass(r.change_pct) : ""}`}>
-                            {r.change_pct != null ? fmtPct(r.change_pct) : "—"}
+                  <div className="h-full overflow-auto">
+                    <table
+                      className="desk-table"
+                      style={{
+                        tableLayout: "fixed",
+                        width: colWidth("symbol") + dataCols.reduce((s, c) => s + colWidth(c.key), 0),
+                        minWidth: "100%",
+                      }}
+                    >
+                      <colgroup>
+                        <col style={{ width: colWidth("symbol") }} />
+                        {dataCols.map((c) => (
+                          <col key={c.key} style={{ width: colWidth(c.key) }} />
+                        ))}
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th data-pin="true" className="whitespace-nowrap">
+                            <span className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                aria-label="Select all on page"
+                                checked={pageRows.length > 0 && pageRows.every((r) => selected.has(r.symbol))}
+                                onChange={(e) =>
+                                  setSelected((s) => {
+                                    const n = new Set(s);
+                                    pageRows.forEach((r) => (e.target.checked ? n.add(r.symbol) : n.delete(r.symbol)));
+                                    return n;
+                                  })
+                                }
+                              />
+                              <button
+                                type="button"
+                                onClick={() => clickSort("symbol")}
+                                className="inline-flex items-center gap-1 hover:text-primary"
+                              >
+                                Symbol
+                                <span className="font-data text-[10px] text-muted">
+                                  {sort.key === "symbol" ? (sort.dir === "desc" ? "↓" : "↑") : ""}
+                                </span>
+                              </button>
+                              {sortChanged && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSort({ key: "rs", dir: "desc" })}
+                                  title="Reset sort (RS, high → low)"
+                                  aria-label="Reset sort"
+                                  className="ml-0.5 rounded p-0.5 text-muted transition-colors hover:text-primary"
+                                >
+                                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                    <path d="M13.6 8a5.6 5.6 0 1 1-1.7-4" />
+                                    <path d="M12.5 1.5v3h-3" />
+                                  </svg>
+                                </button>
+                              )}
+                            </span>
+                            <span
+                              className="col-resize"
+                              draggable={false}
+                              role="separator"
+                              aria-orientation="vertical"
+                              aria-label="Resize Symbol column"
+                              title="Drag to resize · double-click to reset"
+                              onPointerDown={(e) => startResize("symbol", e)}
+                              onDoubleClick={() => resetWidth("symbol")}
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                          </th>
+                          {dataCols.map((c) => (
+                            <Th
+                              key={c.key}
+                              k={c.sortKey}
+                              sort={sort}
+                              onSort={clickSort}
+                              num={c.num}
+                              colKey={c.key}
+                              over={overCol === c.key && dragCol !== c.key}
+                              onDragStart={() => setDragCol(c.key)}
+                              onDragEnter={() => setOverCol(c.key)}
+                              onDrop={() => {
+                                if (dragCol) reorderCol(dragCol, c.key);
+                                setDragCol(null);
+                                setOverCol(null);
+                              }}
+                              onDragEnd={() => {
+                                setDragCol(null);
+                                setOverCol(null);
+                              }}
+                              onResizeStart={(e) => startResize(c.key, e)}
+                              onResizeReset={() => resetWidth(c.key)}
+                            >
+                              {c.label}
+                            </Th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pageRows.map((r, i) => (
+                          <tr key={r.symbol} className={selected.has(r.symbol) ? "selected" : undefined}>
+                            <td data-pin="true">
+                              <span className="flex items-center gap-2">
+                                <span className="w-6 shrink-0 text-right font-data text-[11px] text-muted">
+                                  {pageClamped * pageSize + i + 1}
+                                </span>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select ${r.symbol}`}
+                                  checked={selected.has(r.symbol)}
+                                  onChange={() => toggleRow(r.symbol)}
+                                />
+                                <StockLink symbol={r.symbol} />
+                              </span>
+                            </td>
+                            {dataCols.map((c) => (
+                              <td key={c.key} className={`${c.num ? "num " : ""}font-data`}>
+                                {c.cell(r)}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr style={{ cursor: "default" }}>
+                          <td data-pin="true" className="font-data text-[11px] font-semibold text-secondary">
+                            {view.length.toLocaleString("en-IN")} hits
                           </td>
-                        )}
-                        {showCol(colTab, "w") && (
-                          <td className={`num font-data ${r.chg_1w != null ? changeClass(r.chg_1w) : ""}`}>
-                            {r.chg_1w != null ? fmtPct(r.chg_1w) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "m") && (
-                          <td className={`num font-data ${r.chg_1m != null ? changeClass(r.chg_1m) : ""}`}>
-                            {r.chg_1m != null ? fmtPct(r.chg_1m) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "m3") && (
-                          <td className={`num font-data ${r.chg_3m != null ? changeClass(r.chg_3m) : ""}`}>
-                            {r.chg_3m != null ? fmtPct(r.chg_3m) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "m6") && (
-                          <td className={`num font-data ${r.chg_6m != null ? changeClass(r.chg_6m) : ""}`}>
-                            {r.chg_6m != null ? fmtPct(r.chg_6m) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "vs52") && (
-                          <td className={`num font-data ${r.pct_from_52w != null ? changeClass(r.pct_from_52w) : ""}`}>
-                            {r.pct_from_52w != null ? fmtPct(r.pct_from_52w) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "vol") && (
-                          <td className="num font-data">{r.volume != null ? fmtVolume(r.volume) : "—"}</td>
-                        )}
-                        {showCol(colTab, "rvol") && (
-                          <td className="num font-data">{r.rvol != null ? parseFloat(r.rvol).toFixed(2) : "—"}</td>
-                        )}
-                        {showCol(colTab, "deliv") && (
-                          <td className="num font-data">
-                            {r.delivery_pct != null ? parseFloat(r.delivery_pct).toFixed(1) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "acc") && <td className="font-data">{r.acc_dis ?? "—"}</td>}
-                        {showCol(colTab, "tv") && (
-                          <td className="num font-data">
-                            {r.tv_cr != null ? parseFloat(r.tv_cr).toFixed(1) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "adr") && (
-                          <td className="num font-data">{r.adr != null ? parseFloat(r.adr).toFixed(1) : "—"}</td>
-                        )}
-                        {showCol(colTab, "mcap") && (
-                          <td className="num font-data text-secondary">
-                            {r.market_cap_cr != null ? Math.round(parseFloat(r.market_cap_cr)).toLocaleString("en-IN") : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "pe") && (
-                          <td className="num font-data">
-                            {r.trailing_pe != null ? parseFloat(r.trailing_pe).toFixed(1) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "beta") && (
-                          <td className="num font-data">{r.beta != null ? parseFloat(r.beta).toFixed(2) : "—"}</td>
-                        )}
-                        {showCol(colTab, "sales") && (
-                          <td className={`num font-data ${r.sales_yoy != null ? changeClass(parseFloat(r.sales_yoy) * 100) : ""}`}>
-                            {r.sales_yoy != null ? fmtPct(parseFloat(r.sales_yoy) * 100) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "pat") && (
-                          <td className={`num font-data ${r.pat_yoy != null ? changeClass(parseFloat(r.pat_yoy) * 100) : ""}`}>
-                            {r.pat_yoy != null ? fmtPct(parseFloat(r.pat_yoy) * 100) : "—"}
-                          </td>
-                        )}
-                        {showCol(colTab, "opm") && (
-                          <td className="num font-data">{r.opm_pct != null ? `${parseFloat(r.opm_pct).toFixed(1)}%` : "—"}</td>
-                        )}
-                        {showCol(colTab, "roe") && (
-                          <td className="num font-data">{r.roe != null ? `${parseFloat(r.roe).toFixed(1)}%` : "—"}</td>
-                        )}
-                        {showCol(colTab, "roce") && (
-                          <td className="num font-data">{r.roce != null ? `${parseFloat(r.roce).toFixed(1)}%` : "—"}</td>
-                        )}
-                        {showCol(colTab, "sector") && <td className="text-muted">{r.sector ?? "—"}</td>}
-                      </tr>
-                    ))}
-                    {loading && !rows.length && (
-                      <tr>
-                        <td colSpan={24} className="py-8">
-                          <DeskLoader variant="inline" label="Scanning" />
-                        </td>
-                      </tr>
-                    )}
-                    {!loading && !rows.length && (
-                      <tr>
-                        <td colSpan={24} className="py-8 text-center text-sm text-muted">
-                          Zero hits. Drop a group or loosen a number.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                          {dataCols.map((c) => (
+                            <td
+                              key={c.key}
+                              className={`${c.num ? "num " : ""}font-data text-[11px] font-semibold text-secondary`}
+                            >
+                              {aggregate(c, view)}
+                            </td>
+                          ))}
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
               )}
               </div>
+            </div>
 
               <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-2 py-1.5">
                 <span className="flex items-center gap-1.5">
@@ -914,7 +860,6 @@ export default function ScanPage() {
                   </div>
                 </div>
               </div>
-        </section>
       </div>
     </AppShell>
   );
@@ -926,6 +871,14 @@ function Th({
   onSort,
   num,
   pin,
+  colKey,
+  over,
+  onDragStart,
+  onDragEnter,
+  onDrop,
+  onDragEnd,
+  onResizeStart,
+  onResizeReset,
   children,
 }: {
   k: string;
@@ -933,11 +886,29 @@ function Th({
   onSort: (k: string) => void;
   num?: boolean;
   pin?: boolean;
+  colKey?: string;
+  over?: boolean;
+  onDragStart?: () => void;
+  onDragEnter?: () => void;
+  onDrop?: () => void;
+  onDragEnd?: () => void;
+  onResizeStart?: (e: ReactPointerEvent) => void;
+  onResizeReset?: () => void;
   children: ReactNode;
 }) {
   const on = sort.key === k;
+  const drag = !!colKey;
   return (
-    <th className={num ? "num" : undefined} data-pin={pin ? "true" : undefined}>
+    <th
+      className={`${num ? "num" : ""} ${over ? "col-dropzone" : ""}`.trim() || undefined}
+      data-pin={pin ? "true" : undefined}
+      draggable={drag || undefined}
+      onDragStart={drag ? onDragStart : undefined}
+      onDragOver={drag ? (e) => e.preventDefault() : undefined}
+      onDragEnter={drag ? onDragEnter : undefined}
+      onDrop={drag ? (e) => { e.preventDefault(); onDrop?.(); } : undefined}
+      onDragEnd={drag ? onDragEnd : undefined}
+    >
       <button type="button" onClick={() => onSort(k)} className="group inline-flex items-center gap-1 hover:text-primary">
         {children}
         <span className="font-data text-[10px] text-muted">
@@ -948,6 +919,19 @@ function Th({
           )}
         </span>
       </button>
+      {onResizeStart && (
+        <span
+          className="col-resize"
+          draggable={false}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize column"
+          title="Drag to resize · double-click to reset"
+          onPointerDown={onResizeStart}
+          onDoubleClick={onResizeReset}
+          onClick={(e) => e.stopPropagation()}
+        />
+      )}
     </th>
   );
 }

@@ -19,19 +19,21 @@ import {
   IconExpand,
   IconGrid1,
   IconGrid2,
+  IconGrid3,
   IconGrid4,
+  IconGrid5,
   IconLine,
   IconSettings,
 } from "@/components/charts/LayoutIcons";
 import { loadIndicatorInstances, saveIndicatorInstances, type IndicatorInstance } from "@/components/charts/indicatorInstances";
 
-const PANES = [
-  { count: 1, icon: IconGrid1, colsClass: "grid-cols-1", title: "1 chart" },
-  { count: 2, icon: IconGrid2, colsClass: "grid-cols-1 md:grid-cols-2", title: "2 charts" },
-  // 2 columns is what turns exactly 4 paged tiles into a 2x2 block (they
-  // wrap after the 2nd via normal grid auto-flow) -- both fullscreen and
-  // windowed page to exactly `count` items, so this is shared by both.
-  { count: 4, icon: IconGrid4, colsClass: "grid-cols-1 sm:grid-cols-2", title: "4 charts (2×2)" },
+type PaneDef = { count: 1 | 2 | 3 | 4 | 5; icon: typeof IconGrid1; colsClass: string; title: string };
+const PANES: readonly PaneDef[] = [
+  { count: 1, icon: IconGrid1, colsClass: "grid-cols-1", title: "1 column" },
+  { count: 2, icon: IconGrid2, colsClass: "grid-cols-1 md:grid-cols-2", title: "2 columns" },
+  { count: 3, icon: IconGrid3, colsClass: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3", title: "3 columns" },
+  { count: 4, icon: IconGrid4, colsClass: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4", title: "4 columns" },
+  { count: 5, icon: IconGrid5, colsClass: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5", title: "5 columns" },
 ] as const;
 
 const RANGES = [
@@ -56,8 +58,16 @@ function isTypingTarget(el: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || (el as HTMLElement | null)?.isContentEditable === true;
 }
 
-export function ChartGrid({ items }: { items: { symbol: string; label?: string }[] }) {
-  const [cols, setCols] = useState<1 | 2 | 4>(2);
+export function ChartGrid({
+  items,
+  selected,
+  onToggleSelect,
+}: {
+  items: { symbol: string; label?: string }[];
+  selected?: Set<string>;
+  onToggleSelect?: (symbol: string) => void;
+}) {
+  const [cols, setCols] = useState<1 | 2 | 3 | 4 | 5>(2);
   const [pageStart, setPageStart] = useState(0);
   const [settings, setSettings] = useState<ChartSettings>(DEFAULT_CHART_SETTINGS);
   const [instances, setInstances] = useState<IndicatorInstance[]>([]);
@@ -70,7 +80,7 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
   useEffect(() => {
     const s = loadChartSettings();
     setSettings(s);
-    setCols(s.defaultCols);
+    setCols(s.defaultCols as 1 | 2 | 3 | 4 | 5);
     setInstances(loadIndicatorInstances());
     const onExt = (e: Event) => {
       const next = (e as CustomEvent<ChartSettings>).detail;
@@ -228,7 +238,8 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
             </button>
           ) : null}
         </form>
-        {items.length > 0 && (
+        {/* Pager is fullscreen-only — the windowed grid just scrolls. */}
+        {fullscreen && items.length > cols && (
           <span className="flex items-center gap-1.5">
             <button type="button" onClick={goPrev} disabled={from <= 1} className={pagerBtn}>
               ‹ Prev
@@ -241,6 +252,9 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
             </button>
           </span>
         )}
+        {!fullscreen && items.length > 0 && (
+          <span className="font-data text-[11px] text-muted">{items.length} charts</span>
+        )}
       </div>
       <div className="flex items-center gap-1.5">
         <div className="flex overflow-hidden rounded-md border border-border">
@@ -251,8 +265,9 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
                 key={l.count}
                 type="button"
                 title={l.title}
+                aria-label={l.title}
                 onClick={() => setCols(l.count)}
-                className={`flex items-center justify-center px-2.5 py-1.5 ${pill(cols === l.count)}`}
+                className={`flex min-w-8 items-center justify-center px-2 py-1.5 font-data text-[11px] font-semibold ${pill(cols === l.count)}`}
                 style={cols === l.count ? undefined : { color: "var(--text-secondary)" }}
               >
                 <Icon />
@@ -295,25 +310,35 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
   };
 
   const grid = fullscreen ? (
-    <div className={`grid min-h-0 flex-1 gap-2 p-2 ${pane.colsClass} ${cols === 4 ? "grid-rows-2" : "grid-rows-1"}`}>
+    // FULLSCREEN — untouched: exact-N panes, arrow-key paging, stretch+interactive.
+    <div className={`grid min-h-0 flex-1 gap-2 p-2 ${pane.colsClass} ${cols >= 4 ? "grid-rows-2" : "grid-rows-1"}`}>
       {pagedVisible.map((it) => (
-        <ChartTile key={it.symbol} symbol={it.symbol} label={it.label} {...tileProps} stretch interactive />
+        <ChartTile
+          key={it.symbol}
+          symbol={it.symbol}
+          label={it.label}
+          {...tileProps}
+          stretch
+          interactive
+          selected={selected?.has(it.symbol)}
+          onToggleSelect={onToggleSelect ? () => onToggleSelect(it.symbol) : undefined}
+        />
       ))}
       {pagedVisible.length === 0 && (
         <p className="col-span-full self-center py-8 text-center text-[12px] text-muted">No matches to chart.</p>
       )}
     </div>
   ) : (
-    // Paged to exactly `cols` tiles, same as fullscreen (via pagedVisible +
-    // the Prev/Next pager above) -- not the old "whole result list, N per
-    // row" infinite scroll. overflow-y-auto + scrollbar-gutter is a fallback
-    // for short viewports where even one page of "lg" tiles doesn't fit;
-    // the reserved gutter keeps that scrollbar from overlapping the tiles.
+    // NORMAL — every match, N columns, one scroll. Tiles virtualize (ChartTile's
+    // IntersectionObserver tears the chart down when it's far off-screen), so a
+    // 500-row scan doesn't hold 500 live charts. Wheel over a chart zooms that
+    // chart; the always-visible scrollbar on the right edge (extra pr + stable
+    // gutter) scrolls the page.
     <div
-      className={`grid min-h-0 flex-1 auto-rows-min gap-2 overflow-y-auto p-2 pr-3 ${pane.colsClass}`}
+      className={`grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-3 pr-5 ${pane.colsClass}`}
       style={{ scrollbarGutter: "stable" }}
     >
-      {pagedVisible.map((it) => (
+      {items.map((it) => (
         <ChartTile
           key={it.symbol}
           symbol={it.symbol}
@@ -321,9 +346,11 @@ export function ChartGrid({ items }: { items: { symbol: string; label?: string }
           {...tileProps}
           interactive={false}
           onExpand={() => expandTo(it.symbol)}
+          selected={selected?.has(it.symbol)}
+          onToggleSelect={onToggleSelect ? () => onToggleSelect(it.symbol) : undefined}
         />
       ))}
-      {pagedVisible.length === 0 && (
+      {items.length === 0 && (
         <p className="col-span-full py-8 text-center text-[12px] text-muted">No matches to chart.</p>
       )}
     </div>

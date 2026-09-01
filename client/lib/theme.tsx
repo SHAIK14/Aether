@@ -28,9 +28,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = mode;
-    document.documentElement.style.colorScheme = mode;
+    // A theme flip changes color/background/border/shadow on nearly every
+    // element at once. Kill transitions for the swap, force a reflow, then
+    // restore on the next frame so the change snaps instead of smearing.
+    const root = document.documentElement;
+    const kill = document.createElement("style");
+    kill.appendChild(
+      document.createTextNode("*,*::before,*::after{transition:none !important}"),
+    );
+    document.head.appendChild(kill);
+    root.dataset.theme = mode;
+    root.style.colorScheme = mode;
     window.localStorage.setItem("aether-theme", mode);
+    // read a layout property to force the style recalculation
+    void window.getComputedStyle(kill).opacity;
+    requestAnimationFrame(() => kill.remove());
   }, [mode]);
 
   const setMode = useCallback((m: ThemeMode) => setModeState(m), []);

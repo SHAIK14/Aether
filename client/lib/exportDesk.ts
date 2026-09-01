@@ -1,8 +1,8 @@
 /** Desk copy / CSV helpers — Excel opens CSV; no xlsx dependency. */
 
-/** TradingView-style: NSE:RELIANCE,NSE:TCS,... */
-export async function copyTickers(symbols: string[]): Promise<number> {
-  const uniq = [
+/** de-dupe + upper-case + NSE: prefix, order preserved */
+export function normalizeTickers(symbols: string[]): string[] {
+  return [
     ...new Set(
       symbols
         .map((s) => s.trim().toUpperCase())
@@ -10,9 +10,29 @@ export async function copyTickers(symbols: string[]): Promise<number> {
         .map((s) => (s.startsWith("NSE:") ? s : `NSE:${s}`))
     ),
   ];
+}
+
+/** TradingView-style: NSE:RELIANCE,NSE:TCS,... */
+export async function copyTickers(symbols: string[]): Promise<number> {
+  const uniq = normalizeTickers(symbols);
   if (!uniq.length) return 0;
   await navigator.clipboard.writeText(uniq.join(","));
   return uniq.length;
+}
+
+/**
+ * Split into copy-able batches. TradingView's free plan caps a watchlist
+ * import at 30 symbols, so anything longer is chunked into 1–30 / 31–60 / …
+ * Returns [] when a single copy is already within the limit.
+ */
+export function tickerBatches(symbols: string[], size = 30): { label: string; symbols: string[] }[] {
+  const uniq = normalizeTickers(symbols);
+  if (uniq.length <= size) return [];
+  const out: { label: string; symbols: string[] }[] = [];
+  for (let i = 0; i < uniq.length; i += size) {
+    out.push({ label: `${i + 1}–${Math.min(i + size, uniq.length)}`, symbols: uniq.slice(i, i + size) });
+  }
+  return out;
 }
 
 export function downloadCsv(

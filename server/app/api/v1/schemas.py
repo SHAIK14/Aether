@@ -755,6 +755,10 @@ class ScanRunRequest(BaseModel):
     groups: list[ScanGroupSchema] | None = None
     index: str | None = None
     limit: int = Field(200, ge=1, le=500)
+    # When set, also evaluate the same clause set against the metrics snapshot
+    # ~N trading sessions ago and return entered / exited diffs. Clamped
+    # server-side to the oldest snapshot in daily_metrics (~3 weeks).
+    compare_sessions_back: int | None = Field(None, ge=1, le=252)
 
 
 class ScanHitSchema(BaseModel):
@@ -820,6 +824,9 @@ class ScanHitSchema(BaseModel):
     vcp_ready: bool = False
     stage2_breakout_recent: bool = False
     stage2_days_since: int | None = None
+    conviction_5d: Decimal | None = None
+    conviction_22d: Decimal | None = None
+    conviction_accel: bool = False
 
 
 class ScanSliceSchema(BaseModel):
@@ -837,6 +844,10 @@ class ScanRunResponse(BaseModel):
     sectors: list[ScanSliceSchema] = Field(default_factory=list)
     industries: list[ScanSliceSchema] = Field(default_factory=list)
     rows: list[ScanHitSchema]
+    # Populated only when the request set compare_sessions_back: the stocks that
+    # newly entered this screen since `compare_asof`.
+    compare_asof: date | None = None
+    entered: list[ScanHitSchema] = Field(default_factory=list)
 
 
 class ScanIndustrySchema(BaseModel):

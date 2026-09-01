@@ -82,7 +82,9 @@ export type TileSize = "sm" | "md" | "lg";
 const SIZE = {
   sm: { height: 150, sessions: 120, aspect: 2.2 },
   md: { height: 240, sessions: 180, aspect: 2.3 },
-  lg: { height: 400, sessions: 252, aspect: 2.5 },
+  // Grid tiles: near-square so candles have real vertical room. A 2.5:1 tile
+  // in a 4-col grid is only ~175px tall and everything looks flat.
+  lg: { height: 380, sessions: 252, aspect: 1.5 },
 } as const;
 
 /** Candlestick/Bar/Area/Line tile for grid views (scanner, movers, etc).
@@ -111,6 +113,8 @@ export function ChartTile({
   onOpenAllSettings,
   onToggleMa,
   compareSymbol,
+  selected,
+  onToggleSelect,
 }: {
   symbol: string;
   label?: string;
@@ -121,6 +125,9 @@ export function ChartTile({
   onOpenAllSettings?: () => void;
   onToggleMa?: (id: string) => void;
   compareSymbol?: string | null;
+  /** Row-selection parity with the table view — a checkbox in the tile header. */
+  selected?: boolean;
+  onToggleSelect?: () => void;
   /** Fill the parent's height instead of a fixed px height -- used by the
    * pane layouts so each chart genuinely uses the available screen space. */
   stretch?: boolean;
@@ -135,6 +142,7 @@ export function ChartTile({
 }) {
   const cfg = SIZE[size];
   const lookback = settings.defaultSessions;
+  const outerRef = useRef<HTMLDivElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
@@ -165,6 +173,15 @@ export function ChartTile({
   const magnetRef = useRef(settings.magnetSnap);
   magnetRef.current = settings.magnetSnap;
   const compareSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  // Grid-tile "resize to container + fit the whole range" -- assigned by the
+  // create effect (closes over `interactive`), called from the fetch handler,
+  // the ResizeObserver, and the post-layout effect below.
+  const fitGridRef = useRef<(() => void) | null>(null);
+  // Space-to-select: is the cursor currently over this tile, and a live ref to
+  // the toggle so the window keydown listener never needs re-subscribing.
+  const hoveredRef = useRef(false);
+  const toggleSelectRef = useRef<(() => void) | undefined>(onToggleSelect);
+  toggleSelectRef.current = onToggleSelect;
   const [priceHeight, setPriceHeight] = useState<number | null>(null);
   const [drawMode, setDrawMode] = useState<DrawMode>("none");
   const drawModeRef = useRef<DrawMode>("none");
@@ -191,6 +208,42 @@ export function ChartTile({
   useEffect(() => {
     drawColorRef.current = drawColor;
   }, [drawColor]);
+
+  // Hover a chart tile + press Space -> toggle its selection (grid AND
+  // fullscreen), so you never have to aim for the checkbox. Ignored while a
+  // text field has focus (the Compare box still needs spaces); preventDefault
+  // only when actually handled, so page scroll is untouched everywhere else.
+  // Native pointerenter/leave (not React's synthetic onMouseEnter) so the
+  // hover flag is set the instant the cursor is over the tile.
+  useEffect(() => {
+    const el = outerRef.current;
+    if (!el) return;
+    const enter = () => {
+      hoveredRef.current = true;
+    };
+    const leave = () => {
+      hoveredRef.current = false;
+    };
+    el.addEventListener("pointerenter", enter);
+    el.addEventListener("pointerleave", leave);
+    return () => {
+      el.removeEventListener("pointerenter", enter);
+      el.removeEventListener("pointerleave", leave);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Space" && e.key !== " ") return;
+      if (!hoveredRef.current || !toggleSelectRef.current) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      e.preventDefault();
+      toggleSelectRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Switching tools (or turning drawing off) abandons whatever trendline was
   // half-placed -- otherwise a stale pending anchor point from the trendline
@@ -317,14 +370,13 @@ export function ChartTile({
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
+    // Two-way: a tile far off-screen tears its chart down (the create effect
+    // below is keyed on `visible` and calls chart.remove() on cleanup), so a
+    // 500-row scan scrolled through doesn't hold 500 live chart instances.
+    // Generous margin so a small scroll never thrashes create/destroy.
     const io = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setVisible(true);
-          io.disconnect();
-        }
-      },
-      { rootMargin: "200px" }
+      (entries) => setVisible(!!entries[0]?.isIntersecting),
+      { rootMargin: "700px" }
     );
     io.observe(el);
     return () => io.disconnect();
@@ -347,13 +399,20 @@ export function ChartTile({
     const bench = cssVar("--series-bench") || "#5c6570";
     const border = cssVar("--border") || "rgba(128,128,128,0.15)";
     const text = cssVar("--text-secondary") || "#888";
+    // Grid volume bars are translucent so the candles read through the
+    // bottom-band overlay (see the volume block below). Fullscreen keeps
+    // solid bars in their own dedicated pane.
+    const volAlpha = (c: string) => (!interactive && /^#[0-9a-fA-F]{6}$/.test(c) ? `${c}66` : c);
 
     const chart = createChart(el, {
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: text, panes: { separatorColor: border } },
       grid: { vertLines: { visible: settings.gridVertical }, horzLines: { visible: settings.gridHorizontal } },
       rightPriceScale: {
         borderVisible: false,
-        mode: toPriceScaleMode(settings.priceScaleMode),
+        // Grid tiles default to a log scale so a name that doubled over the
+        // lookback still shows its early base at a readable height — no manual
+        // price-axis dragging. Fullscreen respects the user's chosen mode.
+        mode: interactive ? toPriceScaleMode(settings.priceScaleMode) : PriceScaleMode.Logarithmic,
         invertScale: settings.invertScale,
       },
       timeScale: { borderVisible: false, timeVisible: false, rightOffset: settings.rightOffset },
@@ -364,12 +423,41 @@ export function ChartTile({
       handleScroll: true,
       handleScale: true,
       crosshair: { mode: 0, horzLine: { visible: settings.crosshairHorizontal, labelVisible: settings.crosshairHorizontal } },
-      autoSize: true,
+      // Fullscreen (interactive) uses lightweight-charts' own autoSize. Grid
+      // tiles drive their own resize from the ResizeObserver below so we get a
+      // deterministic resize→fitContent order — autoSize's internal observer
+      // fires after our rAF/microtask fit attempts, leaving the chart stuck on
+      // whatever slice it computed while still 0-width.
+      autoSize: interactive,
     });
     chartRef.current = chart;
 
+    const fitGrid = () => {
+      if (interactive) return;
+      const node = containerRef.current;
+      const c = chartRef.current;
+      if (!node || !c) return;
+      const w = node.clientWidth;
+      const h = node.clientHeight;
+      if (w < 24 || h < 24) return;
+      c.resize(w, h);
+      const total = pointsRef.current.length;
+      if (total < 2) {
+        c.timeScale().fitContent();
+      } else {
+        // Whole range, plus ~3 bars of air on the left and ~5 on the right so
+        // the first/last candle isn't welded to the axis. Deterministic
+        // (resize() ran first) so it never lands compressed on a 0-width tile.
+        c.timeScale().setVisibleLogicalRange({ from: -3, to: total - 1 + 5 });
+      }
+    };
+    fitGridRef.current = fitGrid;
+
     const resizeObserver = new ResizeObserver(() => {
       setPriceHeight(priceLikePaneHeight(chart));
+      // Grid tiles: resize to the container and refit the whole range on every
+      // column-count switch / window resize. (Fullscreen keeps the user's pan.)
+      fitGrid();
     });
     resizeObserver.observe(el);
 
@@ -378,15 +466,23 @@ export function ChartTile({
       settings.chartType === "Bar"
         ? chart.addSeries(BarSeries, { upColor: up, downColor: down } as never, 0)
         : settings.chartType === "Area"
-          ? chart.addSeries(AreaSeries, { lineColor: up, topColor: `${up}55`, bottomColor: `${up}05` }, 0)
+          ? chart.addSeries(AreaSeries, { lineColor: up, topColor: `${up}55`, bottomColor: `${up}05`, crosshairMarkerVisible: false }, 0)
           : settings.chartType === "Line"
-            ? chart.addSeries(LineSeries, { color: up, lineWidth: 2 }, 0)
+            ? chart.addSeries(LineSeries, { color: up, lineWidth: 2, crosshairMarkerVisible: false }, 0)
             : chart.addSeries(
                 CandlestickSeries,
                 { upColor: up, downColor: down, borderUpColor: borderUp, borderDownColor: borderDown, wickUpColor: wickUp, wickDownColor: wickDown },
                 0
               );
     priceSeriesRef.current = priceSeries as ISeriesApi<"Candlestick" | "Bar" | "Area" | "Line">;
+    // Grid tiles: tighten the price-scale padding so candles fill the pane
+    // instead of being crammed into the middle ~70% (LWC default 0.2/0.1).
+    // Fullscreen (interactive) keeps the roomier default.
+    if (!interactive) {
+      // Candles get ~82% of the tile (top 6%, bottom 18%); the volume overlay
+      // lives in the bottom ~28% and is allowed to poke up into the price zone.
+      priceSeries.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.18 } });
+    }
     const markersApi: ISeriesMarkersPluginApi<Time> = createSeriesMarkers(priceSeries, []);
 
     const drawingsPrimitive = new DrawingsPrimitive();
@@ -552,24 +648,45 @@ export function ChartTile({
 
     const indicatorSeries = settings.indicators
       .filter((ind) => ind.visible)
-      .map((ind) => ({ ind, series: chart.addSeries(LineSeries, { color: ind.color, lineWidth: 1, priceLineVisible: false }, 0) }));
+      // `crosshairMarkerVisible: false` on every overlay line (grid AND
+      // fullscreen) — the dot each line drops at the crosshair's x is pure
+      // noise. The candle/bar price series keeps its marker.
+      .map((ind) => ({
+        ind,
+        series: chart.addSeries(LineSeries, { color: ind.color, lineWidth: 1, priceLineVisible: false, crosshairMarkerVisible: false }, 0),
+      }));
 
     let volume: ISeriesApi<"Histogram"> | null = null;
     if (settings.volume) {
-      volume = chart.addSeries(HistogramSeries, { color: bench, priceFormat: { type: "volume" }, priceLineVisible: false }, 1);
+      // Fullscreen: classic dedicated volume pane (index 1) with a separator.
+      // Grid tiles: volume is an *overlay* pinned to the bottom band of the
+      // price pane -- its own hidden scale, no separator, translucent bars --
+      // so the candles keep the full tile height (like TradingView's default).
+      volume = interactive
+        ? chart.addSeries(HistogramSeries, { color: bench, priceFormat: { type: "volume" }, priceLineVisible: false }, 1)
+        : chart.addSeries(
+            HistogramSeries,
+            { color: bench, priceFormat: { type: "volume" }, priceLineVisible: false, priceScaleId: "vol-overlay" },
+            0
+          );
       volumeRef.current = volume;
-      // Volume has a hard zero baseline -- log(0) is undefined, so a log
-      // price scale (set chart-wide via rightPriceScale.mode above, which
-      // panes inherit as their default) breaks the volume pane's autoscale.
-      // Volume is never log scale regardless of the price setting.
-      volume.priceScale().applyOptions({ mode: PriceScaleMode.Normal });
-      // Stretch factor (not a pixel setHeight) so the volume pane keeps a
-      // fixed ~20% share of whatever the tile's actual rendered height ends
-      // up being -- tiles are sized by CSS aspect-ratio now, not a fixed px
-      // height, so the real height isn't known synchronously at this point.
-      const panes = chart.panes();
-      if (panes[0]) panes[0].setStretchFactor(4);
-      if (panes[1]) panes[1].setStretchFactor(1);
+      // Volume has a hard zero baseline -- log(0) is undefined, so it is never
+      // log scale regardless of the price setting. For the grid overlay we also
+      // pin it to the bottom ~28% of the pane via its own scaleMargins.
+      volume.priceScale().applyOptions(
+        interactive
+          ? { mode: PriceScaleMode.Normal }
+          : { mode: PriceScaleMode.Normal, scaleMargins: { top: 0.72, bottom: 0 } }
+      );
+      if (interactive) {
+        // Stretch factor (not a pixel setHeight) so the volume pane keeps a
+        // fixed ~20% share of whatever the tile's actual rendered height ends
+        // up being -- tiles are sized by CSS aspect-ratio now, not a fixed px
+        // height, so the real height isn't known synchronously at this point.
+        const panes = chart.panes();
+        if (panes[0]) panes[0].setStretchFactor(4);
+        if (panes[1]) panes[1].setStretchFactor(1);
+      }
     }
 
     let week52HighLine: IPriceLine | null = null;
@@ -705,7 +822,7 @@ export function ChartTile({
               return {
                 time: toTime(p.trading_date),
                 value: p.volume,
-                color: hvColorByDate.get(p.trading_date) ?? categoryColorForBar,
+                color: volAlpha(hvColorByDate.get(p.trading_date) ?? categoryColorForBar),
               };
             })
           );
@@ -714,7 +831,7 @@ export function ChartTile({
             r.points.map((p, i) => ({
               time: toTime(p.trading_date),
               value: p.volume,
-              color: i > 0 && parseFloat(p.close) < parseFloat(r.points[i - 1].close) ? volDown : volUp,
+              color: volAlpha(i > 0 && parseFloat(p.close) < parseFloat(r.points[i - 1].close) ? volDown : volUp),
             }))
           );
         }
@@ -826,20 +943,25 @@ export function ChartTile({
             });
           }
         }
-        // Not fitContent(): that always crams the *entire* fetched lookback
-        // (90/180/252/756 sessions, whatever the range button loaded) into
-        // whatever pixel width this tile has, so candles get thinner the
-        // more columns are on screen and the longer the range is -- the
-        // "compressed" look, independent of which range button is active.
-        // Show a fixed, legible slice of the most recent bars instead; pan
-        // (now on everywhere, see handleScroll/handleScale above) reveals
-        // the rest of what was actually fetched.
         const total = r.points.length;
-        const visibleBars = Math.min(total, 70);
-        chart.timeScale().setVisibleLogicalRange({
-          from: total - visibleBars,
-          to: total - 1 + settings.rightOffset,
-        });
+        if (interactive) {
+          // Fullscreen: open on a legible recent slice; pan/zoom reveals the rest.
+          const visibleBars = Math.min(total, 70);
+          chart.timeScale().setVisibleLogicalRange({
+            from: total - visibleBars,
+            to: total - 1 + settings.rightOffset,
+          });
+        } else {
+          // Grid: show the WHOLE fetched range (3M/6M/1Y/3Y as picked). You're
+          // scanning many names — you want May→now in one tile. Resize-then-fit
+          // now, and again after layout settles (at mount the tile can still be
+          // 0-width, which would leave the fit stuck on a sliver).
+          chart.timeScale().applyOptions({ rightOffset: 5 });
+          fitGridRef.current?.();
+          requestAnimationFrame(() => {
+            if (!cancelled) fitGridRef.current?.();
+          });
+        }
         setLoaded(true);
         setPoints(r.points);
         setPriceHeight(priceLikePaneHeight(chart));
@@ -896,7 +1018,7 @@ export function ChartTile({
           const focus = cssVar("--series-focus") || "#1a5cff";
           compareSeriesRef.current = chartRef.current.addSeries(
             LineSeries,
-            { color: focus, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, priceScaleId: "compare" },
+            { color: focus, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, priceScaleId: "compare", crosshairMarkerVisible: false },
             0
           );
           chartRef.current.priceScale("compare").applyOptions({ mode: PriceScaleMode.Percentage, visible: false });
@@ -1026,7 +1148,7 @@ export function ChartTile({
     if (!chart || !rsiConfig || points.length === 0) return;
     const c = rsiConfig;
     const paneIdx = paneIndexFor(instances, settings.volume, "rsi");
-    const series = chart.addSeries(LineSeries, { color: c.lineColor, lineWidth: 2, priceLineVisible: false }, paneIdx);
+    const series = chart.addSeries(LineSeries, { color: c.lineColor, lineWidth: 2, priceLineVisible: false, crosshairMarkerVisible: false }, paneIdx);
     const closes = points.map((p) => parseFloat(p.close));
     const rsiValues = computeRSI(closes, c.length);
     series.setData(
@@ -1091,7 +1213,7 @@ export function ChartTile({
           .filter((d): d is { time: UTCTimestamp; value: number; color: string } => d.value != null)
       );
     }
-    const macdSeries = chart.addSeries(LineSeries, { color: c.macdColor, lineWidth: 2, priceLineVisible: false }, paneIdx);
+    const macdSeries = chart.addSeries(LineSeries, { color: c.macdColor, lineWidth: 2, priceLineVisible: false, crosshairMarkerVisible: false }, paneIdx);
     macdSeries.setData(
       points
         .map((p, i) => ({ time: toTime(p.trading_date), value: macd[i] }))
@@ -1099,7 +1221,7 @@ export function ChartTile({
     );
     let signalSeries: ISeriesApi<"Line"> | null = null;
     if (c.showSignal) {
-      signalSeries = chart.addSeries(LineSeries, { color: c.signalColor, lineWidth: 1, priceLineVisible: false }, paneIdx);
+      signalSeries = chart.addSeries(LineSeries, { color: c.signalColor, lineWidth: 1, priceLineVisible: false, crosshairMarkerVisible: false }, paneIdx);
       signalSeries.setData(
         points
           .map((p, i) => ({ time: toTime(p.trading_date), value: signal[i] }))
@@ -1142,13 +1264,13 @@ export function ChartTile({
     const closes = points.map((p) => parseFloat(p.close));
     const { upper, mid, lower } = computeBollinger(closes, c.length, c.stdDevMultiplier);
 
-    const upperSeries = chart.addSeries(LineSeries, { color: c.upperColor, lineWidth: 1, priceLineVisible: false }, 0);
+    const upperSeries = chart.addSeries(LineSeries, { color: c.upperColor, lineWidth: 1, priceLineVisible: false, crosshairMarkerVisible: false }, 0);
     upperSeries.setData(
       points
         .map((p, i) => ({ time: toTime(p.trading_date), value: upper[i] }))
         .filter((d): d is { time: UTCTimestamp; value: number } => d.value != null)
     );
-    const lowerSeries = chart.addSeries(LineSeries, { color: c.lowerColor, lineWidth: 1, priceLineVisible: false }, 0);
+    const lowerSeries = chart.addSeries(LineSeries, { color: c.lowerColor, lineWidth: 1, priceLineVisible: false, crosshairMarkerVisible: false }, 0);
     lowerSeries.setData(
       points
         .map((p, i) => ({ time: toTime(p.trading_date), value: lower[i] }))
@@ -1156,7 +1278,7 @@ export function ChartTile({
     );
     let midSeries: ISeriesApi<"Line"> | null = null;
     if (c.showMid) {
-      midSeries = chart.addSeries(LineSeries, { color: c.midColor, lineWidth: 1, priceLineVisible: false }, 0);
+      midSeries = chart.addSeries(LineSeries, { color: c.midColor, lineWidth: 1, priceLineVisible: false, crosshairMarkerVisible: false }, 0);
       midSeries.setData(
         points
           .map((p, i) => ({ time: toTime(p.trading_date), value: mid[i] }))
@@ -1200,9 +1322,31 @@ export function ChartTile({
     return () => cancelAnimationFrame(raf);
   }, [visible, paneKey, points]);
 
+  // Grid tiles: after data + layout settle, force the WHOLE range into view.
+  // This effect runs post-commit, once the browser has laid the tile out at
+  // its real width, so `fitGrid` (resize-to-container + fitContent) finally
+  // has a non-zero box to work with. Retry a couple of times to cover the
+  // frame where autoSize's own observer is still catching up.
+  useEffect(() => {
+    if (interactive || points.length < 2) return;
+    const run = () => fitGridRef.current?.();
+    run();
+    const r1 = requestAnimationFrame(run);
+    const t1 = window.setTimeout(run, 80);
+    const t2 = window.setTimeout(run, 280);
+    return () => {
+      cancelAnimationFrame(r1);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [points, interactive, visible]);
+
   return (
     <div
-      className="rounded-lg border border-border bg-surface p-2"
+      ref={outerRef}
+      className={`rounded-lg border bg-surface p-2 ${
+        selected ? "border-active-mark shadow-[0_0_0_1px_var(--active-mark)]" : "border-border"
+      }`}
       style={{
         display: stretch ? "flex" : undefined,
         height: stretch ? "100%" : undefined,
@@ -1210,13 +1354,23 @@ export function ChartTile({
       }}
     >
       <div className="mb-1 flex shrink-0 items-center justify-between">
-        <Link
-          href={`/stock/${encodeURIComponent(symbol)}`}
-          className={`font-data font-semibold hover:text-accent hover:underline ${size === "lg" ? "text-[14px]" : "text-[11px]"}`}
-          title={`Open ${symbol} full dossier`}
-        >
-          {symbol}
-        </Link>
+        <span className="flex items-center gap-1.5">
+          {onToggleSelect && (
+            <input
+              type="checkbox"
+              aria-label={`Select ${symbol}`}
+              checked={!!selected}
+              onChange={onToggleSelect}
+            />
+          )}
+          <Link
+            href={`/stock/${encodeURIComponent(symbol)}`}
+            className={`font-data font-semibold hover:text-accent hover:underline ${size === "lg" ? "text-[14px]" : "text-[11px]"}`}
+            title={`Open ${symbol} full dossier`}
+          >
+            {symbol}
+          </Link>
+        </span>
         <div className="flex items-center gap-1.5">
           {label && <span className="text-[10px] text-muted">{label}</span>}
           {onExpand && (
