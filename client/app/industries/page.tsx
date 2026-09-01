@@ -1,16 +1,39 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
 import { ChartGrid } from "@/components/charts/ChartGrid";
-import { IconCandles, IconGrid4, IconTable } from "@/components/charts/LayoutIcons";
+import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { DeskLoader } from "@/components/ui/DeskLoader";
+import { Select, OPT } from "@/components/ui/Select";
 import { api, type IndustryDay, type IndustryDayStock } from "@/lib/api";
 import { deskParam } from "@/lib/deskQuery";
 import { exportPulseCsv } from "@/lib/exportDesk";
 import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
+
+/** Every industry routes here — the scanner pre-filtered to that industry,
+ * where you get the full sortable roster (RS, vs-52W, NEW lens) to hunt the
+ * high-RS names that haven't moved yet. */
+const industryHref = (name: string) => `/scan?industry=${encodeURIComponent(name)}`;
+
+function IconLadder({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <path d="M2 4h12M2 8h9M2 12h5" />
+    </svg>
+  );
+}
+
+function IconOpen({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" width="13" height="13" className={className} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M6 3h7v7M13 3 7 9M11 9v3.5H3.5V5H7" />
+    </svg>
+  );
+}
 
 type WindowKey = "1d" | "1w" | "1m";
 type RankBy = "hot" | "median";
@@ -36,7 +59,7 @@ export default function DeskPage() {
   const [minMcap, setMinMcap] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [pane, setPane] = useState<"heat" | "table">("heat");
+  const [pane, setPane] = useState<"ladder" | "table">("ladder");
   const [hover, setHover] = useState<string | null>(null);
 
   const load = useCallback(
@@ -189,7 +212,7 @@ export default function DeskPage() {
   return (
     <AppShell
       dense
-      fill
+      bleed
       tradingDate={tradingDate}
       dates={dates}
       onDateChange={(d) => {
@@ -197,138 +220,135 @@ export default function DeskPage() {
         void load({ date: d });
       }}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-2">
-        <div className="shrink-0 rounded-xl border border-border bg-surface px-3 py-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px]">
-            <FilterGroup label="Time">
-              <select
-                value={window}
-                onChange={(e) => {
-                  const v = e.target.value as WindowKey;
-                  setWindow(v);
-                  void load({ win: v });
-                }}
-                className="rounded-md border border-border bg-page px-2 py-1.5 font-data text-[12px]"
-              >
-                <option value="1d">1 day</option>
-                <option value="1w">1 week</option>
-                <option value="1m">1 month</option>
-              </select>
-            </FilterGroup>
+      <div className="flex min-h-[calc(100vh-var(--header-h))] flex-col overflow-y-auto bg-surface lg:h-[calc(100vh-var(--header-h))] lg:min-h-0 lg:overflow-hidden">
+        {/* flush toolbar — no floating card, no gap under the nav */}
+        <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2">
+          <FilterGroup label="Time">
+            <Select
+              label="Return window"
+              className="w-[86px]"
+              value={window}
+              onChange={(v) => {
+                setWindow(v as WindowKey);
+                void load({ win: v as WindowKey });
+              }}
+              options={OPT([["1d", "1 day"], ["1w", "1 week"], ["1m", "1 month"]])}
+            />
+          </FilterGroup>
 
-            <FilterGroup
-              label="Rank by"
-              title="Hot % = share of industry names above the cutoff. Median = middle stock’s return."
-            >
-              <div className="flex rounded-md border border-border p-0.5">
-                {(
-                  [
-                    { key: "hot" as const, label: "Cluster (Hot %)" },
-                    { key: "median" as const, label: "Typical (Median)" },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.key}
-                    type="button"
-                    onClick={() => {
-                      setRankBy(m.key);
-                      void load({ mode: m.key });
-                    }}
-                    className={`rounded px-2.5 py-1 text-[12px] font-semibold ${
-                      rankBy === m.key ? "is-selected-slab" : ""
-                    }`}
-                    style={rankBy === m.key ? undefined : { color: "var(--text-secondary)" }}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </FilterGroup>
-
-            <FilterGroup label="Hot cutoff" title="Share of names in the industry up more than this. Default 5%.">
-              <HotCutoff
-                value={minPct}
-                onChange={(p) => {
-                  setMinPct(p);
-                  void load({ pct: p });
-                }}
-              />
-            </FilterGroup>
-
-            <FilterGroup label="Min names">
-              <select
-                value={minStocks}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setMinStocks(v);
-                  void load({ min: v });
-                }}
-                className="rounded-md border border-border bg-page px-2 py-1.5 font-data text-[12px] text-primary"
-              >
-                {[1, 2, 3, 5, 8].map((n) => (
-                  <option key={n} value={n}>
-                    {n}+
-                  </option>
-                ))}
-              </select>
-            </FilterGroup>
-
-            <FilterGroup label="Market cap ₹Cr">
-              <select
-                value={minMcap}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setMinMcap(v);
-                  void load({ mcap: v });
-                }}
-                className="rounded-md border border-border bg-page px-2 py-1.5 font-data text-[12px] text-primary"
-              >
-                <option value={0}>Any</option>
-                <option value={500}>≥ 500</option>
-                <option value={1000}>≥ 1000</option>
-                <option value={5000}>≥ 5000</option>
-                <option value={10000}>≥ 10000</option>
-              </select>
-            </FilterGroup>
-
-            <FilterGroup label="Traded ₹Cr">
-              <select
-                value={minTv}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setMinTv(v);
-                  void load({ tv: v });
-                }}
-                className="rounded-md border border-border bg-page px-2 py-1.5 font-data text-[12px] text-primary"
-              >
-                <option value={0}>Any</option>
-                <option value={1}>≥ 1</option>
-                <option value={5}>≥ 5</option>
-                <option value={10}>≥ 10</option>
-                <option value={25}>≥ 25</option>
-              </select>
-            </FilterGroup>
-            <div className="ml-auto">
-              <DeskActions
-                dense
-                symbols={filteredUniverse.map((s) => s.symbol)}
-                onExport={() =>
-                  exportPulseCsv(
-                    `aether-pulse-filtered-${tradingDate ?? "asof"}.csv`,
-                    filteredUniverse,
-                    retLabel
-                  )
-                }
-              />
+          <FilterGroup
+            label="Rank by"
+            title="Hot % = share of industry names above the cutoff. Median = middle stock’s return."
+          >
+            <div className="flex overflow-hidden rounded-md border border-border">
+              {(
+                [
+                  { key: "hot" as const, label: "Cluster" },
+                  { key: "median" as const, label: "Typical" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => {
+                    setRankBy(m.key);
+                    void load({ mode: m.key });
+                  }}
+                  className={`px-2.5 py-1 font-data text-[12px] font-semibold ${
+                    rankBy === m.key ? "is-selected-slab" : "text-secondary hover:text-primary"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
+          </FilterGroup>
+
+          <FilterGroup label="Hot cutoff" title="Share of names in the industry up more than this. Default 5%.">
+            <HotCutoff
+              value={minPct}
+              onChange={(p) => {
+                setMinPct(p);
+                void load({ pct: p });
+              }}
+            />
+          </FilterGroup>
+
+          <FilterGroup label="Min names">
+            <Select
+              label="Minimum names in industry"
+              className="w-[64px]"
+              value={String(minStocks)}
+              onChange={(v) => {
+                setMinStocks(Number(v));
+                void load({ min: Number(v) });
+              }}
+              options={OPT([1, 2, 3, 5, 8].map((n) => [String(n), `${n}+`]))}
+            />
+          </FilterGroup>
+
+          <FilterGroup label="Market cap ₹Cr">
+            <Select
+              label="Minimum market cap"
+              className="w-[92px]"
+              value={String(minMcap)}
+              onChange={(v) => {
+                setMinMcap(Number(v));
+                void load({ mcap: Number(v) });
+              }}
+              options={OPT([
+                ["0", "Any"],
+                ["500", "≥ 500"],
+                ["1000", "≥ 1000"],
+                ["5000", "≥ 5000"],
+                ["10000", "≥ 10000"],
+              ])}
+            />
+          </FilterGroup>
+
+          <FilterGroup label="Traded ₹Cr">
+            <Select
+              label="Minimum traded value"
+              className="w-[80px]"
+              value={String(minTv)}
+              onChange={(v) => {
+                setMinTv(Number(v));
+                void load({ tv: Number(v) });
+              }}
+              options={OPT([
+                ["0", "Any"],
+                ["1", "≥ 1"],
+                ["5", "≥ 5"],
+                ["10", "≥ 10"],
+                ["25", "≥ 25"],
+              ])}
+            />
+          </FilterGroup>
+
+          <div className="ml-auto">
+            <DeskActions
+              dense
+              symbols={filteredUniverse.map((s) => s.symbol)}
+              onExport={() =>
+                exportPulseCsv(
+                  `aether-pulse-filtered-${tradingDate ?? "asof"}.csv`,
+                  filteredUniverse,
+                  retLabel
+                )
+              }
+            />
           </div>
-        </div>
+        </header>
 
-        {error && <p className="text-sm text-down">{error}</p>}
-        {loading && !rows.length && <DeskLoader label="Loading industries" />}
+        {error && <p className="shrink-0 px-3 py-2 text-sm text-down">{error}</p>}
+        {loading && !rows.length && (
+          <div className="shrink-0 px-3 py-2">
+            <DeskLoader label="Loading industries" />
+          </div>
+        )}
 
-        <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[140px_minmax(0,1.2fr)_minmax(380px,1.1fr)]">
-          <aside className="h-full overflow-y-auto rounded-xl border border-border bg-surface p-2">
+        <div className="flex flex-col gap-2 p-2 lg:grid lg:min-h-0 lg:flex-1 lg:overflow-hidden lg:grid-cols-[150px_minmax(0,1.15fr)_minmax(400px,1fr)]">
+          <aside className="max-h-[40vh] overflow-y-auto rounded-xl border border-border bg-surface p-2 lg:max-h-none lg:h-full">
             <h2 className="px-2 py-1.5 text-[12px] font-medium text-muted">Sectors</h2>
             <button
               type="button"
@@ -368,7 +388,7 @@ export default function DeskPage() {
             })}
           </aside>
 
-          <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+          <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface max-lg:h-[70vh] lg:h-full">
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
               <div className="min-w-0">
                 <h2 className="text-[13px] font-semibold">Industries</h2>
@@ -389,29 +409,28 @@ export default function DeskPage() {
               <div className="flex overflow-hidden rounded-md border border-border">
                 <button
                   type="button"
-                  title="Heat"
-                  onClick={() => setPane("heat")}
-                  className={`flex items-center justify-center px-2 py-1 ${pane === "heat" ? "is-selected-slab" : ""}`}
-                  style={pane === "heat" ? undefined : { color: "var(--text-secondary)" }}
+                  title="Strength ladder"
+                  onClick={() => setPane("ladder")}
+                  className={`flex items-center justify-center px-2 py-1 ${pane === "ladder" ? "is-selected-slab" : "text-secondary hover:text-primary"}`}
                 >
-                  <IconGrid4 />
+                  <IconLadder />
                 </button>
                 <button
                   type="button"
                   title="Table"
                   onClick={() => setPane("table")}
-                  className={`flex items-center justify-center px-2 py-1 ${pane === "table" ? "is-selected-slab" : ""}`}
-                  style={pane === "table" ? undefined : { color: "var(--text-secondary)" }}
+                  className={`flex items-center justify-center px-2 py-1 ${pane === "table" ? "is-selected-slab" : "text-secondary hover:text-primary"}`}
                 >
                   <IconTable />
                 </button>
               </div>
             </div>
             <div className="min-h-0 flex-1 overflow-auto">
-              {pane === "heat" ? (
-                <IndustryHeat
-                  rows={filtered}
+              {pane === "ladder" ? (
+                <IndustryLadder
+                  rows={tableRows}
                   focus={focus?.industry ?? null}
+                  retLabel={retLabel}
                   onPick={setSelected}
                   onHover={setHover}
                 />
@@ -476,23 +495,51 @@ export default function DeskPage() {
             </div>
           </section>
 
-          <aside className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">
+          <aside className="flex min-h-0 flex-col gap-2 overflow-hidden max-lg:h-[80vh] lg:h-full">
             {focus && (
-              <div className="shrink-0 rounded-xl border border-border bg-surface p-3">
-                <h3 className="text-lg font-semibold leading-tight tracking-tight">{focus.industry}</h3>
-                <p className="text-[12px] text-secondary">{focus.sector}</p>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <FocusMetric
-                    label="Hot %"
-                    value={fmtPct(focus.hot_pct).replace("+", "")}
-                    accent
-                  />
-                  <FocusMetric label="Median" value={fmtPct(focus.median_change_pct)} />
-                  <FocusMetric label="Avg" value={fmtPct(focus.avg_change_pct)} />
-                  <FocusMetric
-                    label="A / D"
-                    value={`${focus.advancers} / ${focus.decliners}`}
-                  />
+              <div className="shrink-0 overflow-hidden rounded-xl border border-border bg-surface">
+                <div className="flex items-start justify-between gap-2 px-3 pt-3">
+                  <div className="min-w-0">
+                    <h3 className="truncate text-[15px] font-semibold leading-tight tracking-tight">{focus.industry}</h3>
+                    <p className="truncate font-data text-[11px] text-muted">{focus.sector}</p>
+                  </div>
+                  <Link
+                    href={industryHref(focus.industry)}
+                    className="flex shrink-0 items-center gap-1.5 rounded-md border border-active-mark/40 bg-active-wash px-2.5 py-1.5 font-data text-[11px] font-semibold text-active-mark transition-colors hover:border-active-mark hover:bg-active-mark hover:text-white"
+                    title={`Open the full ${focus.industry} roster in the scanner`}
+                  >
+                    Open roster <IconOpen />
+                  </Link>
+                </div>
+
+                {/* One headline number (what actually matters), a breadth bar
+                    for weight, secondary stats as plain inline text -- not
+                    four identical bordered boxes. */}
+                <div className="flex items-baseline gap-2 px-3 pt-3">
+                  <span className={`font-data text-[28px] font-semibold leading-none tabular-nums ${changeClass(focus.median_change_pct)}`}>
+                    {fmtPct(focus.median_change_pct)}
+                  </span>
+                  <span className="text-[11px] text-muted">median move</span>
+                </div>
+
+                <div className="px-3 pt-2.5">
+                  <BreadthBar adv={focus.advancers} dec={focus.decliners} />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5 font-data text-[11px] text-secondary">
+                  <span>
+                    {focus.advancers}<span className="text-up">▲</span> {focus.decliners}<span className="text-down">▼</span>
+                  </span>
+                  <span className="text-border">·</span>
+                  <span>
+                    <span className="font-semibold text-primary">{fmtPct(focus.hot_pct).replace("+", "")}</span> hot
+                  </span>
+                  <span className="text-border">·</span>
+                  <span>{focus.hot_count}/{focus.stock_count} names</span>
+                  <span className="text-border">·</span>
+                  <span>
+                    avg <span className={changeClass(focus.avg_change_pct)}>{fmtPct(focus.avg_change_pct)}</span>
+                  </span>
                 </div>
               </div>
             )}
@@ -518,14 +565,37 @@ function wash(pct: number): string {
   return `color-mix(in srgb, ${ink} ${t * 100}%, var(--bg-surface))`;
 }
 
-function IndustryHeat({
+/** Advancers vs decliners as a proportion bar — is the whole group moving, or
+ * just two names carrying the median? */
+function BreadthBar({ adv, dec }: { adv: number; dec: number }) {
+  const total = Math.max(1, adv + dec);
+  const advPct = (adv / total) * 100;
+  return (
+    <span
+      className="flex h-1.5 w-full overflow-hidden rounded-full bg-hover"
+      title={`${adv} advancing · ${dec} declining`}
+      aria-hidden
+    >
+      <span className="h-full bg-up" style={{ width: `${advPct}%` }} />
+      <span className="h-full bg-down" style={{ width: `${100 - advPct}%` }} />
+    </span>
+  );
+}
+
+/** Replaces the heatmap: one scannable row per industry, sorted by the active
+ * rank. Encodes magnitude (median), participation (breadth bar + hot fraction),
+ * and who's carrying it (driver tickers) — click the name to open the full
+ * roster in the scanner. */
+function IndustryLadder({
   rows,
   focus,
+  retLabel,
   onPick,
   onHover,
 }: {
   rows: IndustryDay[];
   focus: string | null;
+  retLabel: string;
   onPick: (row: IndustryDay) => void;
   onHover: (name: string | null) => void;
 }) {
@@ -533,38 +603,74 @@ function IndustryHeat({
     return <p className="py-10 text-center text-sm text-secondary">No industries match these filters.</p>;
   }
   return (
-    <div className="flex min-h-full flex-wrap content-start gap-1 p-2">
+    <ul className="divide-y divide-border">
       {rows.map((row) => {
-        const med = parseFloat(row.median_change_pct) || 0;
         const on = focus === row.industry;
-        const weight = Math.max(2, Math.sqrt(Math.max(1, row.stock_count)));
+        const drivers = (row.qualifiers?.length ? row.qualifiers : row.top_gainers).slice(0, 3);
         return (
-          <button
+          <li
             key={row.industry}
-            type="button"
-            onClick={() => onPick(row)}
             onMouseEnter={() => onHover(row.industry)}
             onMouseLeave={() => onHover(null)}
-            className="flex min-h-[4.5rem] min-w-[7.5rem] flex-col justify-between rounded-lg px-2 py-1.5 text-left"
-            style={{
-              flex: `${weight} 1 ${weight * 18}px`,
-              background: wash(med),
-              boxShadow: on ? "inset 0 0 0 1.5px var(--text-primary)" : "inset 0 0 0 1px var(--border)",
-            }}
+            className={`group flex items-center gap-3 px-3 py-2 ${on ? "bg-active-wash" : "hover:bg-hover"}`}
+            style={on ? { boxShadow: "inset 2px 0 0 var(--active-mark)" } : undefined}
           >
-            <span className="line-clamp-2 text-[12px] font-medium leading-tight tracking-tight">{row.industry}</span>
-            <span className="flex items-baseline justify-between gap-2">
-              <span className={`font-data text-[13px] font-semibold ${changeClass(row.median_change_pct)}`}>
-                {fmtPct(row.median_change_pct)}
+            <span className="w-6 shrink-0 text-right font-data text-[11px] tabular-nums text-muted">{row.rank}</span>
+
+            <button
+              type="button"
+              onClick={() => onPick(row)}
+              className="flex min-w-0 flex-1 flex-col items-start text-left"
+            >
+              <span className="flex w-full items-center gap-1.5">
+                <Link
+                  href={industryHref(row.industry)}
+                  onClick={(e) => e.stopPropagation()}
+                  className="truncate text-[13px] font-semibold text-primary hover:text-active-mark hover:underline"
+                  title={`Open ${row.industry} in the scanner`}
+                >
+                  {row.industry}
+                </Link>
+                <IconOpen className="shrink-0 text-muted opacity-0 transition-opacity group-hover:opacity-100" />
               </span>
-              <span className="font-data text-[10px] text-muted">
-                {row.hot_count}/{row.stock_count}
+              <span className="truncate font-data text-[10px] text-muted">{row.sector ?? "—"}</span>
+            </button>
+
+            <div className="hidden w-24 shrink-0 flex-col gap-1 sm:flex">
+              <BreadthBar adv={row.advancers} dec={row.decliners} />
+              <span className="font-data text-[10px] tabular-nums text-muted">
+                {row.advancers}▲ {row.decliners}▼
               </span>
+            </div>
+
+            <span
+              className="hidden w-16 shrink-0 rounded bg-hover px-1.5 py-0.5 text-center font-data text-[10px] font-semibold tabular-nums text-secondary md:inline-block"
+              title={`${row.hot_count} of ${row.stock_count} names hot`}
+            >
+              {row.hot_count}/{row.stock_count}
             </span>
-          </button>
+
+            <span className={`w-16 shrink-0 text-right font-data text-[13px] font-semibold tabular-nums ${changeClass(row.median_change_pct)}`}>
+              {fmtPct(row.median_change_pct)}
+            </span>
+
+            <span className="hidden min-w-0 basis-[168px] items-center gap-1.5 lg:flex" title={`Top movers (${retLabel})`}>
+              {drivers.map((d) => (
+                <Link
+                  key={d.symbol}
+                  href={`/stock/${encodeURIComponent(d.symbol)}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="truncate font-data text-[10px] font-semibold text-secondary hover:text-active-mark hover:underline"
+                >
+                  {d.symbol}
+                  <span className={`ml-0.5 ${changeClass(d.change_pct)}`}>{fmtPct(d.change_pct).replace("+", "")}</span>
+                </Link>
+              ))}
+            </span>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
@@ -605,23 +711,19 @@ function HotCutoff({ value, onChange }: { value: number; onChange: (n: number) =
 
   return (
     <div className="flex items-center gap-1">
-      <select
+      <Select
+        label="Hot cutoff"
+        className="w-[76px]"
         value={preset}
-        onChange={(e) => {
-          const v = e.target.value;
+        onChange={(v) => {
           if (v === "custom") {
             onChange(HOT_PRESETS.includes(value) ? 3 : value);
             return;
           }
           onChange(Number(v));
         }}
-        className="rounded-md border border-border bg-page px-2 py-1.5 font-data text-[12px] text-primary"
-      >
-        <option value="5">5%</option>
-        <option value="10">10%</option>
-        <option value="15">15%</option>
-        <option value="custom">Custom</option>
-      </select>
+        options={OPT([["5", "5%"], ["10", "10%"], ["15", "15%"], ["custom", "Custom"]])}
+      />
       {preset === "custom" && (
         <input
           type="number"
@@ -638,31 +740,6 @@ function HotCutoff({ value, onChange }: { value: number; onChange: (n: number) =
           aria-label="Custom hot cutoff percent"
         />
       )}
-    </div>
-  );
-}
-
-function FocusMetric({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
-  return (
-    <div
-      className="rounded-lg px-2.5 py-2"
-      style={{
-        background: accent ? "var(--charcoal)" : "var(--bg-page)",
-        color: accent ? "#fff" : undefined,
-      }}
-    >
-      <div className="text-[10px] font-semibold uppercase tracking-wide opacity-70">{label}</div>
-      <div className={`font-data text-[15px] font-semibold ${accent ? "text-accent" : ""}`}>
-        {value}
-      </div>
     </div>
   );
 }

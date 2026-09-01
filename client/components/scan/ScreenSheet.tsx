@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Select, OPT } from "@/components/ui/Select";
 import {
   WIDGETS,
   DESK_WIDGETS,
@@ -38,109 +39,8 @@ function clauseKey(c: ScanClause): string {
   return w ? widgetKey(w) : c.id;
 }
 
-/* ---------- custom Select (no native <select> — button + popover) ---------- */
+/* Select + OPT now live in components/ui/Select.tsx (shared). */
 
-function Select({
-  value,
-  onChange,
-  options,
-  className = "",
-  label,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-  className?: string;
-  label: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const popRef = useRef<HTMLUListElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const reposition = () => {
-      if (!btnRef.current) return;
-      const r = btnRef.current.getBoundingClientRect();
-      setRect({ top: r.bottom + 4, left: r.left, width: r.width });
-    };
-    reposition();
-    const onDoc = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!btnRef.current?.contains(t) && !popRef.current?.contains(t)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDoc);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("resize", reposition);
-    window.addEventListener("scroll", reposition, true);
-    return () => {
-      document.removeEventListener("mousedown", onDoc);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", reposition);
-      window.removeEventListener("scroll", reposition, true);
-    };
-  }, [open]);
-
-  const current = options.find((o) => o.value === value)?.label ?? value;
-
-  return (
-    <div className={`relative ${className}`}>
-      <button
-        ref={btnRef}
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={`${label}: ${current}`}
-        onClick={() => setOpen((v) => !v)}
-        className={`flex w-full items-center justify-between gap-1.5 rounded-md border bg-surface px-2 py-1 font-data text-[12px] font-medium text-primary transition-colors ${
-          open ? "border-primary" : "border-border hover:border-border-strong"
-        }`}
-      >
-        <span className="truncate">{current}</span>
-        <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden>
-          <path d="M3 4.5 6 7.5 9 4.5" />
-        </svg>
-      </button>
-      {open &&
-        rect &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <ul
-            ref={popRef}
-            role="listbox"
-            style={{ position: "fixed", top: rect.top, left: rect.left, minWidth: Math.max(rect.width, 96) }}
-            className="z-[80] max-h-56 overflow-auto rounded-md border border-border bg-surface py-1 shadow-xl"
-          >
-            {options.map((o) => (
-              <li key={o.value}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={o.value === value}
-                  onClick={() => {
-                    onChange(o.value);
-                    setOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2 whitespace-nowrap px-2.5 py-1.5 text-left font-data text-[12px] transition-colors hover:bg-hover ${
-                    o.value === value ? "font-semibold text-primary" : "text-secondary"
-                  }`}
-                >
-                  <span className={`h-1 w-1 rounded-full ${o.value === value ? "bg-primary" : "bg-transparent"}`} />
-                  {o.label}
-                </button>
-              </li>
-            ))}
-          </ul>,
-          document.body,
-        )}
-    </div>
-  );
-}
-
-const OPT = (arr: (string | [string, string])[]) =>
-  arr.map((x) => (Array.isArray(x) ? { value: x[0], label: x[1] } : { value: x, label: x }));
 
 /* ---------- number box ---------- */
 

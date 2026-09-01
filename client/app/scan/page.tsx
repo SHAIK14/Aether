@@ -103,12 +103,20 @@ export default function ScanPage() {
   const { flash, show } = useFlash();
 
   useEffect(() => {
-    const { scan, groups: g } = loadDefaultGroups();
+    const { scan, groups: g0 } = loadDefaultGroups();
+    // Deep-link from Industry Pulse etc.: /scan?industry=… or ?sector=… opens
+    // the scanner pre-filtered to that group so you can hunt the full roster.
+    const wantInd = new URLSearchParams(window.location.search).get("industry");
+    const wantSec = new URLSearchParams(window.location.search).get("sector");
+    const g =
+      wantInd || wantSec
+        ? [{ ...emptyGroup(), clauses: [{ id: wantInd ? "industry_eq" : "sector_eq", value: (wantInd || wantSec) as string }] }]
+        : g0;
     setGroups(hydrate(g));
     setFocus(g[0]?.id ?? "");
-    setName(scan?.name ?? "Untitled");
-    setActiveId(scan?.id ?? null);
-    setSnap(fp(scan?.name ?? "Untitled", g));
+    setName(wantInd || wantSec || scan?.name || "Untitled");
+    setActiveId(wantInd || wantSec ? null : scan?.id ?? null);
+    setSnap(fp(wantInd || wantSec || scan?.name || "Untitled", g));
     refreshList();
     setColPrefsState(loadColPrefs());
     setHydrated(true);

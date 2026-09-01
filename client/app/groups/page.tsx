@@ -1,10 +1,13 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { createPortal } from "react-dom";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { DeskLoader } from "@/components/ui/DeskLoader";
+import { Select, OPT } from "@/components/ui/Select";
 import { api, type GroupRotationRow, type IndustryDayStock } from "@/lib/api";
 import { deskParam } from "@/lib/deskQuery";
 import { exportPulseCsv } from "@/lib/exportDesk";
@@ -15,6 +18,22 @@ import {
   type GroupsFilters,
 } from "@/lib/groupsFilterStore";
 import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
+
+/** Every industry routes here — the full sortable roster in the scanner. */
+const industryHref = (name: string) => `/scan?industry=${encodeURIComponent(name)}`;
+/** …and its sector's position on the RRG, the other half of "spot the leader". */
+const sectorRotationHref = (sector: string) => `/rotation?sector=${encodeURIComponent(sector)}`;
+
+/** 5D/22D conviction accelerating -- same "backed by volume, speeding up" read
+ * as the scanner's Conviction column. */
+function convictionAccel(row: GroupRotationRow): boolean {
+  const s5 = row.conviction_score_5d != null ? parseFloat(row.conviction_score_5d) : null;
+  const s22 = row.conviction_score_22d != null ? parseFloat(row.conviction_score_22d) : null;
+  if (s5 == null || s22 == null) return false;
+  const rate5 = s5 / 5;
+  const rate22 = s22 / 22;
+  return rate5 > rate22 && rate5 > 0;
+}
 
 const WINDOWS = [
   { id: "1d", label: "1D", field: "chg_1d_pct" as const },
@@ -51,9 +70,13 @@ function n(v: string | number | null, d = 1): string {
 export default function GroupsPage() {
   const [groups, setGroups] = useState<GroupRotationRow[]>([]);
   const [asof, setAsof] = useState<string | null>(null);
-  const [methodHover, setMethodHover] = useState(false);
   const [formula, setFormula] = useState("");
-  const [filters, setFilters] = useState<GroupsFilters>(() => loadGroupsFilters());
+  // Start from defaults so SSR and the first client render agree; the stored
+  // filters are applied in an effect after mount (see below). Reading
+  // localStorage in the initializer causes a hydration mismatch now that the
+  // custom Select renders its label as text.
+  const [filters, setFilters] = useState<GroupsFilters>(DEFAULT_GROUPS_FILTERS);
+  const [hydrated, setHydrated] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("chg_6m_pct");
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -108,9 +131,18 @@ export default function GroupsPage() {
     }
   }, [sortWindow, minStocks, minMcap, minAvgVolume, minRvol, sector]);
 
+  // Apply stored filters after mount (post-hydration), then let the load
+  // effect below run once with the resolved values.
   useEffect(() => {
+    const stored = loadGroupsFilters();
+    if (JSON.stringify(stored) !== JSON.stringify(DEFAULT_GROUPS_FILTERS)) setFilters(stored);
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
     void load();
-  }, [load]);
+  }, [load, hydrated]);
 
   useEffect(() => {
     let on = true;
@@ -159,145 +191,106 @@ export default function GroupsPage() {
   );
 
   return (
-    <AppShell dense>
-      <div
-        className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5"
-        style={{ background: "var(--charcoal)", color: "#fff" }}
-      >
-        <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">
-            Rotation Groups
+    <AppShell dense bleed>
+      <div className="relative flex min-h-[calc(100vh-var(--header-h))] flex-col bg-surface">
+        {loading && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-30 h-[3px] overflow-hidden bg-hover">
+            <div className="h-full w-1/4 rounded-r bg-active-mark motion-safe:animate-[indeterminate_1.05s_ease-in-out_infinite]" />
           </div>
-          <div className="font-data text-[12px] text-accent">Median return · Vol/RVOL · Score</div>
-        </div>
+        )}
 
-        <label className="flex flex-col gap-0.5">
-          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">Names</span>
-          <select
-            value={minStocks}
-            onChange={(e) => setFilter("minStocks", Number(e.target.value))}
-            className="rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
-            style={{ color: "#fff" }}
-          >
-            {[3, 5, 8, 10].map((v) => (
-              <option key={v} value={v} style={{ color: "#000" }}>
-                {v}+
-              </option>
-            ))}
-          </select>
-        </label>
+        {/* flush toolbar — sits directly under the global nav, no gap */}
+        <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2.5">
+          <div>
+            <div className="font-data text-[10px] font-semibold uppercase tracking-wider text-muted">
+              Rotation Groups
+            </div>
+            <div className="text-[12px] text-secondary">Median return · Vol/RVOL · Conviction score</div>
+          </div>
 
-        <label className="flex flex-col gap-0.5">
-          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">Mcap ₹Cr</span>
-          <select
-            value={minMcap}
-            onChange={(e) => setFilter("minMcap", Number(e.target.value))}
-            className="rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
-            style={{ color: "#fff" }}
-          >
-            {[0, 500, 1000, 5000].map((v) => (
-              <option key={v} value={v} style={{ color: "#000" }}>
-                {v === 0 ? "Any" : `≥ ${v}`}
-              </option>
-            ))}
-          </select>
-        </label>
+          <FilterGroup label="Names">
+          <Select
+            label="Minimum names"
+            className="w-16"
+            value={String(minStocks)}
+            onChange={(v) => setFilter("minStocks", Number(v))}
+            options={OPT([3, 5, 8, 10].map((n2) => [String(n2), `${n2}+`]))}
+          />
+        </FilterGroup>
 
-        <label className="flex flex-col gap-0.5">
-          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">Avg Vol</span>
-          <select
-            value={minAvgVolume}
-            onChange={(e) => setFilter("minAvgVolume", Number(e.target.value))}
-            className="rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
-            style={{ color: "#fff" }}
-          >
-            {[0, 100000, 500000, 1000000].map((v) => (
-              <option key={v} value={v} style={{ color: "#000" }}>
-                {v === 0 ? "Any" : `≥ ${v / 100000}L`}
-              </option>
-            ))}
-          </select>
-        </label>
+        <FilterGroup label="Mcap ₹Cr">
+          <Select
+            label="Minimum market cap"
+            className="w-20"
+            value={String(minMcap)}
+            onChange={(v) => setFilter("minMcap", Number(v))}
+            options={OPT([0, 500, 1000, 5000].map((n2) => [String(n2), n2 === 0 ? "Any" : `≥ ${n2}`]))}
+          />
+        </FilterGroup>
 
-        <label className="flex flex-col gap-0.5">
-          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">RVOL</span>
-          <select
-            value={minRvol}
-            onChange={(e) => setFilter("minRvol", Number(e.target.value))}
-            className="rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
-            style={{ color: "#fff" }}
-          >
-            {[0, 1, 1.5, 2].map((v) => (
-              <option key={v} value={v} style={{ color: "#000" }}>
-                {v === 0 ? "Any" : `≥ ${v}`}
-              </option>
-            ))}
-          </select>
-        </label>
+        <FilterGroup label="Avg vol">
+          <Select
+            label="Minimum average volume"
+            className="w-20"
+            value={String(minAvgVolume)}
+            onChange={(v) => setFilter("minAvgVolume", Number(v))}
+            options={OPT(
+              [0, 100000, 500000, 1000000].map((n2) => [String(n2), n2 === 0 ? "Any" : `≥ ${n2 / 100000}L`])
+            )}
+          />
+        </FilterGroup>
 
-        <label className="flex flex-col gap-0.5">
-          <span className="text-[9px] font-semibold uppercase tracking-wide text-white/45">Sector</span>
-          <select
+        <FilterGroup label="RVOL">
+          <Select
+            label="Minimum RVOL"
+            className="w-16"
+            value={String(minRvol)}
+            onChange={(v) => setFilter("minRvol", Number(v))}
+            options={OPT([0, 1, 1.5, 2].map((n2) => [String(n2), n2 === 0 ? "Any" : `≥ ${n2}`]))}
+          />
+        </FilterGroup>
+
+        <FilterGroup label="Sector">
+          <Select
+            label="Sector"
+            className="w-40"
             value={sector}
-            onChange={(e) => setFilter("sector", e.target.value)}
-            className="max-w-[160px] rounded-md border border-white/15 bg-transparent px-2 py-1 font-data text-[11px]"
-            style={{ color: "#fff" }}
-          >
-            <option value="" style={{ color: "#000" }}>
-              All sectors
-            </option>
-            {sectors.map((s) => (
-              <option key={s} value={s} style={{ color: "#000" }}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={(v) => setFilter("sector", v)}
+            options={[{ value: "", label: "All sectors" }, ...OPT(sectors)]}
+          />
+        </FilterGroup>
 
         {filtersDirty && (
           <button
             type="button"
             onClick={resetFilters}
-            className="self-end rounded-md border border-white/15 px-2.5 py-1 font-data text-[11px] font-semibold text-white/72 hover:text-white"
+            className="self-end rounded-md border border-border px-2.5 py-1 font-data text-[11px] font-semibold text-secondary hover:border-active-mark hover:text-active-mark"
           >
             Reset filters
           </button>
         )}
 
-        <div
-          className="relative ml-auto"
-          onMouseEnter={() => setMethodHover(true)}
-          onMouseLeave={() => setMethodHover(false)}
-        >
-          <span className="cursor-help rounded-md border border-white/15 px-2.5 py-1.5 font-data text-[11px] font-semibold text-white/72">
-            ? Methodology
+          <MethodologyPopover formula={formula} />
+
+          <span className="ml-auto font-data text-[11px] text-muted">
+            {asof ? `As of ${asof}` : "—"} · {rows.length} groups
           </span>
-          {methodHover && formula && (
-            <div
-              className="absolute right-0 top-[calc(100%+6px)] z-10 w-80 rounded-lg border border-white/15 p-3 text-[11px] leading-relaxed shadow-lg"
-              style={{ background: "var(--charcoal)", color: "rgba(255,255,255,0.85)" }}
-            >
-              {formula}
-            </div>
-          )}
-        </div>
+        </header>
 
-        <span className="font-data text-[11px] text-white/45">
-          {asof ? `As of ${asof}` : "—"} · {rows.length} groups
-        </span>
-      </div>
+        {error && <p className="shrink-0 px-3 py-2 text-sm text-down">{error}</p>}
 
-      {error && <p className="mt-2 text-sm text-down">{error}</p>}
+        {loading && !groups.length && (
+          <div className="flex flex-1 items-center justify-center py-16">
+            <DeskLoader label="Loading rotation groups" variant="inline" />
+          </div>
+        )}
 
-      {loading && !groups.length && (
-        <div className="mt-3 rounded-xl border border-border bg-surface py-16">
-          <DeskLoader label="Loading rotation groups" variant="inline" className="justify-center" />
-        </div>
-      )}
-
-      {!loading && rows.length > 0 && (
-        <section className="mt-3 overflow-hidden rounded-xl border border-border bg-surface">
-          <div className="overflow-x-auto">
+        {rows.length > 0 && (
+          <div
+            className={`min-w-0 flex-1 overflow-x-auto transition-opacity duration-150 ${
+              loading ? "pointer-events-none opacity-50" : ""
+            }`}
+          >
             <table className="desk-table">
               <thead>
                 <tr>
@@ -322,18 +315,39 @@ export default function GroupsPage() {
               <tbody>
                 {rows.map((g) => {
                   const on = expanded === g.industry;
+                  const accel = convictionAccel(g);
                   return (
                     <Fragment key={g.industry}>
-                      <tr
-                        className={on ? "selected" : ""}
-                        onClick={() => setExpanded(on ? null : g.industry)}
-                      >
+                      <tr className={on ? "selected" : ""} onClick={() => setExpanded(on ? null : g.industry)}>
                         <td className="num font-data text-secondary">{g.rank}</td>
-                        <td className="max-w-40 truncate font-medium">
-                          {g.industry}
-                          <span className="ml-1.5 text-[10px] text-secondary">{on ? "▴" : "▾"}</span>
+                        <td className="max-w-40 font-medium">
+                          <span className="flex items-center gap-1.5">
+                            <Link
+                              href={industryHref(g.industry)}
+                              onClick={(e) => e.stopPropagation()}
+                              className="truncate hover:text-active-mark hover:underline"
+                              title={`Open the full ${g.industry} roster in the scanner`}
+                            >
+                              {g.industry}
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpanded(on ? null : g.industry);
+                              }}
+                              aria-expanded={on}
+                              aria-label={`${on ? "Collapse" : "Expand"} ${g.industry} leaders`}
+                              className="shrink-0 rounded p-0.5 text-muted transition-colors hover:text-primary"
+                            >
+                              {on ? "▴" : "▾"}
+                            </button>
+                          </span>
                         </td>
-                        <td className="num font-data font-semibold text-primary">{n(g.conviction_score_5d, 0)}</td>
+                        <td className="num font-data font-semibold text-primary">
+                          {n(g.conviction_score_5d, 0)}
+                          {accel && <span className="ml-0.5 text-up">▲</span>}
+                        </td>
                         <td className="num font-data text-muted">{n(g.conviction_score_22d, 0)}</td>
                         <td className={`num font-data ${on ? "" : changeClass(g.chg_1d_pct)}`}>{fmtPct(g.chg_1d_pct)}</td>
                         <td className={`num font-data ${on ? "" : changeClass(g.chg_1w_pct)}`}>{fmtPct(g.chg_1w_pct)}</td>
@@ -352,7 +366,20 @@ export default function GroupsPage() {
                         <td className="num font-data text-secondary">{n(g.median_rvol, 2)}</td>
                         <td className="num font-data text-muted">{n(g.turnover_cr, 0)}</td>
                         <td className="num font-data text-secondary">{g.member_count}</td>
-                        <td className="max-w-[140px] truncate text-secondary">{g.sector ?? "—"}</td>
+                        <td className="max-w-[140px] truncate text-secondary">
+                          {g.sector ? (
+                            <Link
+                              href={sectorRotationHref(g.sector)}
+                              onClick={(e) => e.stopPropagation()}
+                              className="hover:text-active-mark hover:underline"
+                              title={`${g.sector} on the rotation graph`}
+                            >
+                              {g.sector}
+                            </Link>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
                       </tr>
                       {on && (
                         <tr>
@@ -367,20 +394,22 @@ export default function GroupsPage() {
               </tbody>
             </table>
           </div>
-        </section>
-      )}
+        )}
+      </div>
     </AppShell>
   );
 }
 
+/** Why this industry ranks where it does: the actual leader stocks, in the
+ * same table language as the rest of the app -- not a pile of loose chips. */
 function LeadersRow({ group, sortWindow }: { group: GroupRotationRow; sortWindow: string }) {
   const leaders = group.leaders;
   const windowLabel = WINDOWS.find((w) => w.id === sortWindow)?.label ?? sortWindow;
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-secondary">
-          Leaders · top by {windowLabel} return
+        <span className="font-data text-[10px] font-semibold uppercase tracking-wider text-muted">
+          Leaders driving {group.industry} · top by {windowLabel} return
         </span>
         <DeskActions
           symbols={leaders.map((s) => s.symbol)}
@@ -389,26 +418,119 @@ function LeadersRow({ group, sortWindow }: { group: GroupRotationRow; sortWindow
         />
       </div>
       {!leaders.length ? (
-        <p className="text-[12px] text-secondary">No leaders for this group.</p>
+        <p className="py-3 text-center text-[12px] text-secondary">No leaders for this group.</p>
       ) : (
-        <div className="flex flex-wrap gap-2">
-          {leaders.map((r: IndustryDayStock) => (
-            <div
-              key={r.symbol}
-              className="flex items-baseline gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5"
-            >
-              <span className="font-data text-[13px] font-bold">
-                <StockLink symbol={r.symbol} />
-              </span>
-              <span className={`font-data text-[11px] ${changeClass(r.change_pct)}`}>{fmtPct(r.change_pct)}</span>
-              <span className="font-data text-[10px] text-secondary">RS {r.rs_rating ?? "—"}</span>
-              <span className="font-data text-[10px] text-secondary">
-                {r.close != null ? fmtPrice(r.close) : "—"}
-              </span>
-            </div>
-          ))}
+        <div className="overflow-hidden rounded-lg border border-border">
+          <table className="desk-table">
+            <thead>
+              <tr>
+                <th className="num">#</th>
+                <th>Symbol</th>
+                <th>Name</th>
+                <th className="num">{windowLabel}</th>
+                <th className="num">RS</th>
+                <th className="num">Close</th>
+                <th className="num">Vol</th>
+              </tr>
+            </thead>
+            <tbody>
+              {leaders.map((r: IndustryDayStock, i) => (
+                <tr key={r.symbol} style={{ cursor: "default" }}>
+                  <td className="num font-data text-muted">{i + 1}</td>
+                  <td className="font-data text-[13px] font-bold">
+                    <StockLink symbol={r.symbol} />
+                  </td>
+                  <td className="max-w-[160px] truncate text-[12px] text-secondary" title={r.name}>
+                    {r.name}
+                  </td>
+                  <td className={`num font-data font-semibold ${changeClass(r.change_pct)}`}>{fmtPct(r.change_pct)}</td>
+                  <td className="num font-data">{r.rs_rating ?? "—"}</td>
+                  <td className="num font-data">{r.close != null ? fmtPrice(r.close) : "—"}</td>
+                  <td className="num font-data text-secondary">{r.volume != null ? fmtVolume(r.volume) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
+    </div>
+  );
+}
+
+function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex items-center gap-1.5">
+      <span className="font-data text-[11px] text-muted">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+/** Accessible replacement for the old hover-only, charcoal-styled tooltip --
+ * click/focus to open, Escape or outside-click to close, portaled so it can't
+ * clip inside the toolbar. */
+function MethodologyPopover({ formula }: { formula: string }) {
+  const [open, setOpen] = useState(false);
+  const [rect, setRect] = useState<{ top: number; right: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const reposition = () => {
+      if (!btnRef.current) return;
+      const r = btnRef.current.getBoundingClientRect();
+      setRect({ top: r.bottom + 6, right: window.innerWidth - r.right });
+    };
+    reposition();
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!btnRef.current?.contains(t) && !popRef.current?.contains(t)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+    };
+  }, [open]);
+
+  if (!formula) return null;
+
+  return (
+    <div className="relative">
+      <button
+        ref={btnRef}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={`rounded-md border px-2.5 py-1.5 font-data text-[11px] font-semibold transition-colors ${
+          open ? "border-active-mark text-active-mark" : "border-border text-secondary hover:border-active-mark hover:text-active-mark"
+        }`}
+      >
+        ? Methodology
+      </button>
+      {open &&
+        rect &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={popRef}
+            role="dialog"
+            aria-label="Rotation score methodology"
+            style={{ position: "fixed", top: rect.top, right: rect.right }}
+            className="z-[80] w-80 rounded-lg border border-border bg-surface p-3 text-[11px] leading-relaxed text-secondary shadow-xl"
+          >
+            {formula}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
