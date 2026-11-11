@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   createChart,
@@ -19,6 +18,7 @@ import {
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
   type SeriesMarker,
+  type SeriesType,
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
@@ -30,9 +30,10 @@ import { computeAlpha, computeBeta, findPeaks } from "@/components/charts/alphaM
 import { computeMACD, computeRSI } from "@/components/charts/rsiMacdMath";
 import { computeBollinger } from "@/components/charts/bollingerMath";
 import { IconExpand } from "@/components/charts/LayoutIcons";
-import { classifyVolume, computePocketPivots, VOLUME_CATEGORY_COLORS } from "@/components/charts/volumeClassification";
+import { classifyVolume, computePocketPivots } from "@/components/charts/volumeClassification";
 import { computeVolumeStats, findBullSnorts, type VolumeStats } from "@/components/charts/volumeStats";
 import { VolumeStatsBadges } from "@/components/charts/VolumeStatsBadges";
+import { StockLink } from "@/components/stock/StockLink";
 import { EpsRevenueTable } from "@/components/charts/EpsRevenueTable";
 import { IndicatorLegend } from "@/components/charts/IndicatorLegend";
 import { IndicatorSettingsModal } from "@/components/charts/IndicatorSettingsModal";
@@ -41,14 +42,11 @@ import { snapToBar, toPriceScaleMode } from "@/components/charts/chartScale";
 import { DrawingsPrimitive } from "@/components/charts/drawingPrimitive";
 import { loadDrawings, newDrawingId, saveDrawings, type Drawing, type DrawingPoint } from "@/components/charts/drawings";
 import { DrawToolbar, type DrawMode } from "@/components/charts/DrawToolbar";
+import { chartPalette, MARKER_CSS } from "@/components/charts/chartTheme";
+import { useTheme } from "@/lib/theme";
 
 function toTime(d: string): UTCTimestamp {
   return (Date.parse(`${d}T00:00:00Z`) / 1000) as UTCTimestamp;
-}
-
-function cssVar(name: string): string {
-  if (typeof window === "undefined") return "";
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
 function fmt(n: number): string {
@@ -68,7 +66,7 @@ function priceLikePaneHeight(chart: IChartApi | null): number | null {
  * -- lightweight-charts throws ("Value is undefined") if removeSeries runs
  * on a series whose chart is already disposed. Harmless either way (the
  * series is gone regardless), so swallow it rather than crash the tree. */
-function safeRemoveSeries(chart: IChartApi, series: ISeriesApi<any> | null | undefined): void {
+function safeRemoveSeries(chart: IChartApi, series: ISeriesApi<SeriesType> | null | undefined): void {
   if (!series) return;
   try {
     chart.removeSeries(series);
@@ -142,6 +140,9 @@ export function ChartTile({
 }) {
   const cfg = SIZE[size];
   const lookback = settings.defaultSessions;
+  // Theme flips rebuild the tile: its colours are baked into series and
+  // markers when the data loads, so a rebuild is the simplest way to repaint.
+  const { mode } = useTheme();
   const outerRef = useRef<HTMLDivElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -194,7 +195,6 @@ export function ChartTile({
   // batching flushes the drag's setDrawings calls, persisting stale data.
   // Plain ref writes have no such delay.
   const liveDrawingsRef = useRef<Drawing[]>([]);
-  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const selectedDrawingIdRef = useRef<string | null>(null);
   const dragRef = useRef<{
     id: string;
@@ -258,7 +258,6 @@ export function ChartTile({
     if (drawMode !== "none") {
       selectedDrawingIdRef.current = null;
       drawingsPrimitiveRef.current?.setSelected(null);
-      setSelectedDrawingId(null);
     }
   }, [drawMode]);
 
@@ -289,7 +288,6 @@ export function ChartTile({
     setDrawings(loaded);
     pendingPointRef.current = null;
     selectedDrawingIdRef.current = null;
-    setSelectedDrawingId(null);
     drawingsPrimitiveRef.current?.setDrawings(loaded);
     drawingsPrimitiveRef.current?.setSelected(null);
   }, [symbol]);
@@ -323,13 +321,11 @@ export function ChartTile({
     drawingsPrimitiveRef.current?.setDrawings(next);
     setDrawings(next);
     selectedDrawingIdRef.current = null;
-    setSelectedDrawingId(null);
     drawingsPrimitiveRef.current?.setSelected(null);
   }
 
   function selectDrawing(id: string | null) {
     selectedDrawingIdRef.current = id;
-    setSelectedDrawingId(id);
     drawingsPrimitiveRef.current?.setSelected(id);
   }
 
@@ -388,17 +384,17 @@ export function ChartTile({
     if (!el) return;
 
     let cancelled = false;
-    const up = settings.upColor || cssVar("--up") || "#0f8a4b";
-    const down = settings.downColor || cssVar("--down") || "#c9143a";
+    const up = settings.upColor || chartPalette().up;
+    const down = settings.downColor || chartPalette().down;
     const borderUp = settings.borderUpColor || up;
     const borderDown = settings.borderDownColor || down;
     const wickUp = settings.wickUpColor || up;
     const wickDown = settings.wickDownColor || down;
     const volUp = settings.volumeUpColor || up;
     const volDown = settings.volumeDownColor || down;
-    const bench = cssVar("--series-bench") || "#5c6570";
-    const border = cssVar("--border") || "rgba(128,128,128,0.15)";
-    const text = cssVar("--text-secondary") || "#888";
+    const bench = chartPalette().bench;
+    const border = chartPalette().border;
+    const text = chartPalette().text;
     // Grid volume bars are translucent so the candles read through the
     // bottom-band overlay (see the volume block below). Fullscreen keeps
     // solid bars in their own dedicated pane.
@@ -812,7 +808,7 @@ export function ChartTile({
             rgv: ppvConfig.colorHighUp,
             rrv: ppvConfig.colorHighDown,
             dry: ppvConfig.colorDry,
-            noise: VOLUME_CATEGORY_COLORS.noise,
+            noise: chartPalette().quietVolume,
           };
           volume?.setData(
             r.points.map((p, i) => {
@@ -835,6 +831,7 @@ export function ChartTile({
             }))
           );
         }
+        const pal = chartPalette();
         const markers: SeriesMarker<Time>[] = r.points
           .filter(
             (p) =>
@@ -847,22 +844,22 @@ export function ChartTile({
               return { time: toTime(p.trading_date), position: "belowBar", color: up, shape: "arrowUp", text: "S2" };
             }
             if (p.buyable_gap_up && settings.markerGapUp) {
-              return { time: toTime(p.trading_date), position: "belowBar", color: "#e08a1a", shape: "circle", text: "GU" };
+              return { time: toTime(p.trading_date), position: "belowBar", color: pal.markerGapUp, shape: "circle", text: "GU" };
             }
-            return { time: toTime(p.trading_date), position: "belowBar", color: "#7a5cff", shape: "circle", text: "PP" };
+            return { time: toTime(p.trading_date), position: "belowBar", color: pal.markerPocketPivot, shape: "circle", text: "PP" };
           });
 
         const tradingDates = r.points.map((p) => p.trading_date);
         if (settings.markerEarnings) {
           for (const e of r.earnings) {
             const bar = nearestBarDate(tradingDates, e.trading_date);
-            if (bar) markers.push({ time: toTime(bar), position: "aboveBar", color: "#2f6fed", shape: "circle", text: "E" });
+            if (bar) markers.push({ time: toTime(bar), position: "aboveBar", color: pal.markerEarnings, shape: "circle", text: "E" });
           }
         }
         if (settings.markerCorpAction) {
           for (const c of r.corp_actions) {
             const bar = nearestBarDate(tradingDates, c.trading_date);
-            if (bar) markers.push({ time: toTime(bar), position: "aboveBar", color: "#8a8f98", shape: "square", text: formatCorpAction(c) });
+            if (bar) markers.push({ time: toTime(bar), position: "aboveBar", color: pal.markerCorpAction, shape: "square", text: formatCorpAction(c) });
           }
         }
         if (ppvConfig?.showBullSnort) {
@@ -997,7 +994,7 @@ export function ChartTile({
       compareSeriesRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, symbol, lookback, cfg.height, settings, interactive, ppvConfig]);
+  }, [visible, symbol, lookback, cfg.height, settings, interactive, ppvConfig, mode]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1015,7 +1012,7 @@ export function ChartTile({
       .then((r) => {
         if (cancelled || !chartRef.current) return;
         if (!compareSeriesRef.current) {
-          const focus = cssVar("--series-focus") || "#1a5cff";
+          const focus = chartPalette().focus;
           compareSeriesRef.current = chartRef.current.addSeries(
             LineSeries,
             { color: focus, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, priceScaleId: "compare", crosshairMarkerVisible: false },
@@ -1029,7 +1026,7 @@ export function ChartTile({
     return () => {
       cancelled = true;
     };
-  }, [compareSymbol, lookback, visible, settings, interactive]);
+  }, [compareSymbol, lookback, visible, settings, interactive, mode]);
 
   // Simplified Alpha overlay -- same mechanism as the stock dossier chart
   // (see PriceChart.tsx for the full rationale): reuses the RS Line
@@ -1125,6 +1122,7 @@ export function ChartTile({
     lookback,
     interactive,
     paneKey,
+    mode,
     alphaConfig?.benchmark,
     alphaConfig?.period,
     alphaConfig?.shortPeakWindow,
@@ -1363,16 +1361,13 @@ export function ChartTile({
               onChange={onToggleSelect}
             />
           )}
-          <Link
-            href={`/stock/${encodeURIComponent(symbol)}`}
-            className={`font-data font-semibold hover:text-accent hover:underline ${size === "lg" ? "text-[14px]" : "text-[11px]"}`}
-            title={`Open ${symbol} full dossier`}
-          >
-            {symbol}
-          </Link>
+          <StockLink
+            symbol={symbol}
+            className={`font-data font-semibold hover:text-accent hover:underline ${size === "lg" ? "text-[14px]" : "text-xs"}`}
+          />
         </span>
         <div className="flex items-center gap-1.5">
-          {label && <span className="text-[10px] text-muted">{label}</span>}
+          {label && <span className="text-xs text-muted">{label}</span>}
           {onExpand && (
             <button
               type="button"
@@ -1397,7 +1392,7 @@ export function ChartTile({
         <div ref={containerRef} className="h-full w-full" />
         <div
           ref={tooltipRef}
-          className="pointer-events-none absolute bottom-1 left-1 z-10 rounded bg-surface/90 px-1.5 py-0.5 font-data text-[10px]"
+          className="pointer-events-none absolute bottom-1 left-1 z-10 rounded bg-surface/90 px-1.5 py-0.5 font-data text-xs"
           style={{ display: "none" }}
         />
         {(loaded || visible) && (
@@ -1429,19 +1424,19 @@ export function ChartTile({
         )}
         {alphaConfig && beta != null && (
           <span
-            className="pointer-events-none absolute right-1 top-1 z-10 rounded bg-surface/85 px-1.5 py-0.5 font-data text-[10px] text-muted backdrop-blur-sm"
+            className="pointer-events-none absolute right-1 top-1 z-10 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs text-muted backdrop-blur-sm"
             title="Real beta vs benchmark — full CAPM alpha still needs a risk-free rate"
           >
             β {beta.toFixed(2)}
           </span>
         )}
         {!failed && !loaded && (
-          <div className="absolute inset-0 flex items-center justify-center text-[10px] text-muted">
+          <div className="absolute inset-0 flex items-center justify-center text-xs text-muted">
             {visible ? "Loading…" : ""}
           </div>
         )}
         {failed && (
-          <div className="absolute inset-0 flex items-center justify-center text-[10px] text-muted">No chart data</div>
+          <div className="absolute inset-0 flex items-center justify-center text-xs text-muted">No chart data</div>
         )}
         {epsInst && (loaded || visible) && (
           <div className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden" style={{ height: priceHeight ?? "100%" }}>
@@ -1462,19 +1457,19 @@ export function ChartTile({
           );
         })()}
       {(size === "lg" || stretch) && (loaded || visible) && (
-        <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2 text-[10px] text-muted">
+        <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2 text-xs text-muted">
           {settings.indicators
             .filter((ind) => ind.visible)
             .map((ind) => (
-              <span key={ind.id} style={{ color: ind.color }}>
-                — {ind.type}{ind.length}
+              <span key={ind.id} className="text-secondary">
+                <span style={{ color: ind.color }} aria-hidden>—</span> {ind.type}{ind.length}
               </span>
             ))}
-          {settings.markerPocketPivot && <span style={{ color: "#7a5cff" }}>● PP</span>}
-          {settings.markerGapUp && <span style={{ color: "#e08a1a" }}>● GU</span>}
-          {settings.markerStage2 && <span style={{ color: "var(--up)" }}>▲ S2</span>}
-          {settings.markerEarnings && <span style={{ color: "#2f6fed" }}>● Earnings</span>}
-          {settings.markerCorpAction && <span style={{ color: "#8a8f98" }}>■ Corp action</span>}
+          {settings.markerPocketPivot && <span className="text-secondary"><span style={{ color: MARKER_CSS.pocketPivot }} aria-hidden>●</span> PP</span>}
+          {settings.markerGapUp && <span className="text-secondary"><span style={{ color: MARKER_CSS.gapUp }} aria-hidden>●</span> GU</span>}
+          {settings.markerStage2 && <span className="text-secondary"><span style={{ color: "var(--up)" }} aria-hidden>▲</span> S2</span>}
+          {settings.markerEarnings && <span className="text-secondary"><span style={{ color: MARKER_CSS.earnings }} aria-hidden>●</span> Earnings</span>}
+          {settings.markerCorpAction && <span className="text-secondary"><span style={{ color: MARKER_CSS.corpAction }} aria-hidden>■</span> Corp action</span>}
           {compareSymbol && <span style={{ color: "var(--series-focus)" }}>— {compareSymbol} (% compare)</span>}
         </div>
       )}

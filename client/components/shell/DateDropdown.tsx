@@ -74,7 +74,7 @@ export function DateDropdown({
           setViewDate(parseYmd(value));
           setOpen((v) => !v);
         }}
-        className="flex items-center gap-1.5 rounded-lg border border-border bg-page px-2.5 py-2 font-data text-xs text-primary md:text-sm"
+        className="flex min-h-9 items-center gap-1.5 rounded-[10px] border border-border bg-raised px-2.5 py-1.5 font-data text-xs font-medium text-primary transition-colors hover:border-border-strong hover:bg-hover"
       >
         <IconCalendar />
         {parseYmd(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
@@ -83,14 +83,14 @@ export function DateDropdown({
         <div
           role="dialog"
           aria-label="Select trading date"
-          className="absolute right-0 top-[calc(100%+4px)] z-[100] w-64 rounded-xl border border-border bg-surface p-3 shadow-lg"
+          className="absolute right-0 top-[calc(100%+6px)] z-[100] w-64 rounded-[14px] border border-border bg-surface p-3 shadow-[var(--shadow-popover)]"
         >
           <div className="mb-2 flex items-center justify-between">
             <button
               type="button"
               onClick={() => setViewDate(new Date(year, month - 1, 1))}
               aria-label="Previous month"
-              className="rounded-md px-2 py-1 text-secondary hover:bg-hover hover:text-primary"
+              className="ui-icon-button !h-8 !min-h-8 !w-8"
             >
               ‹
             </button>
@@ -101,14 +101,14 @@ export function DateDropdown({
               type="button"
               onClick={() => setViewDate(new Date(year, month + 1, 1))}
               aria-label="Next month"
-              className="rounded-md px-2 py-1 text-secondary hover:bg-hover hover:text-primary"
+              className="ui-icon-button !h-8 !min-h-8 !w-8"
             >
               ›
             </button>
           </div>
           <div className="grid grid-cols-7 gap-0.5 text-center">
             {WEEKDAYS.map((d, i) => (
-              <span key={i} className="py-1 font-data text-[10px] text-muted">
+              <span key={i} className="py-1 font-data text-xs text-muted">
                 {d}
               </span>
             ))}
@@ -126,7 +126,7 @@ export function DateDropdown({
                     onChange(key);
                     closeAndReturnFocus();
                   }}
-                  className={`rounded-md py-1.5 font-data text-[11px] tabular-nums ${
+                  className={`rounded-lg py-1.5 font-data text-xs tabular-nums ${
                     isSelected ? "is-selected-slab" : isAllowed ? "text-primary hover:bg-hover" : "cursor-default text-muted opacity-35"
                   }`}
                 >

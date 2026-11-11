@@ -5,8 +5,9 @@ import { AppShell } from "@/components/shell/AppShell";
 import { EarningsMonthCalendar } from "@/components/earnings/EarningsMonthCalendar";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { DeskLoader } from "@/components/ui/DeskLoader";
-import { api, type CorpDoc, type EarningsEvent } from "@/lib/api";
+import { api, apiErrorMessage, type CorpDoc, type EarningsEvent } from "@/lib/api";
 import { downloadCsv } from "@/lib/exportDesk";
+import { useAdminSession } from "@/lib/useAdminSession";
 import {
   expanderShare,
   fmtBroadcastAt,
@@ -16,6 +17,7 @@ import {
   ymdLocal,
 } from "@/lib/earnings";
 import { StockLink } from "@/components/stock/StockLink";
+import { Badge } from "@/components/ui/primitives";
 import { changeClass, fmtPct } from "@/lib/format";
 
 const QUALITY = ["excellent", "great", "good", "ok", "weak"] as const;
@@ -73,13 +75,6 @@ function num(raw: string | number | null | undefined): number | null {
   if (raw == null || raw === "") return null;
   const n = typeof raw === "number" ? raw : parseFloat(raw);
   return Number.isFinite(n) ? n : null;
-}
-
-function chromePill(on: boolean) {
-  return {
-    background: on ? "var(--accent)" : "transparent",
-    color: on ? "var(--accent-ink)" : "rgba(255,255,255,0.72)",
-  };
 }
 
 function surfacePill(on: boolean) {
@@ -155,6 +150,7 @@ function sortValue(e: EarningsEvent, key: SortKey): string | number {
 }
 
 export default function EarningsPage() {
+  const { getToken, isAdmin } = useAdminSession();
   const [anchor, setAnchor] = useState(() => new Date());
   const [events, setEvents] = useState<EarningsEvent[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -298,17 +294,18 @@ export default function EarningsPage() {
     setSyncing(true);
     setSyncNote(null);
     try {
+      const token = await getToken();
       const [r, d] = await Promise.all([
-        api.earningsIngest({ days: 21 }),
-        api.documentsIngest({ days: 14 }).catch(() => null),
+        api.earningsIngest(token, { days: 21 }),
+        api.documentsIngest(token, { days: 14 }).catch(() => null),
       ]);
       setSyncNote(
         `Filings ${r.listed} · new ${r.new_filings} · saved ${r.upserted}` +
           (d ? ` · docs ${d.upserted} · join ${d.joins}` : "")
       );
       await load();
-    } catch {
-      setSyncNote("Ingest failed — NSE may be blocking. Retry from terminal.");
+    } catch (error) {
+      setSyncNote(apiErrorMessage(error, "Ingest failed. Retry from the admin scheduler."));
     } finally {
       setSyncing(false);
     }
@@ -340,15 +337,13 @@ export default function EarningsPage() {
 
   return (
     <AppShell dense>
-      <div
-        className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5"
-        style={{ background: "var(--charcoal)", color: "#fff" }}
-      >
-        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">
+      <h1 className="sr-only">Earnings</h1>
+      <div className="ui-surface flex flex-wrap items-center gap-2 bg-raised px-3 py-2.5">
+        <span className="text-xs font-semibold tracking-[0.08em] text-muted">
           Earnings
         </span>
 
-        <div className="flex overflow-hidden rounded-md border border-white/15">
+        <div className="ui-segmented">
           {(
             [
               ["filed", "Filed"],
@@ -359,23 +354,24 @@ export default function EarningsPage() {
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className="px-2.5 py-1.5 text-[12px] font-semibold"
-              style={chromePill(tab === id)}
+              className={`font-semibold ${tab === id ? "is-selected-slab" : ""}`}
             >
               {label}
             </button>
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => void sync()}
-          disabled={syncing}
-          className="rounded-md px-2.5 py-1.5 text-[12px] font-semibold disabled:opacity-50"
-          style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
-        >
-          {syncing ? "Pulling…" : "Pull filings"}
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => void sync()}
+            disabled={syncing}
+            className="ui-button"
+            data-variant="primary"
+          >
+            {syncing ? "Pulling…" : "Pull filings"}
+          </button>
+        )}
 
         <div className="ml-auto">
           <DeskActions
@@ -436,13 +432,13 @@ export default function EarningsPage() {
         </div>
       </div>
 
-      {syncNote && <p className="mt-2 font-data text-[11px] text-muted">{syncNote}</p>}
-      {error && <p className="mt-2 text-sm text-down">{error}</p>}
+      {syncNote && <p className="mt-2 font-data text-xs text-muted">{syncNote}</p>}
+      {error && <p className="ui-feedback mt-2 text-down" data-tone="error">{error}</p>}
 
       {tab === "docs" && (
-        <section className="mt-3 flex max-h-[calc(100vh-140px)] flex-col overflow-hidden rounded-xl border border-border bg-surface">
+        <section className="ui-surface mt-3 flex max-h-[calc(100vh-140px)] flex-col overflow-hidden">
           <div className="shrink-0 border-b border-border px-3 py-2">
-            <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+            <h2 className="text-xs font-semibold text-muted">
               Presentations & calls · {bounds.label}
             </h2>
           </div>
@@ -468,7 +464,7 @@ export default function EarningsPage() {
                         ? fmtBroadcastAt(d.broadcast_at, d.broadcast_at.slice(0, 10), false)
                         : "—"}
                     </td>
-                    <td className="text-[12px] uppercase text-muted">{d.kind}</td>
+                    <td className="text-[12px] text-muted">{d.kind}</td>
                     <td className="max-w-[360px] truncate text-[13px]" title={d.title}>
                       {d.title}
                     </td>
@@ -502,15 +498,15 @@ export default function EarningsPage() {
 
       {tab === "filed" && (
         <div className="mt-3 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2">
+          <div className="flex flex-wrap items-center gap-3 ui-surface px-3 py-2">
             <div className="flex items-baseline gap-2">
               <span className="font-data text-[18px] font-semibold leading-none text-primary">
                 {expandPct.toFixed(0)}%
               </span>
-              <span className="text-[10px] text-muted">expanders</span>
+              <span className="text-xs text-muted" title="Share of filed results where sales grew and operating margin held or widened">expanding</span>
             </div>
             <div className="h-4 w-px bg-border" />
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-data text-[11px]">
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-data text-xs">
               {QUALITY.map((k) => (
                 <span key={k} className="text-primary">
                   <span className="capitalize text-muted">{k}</span> {counts[k] ?? 0}
@@ -542,7 +538,7 @@ export default function EarningsPage() {
                     key={k}
                     type="button"
                     onClick={() => setQFilter(k)}
-                    className={`rounded-md border px-2 py-0.5 font-data text-[10px] font-semibold capitalize ${
+                    className={`rounded-md border px-2 py-0.5 font-data text-xs font-semibold capitalize ${
                       on ? "is-selected-slab" : ""
                     } ${k === "upcoming" && !on ? "border-dashed border-border" : "border-border"}`}
                     style={surfacePill(on)}
@@ -555,7 +551,7 @@ export default function EarningsPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedDay(null)}
-                  className="rounded-md border border-border px-2 py-0.5 font-data text-[10px] text-secondary hover:text-primary"
+                  className="rounded-md border border-border px-2 py-0.5 font-data text-xs text-secondary hover:text-primary"
                 >
                   Clear day ×
                 </button>
@@ -564,7 +560,7 @@ export default function EarningsPage() {
           </div>
 
           {/* Table filter bank — owns the blotter; calendar can follow */}
-          <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border bg-surface px-3 py-2">
+          <div className="flex flex-wrap items-end gap-2 ui-surface px-3 py-2">
             <FilterSelect
               label="Status"
               value={statusBand}
@@ -609,12 +605,12 @@ export default function EarningsPage() {
                 ["10000", "≥ 10,000"],
               ]}
             />
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sector</span>
+            <label className="flex min-w-0 max-w-full flex-col gap-1">
+              <span className="text-xs font-semibold text-muted">Sector</span>
               <select
                 value={sectorFilter}
                 onChange={(e) => setSectorFilter(e.target.value)}
-                className="rounded-md border border-border bg-page px-2 py-1 font-data text-[12px]"
+                className="max-w-full rounded-md border border-border bg-page px-2 py-1 font-data text-xs"
               >
                 <option value="all">All</option>
                 {sectors.map((s) => (
@@ -624,7 +620,7 @@ export default function EarningsPage() {
                 ))}
               </select>
             </label>
-            <label className="ml-auto flex items-center gap-2 pb-1 text-[11px] text-secondary">
+            <label className="ml-auto flex items-center gap-2 pb-1 text-xs text-secondary">
               <input
                 type="checkbox"
                 checked={calFollowFilters}
@@ -635,7 +631,7 @@ export default function EarningsPage() {
             {filtersActive && (
               <button
                 type="button"
-                className="rounded-md border border-border px-2 py-1 text-[11px] text-secondary hover:text-primary"
+                className="rounded-md border border-border px-2 py-1 text-xs text-secondary hover:text-primary"
                 onClick={() => {
                   setQFilter("all");
                   setSalesBand("any");
@@ -666,14 +662,14 @@ export default function EarningsPage() {
             />
           )}
 
-          <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface lg:max-h-[min(560px,calc(100vh-380px))]">
+          <section className="flex min-h-0 flex-col overflow-hidden ui-surface lg:max-h-[min(560px,calc(100vh-380px))]">
             <div className="shrink-0 border-b border-border px-3 py-2">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <h2 className="text-xs font-semibold text-muted">
                 {selectedDay ? `${selectedDay} · ` : ""}
                 Blotter · {tableRows.length}
                 {filtersActive ? " · filtered" : ""}
               </h2>
-              <p className="text-[11px] text-muted">
+              <p className="text-xs text-muted">
                 Tag = sales YoY + OPM Δ · Why shows those two · click headers to sort · green/red only on signed %
               </p>
             </div>
@@ -723,7 +719,7 @@ export default function EarningsPage() {
                         <tr
                           key={`${e.symbol}-${e.broadcast_at ?? e.broadcast_date}-${e.period_end}-${e.source}-${i}`}
                           style={{ cursor: "default" }}
-                          className={upcomingRow ? "opacity-80" : undefined}
+                          // Upcoming rows are marked with a badge, not dimmed: opacity pushed every cell below 4.5:1.
                         >
                           <td>
                             <StockLink symbol={e.symbol} />
@@ -733,7 +729,7 @@ export default function EarningsPage() {
                           </td>
                           <td className="font-data text-muted whitespace-nowrap">
                             {upcomingRow ? (
-                              <span className="italic">{fmtBroadcastAt(e.broadcast_at, e.broadcast_date, true)}</span>
+                              <span>{fmtBroadcastAt(e.broadcast_at, e.broadcast_date, true)}</span>
                             ) : (
                               fmtBroadcastAt(e.broadcast_at, e.broadcast_date, false)
                             )}
@@ -743,12 +739,12 @@ export default function EarningsPage() {
                           </td>
                           <td className="font-data capitalize text-secondary">
                             {upcomingRow ? (
-                              <span className="italic text-muted">upcoming</span>
+                              <Badge tone="accent">Upcoming</Badge>
                             ) : (
                               (e.quality ?? "—")
                             )}
                           </td>
-                          <td className="font-data text-[11px] text-muted whitespace-nowrap">
+                          <td className="whitespace-nowrap font-data text-xs text-muted">
                             {upcomingRow ? "—" : printWhy(e.sales_yoy, e.opm_yoy_pp)}
                           </td>
                           <td className={`num font-data ${e.sales_yoy ? changeClass(e.sales_yoy) : "text-muted"}`}>
@@ -798,10 +794,11 @@ export default function EarningsPage() {
           </section>
 
           {formula && (
-            <div className="text-[11px] text-muted">
+            <div className="text-xs text-muted">
               <button
                 type="button"
-                className="font-semibold uppercase tracking-wide hover:text-primary"
+                className="font-medium text-accent hover:underline"
+                aria-expanded={showFormula}
                 onClick={() => setShowFormula((v) => !v)}
               >
                 {showFormula ? "Hide" : "Show"} grade formula
@@ -827,12 +824,12 @@ function FilterSelect({
   options: [string, string][];
 }) {
   return (
-    <label className="flex flex-col gap-1">
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</span>
+    <label className="flex min-w-0 max-w-full flex-col gap-1">
+      <span className="text-xs font-semibold text-muted">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="rounded-md border border-border bg-page px-2 py-1 font-data text-[12px]"
+        className="max-w-full rounded-md border border-border bg-page px-2 py-1 font-data text-xs"
       >
         {options.map(([v, lab]) => (
           <option key={v} value={v}>

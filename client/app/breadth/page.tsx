@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { BreadthChart } from "@/components/market/BreadthChart";
 import { AppShell } from "@/components/shell/AppShell";
 import { DeskLoader } from "@/components/ui/DeskLoader";
+import { Feedback, SegmentedControl, StatBlock, Surface } from "@/components/ui/primitives";
 import { api, type InternalsResponse } from "@/lib/api";
 
 type Uni = "nifty50" | "nifty500" | "niftybank" | "all";
@@ -55,7 +56,7 @@ export default function BreadthPage() {
       <div className="flex flex-col gap-2">
         <header className="flex flex-wrap items-center gap-2">
           <h1 className="text-sm font-semibold">Market breadth</h1>
-          <div className="flex rounded-md border border-border p-0.5">
+          <SegmentedControl label="Breadth universe">
             {UNIS.map((u) => {
               const on = uni === u.id;
               return (
@@ -63,17 +64,15 @@ export default function BreadthPage() {
                   key={u.id}
                   type="button"
                   onClick={() => setUni(u.id)}
-                  className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                    on ? "is-selected-slab" : ""
-                  }`}
-                  style={on ? undefined : { color: "var(--text-secondary)" }}
+                  className={on ? "is-nav-active" : ""}
+                  aria-pressed={on}
                 >
                   {u.label}
                 </button>
               );
             })}
-          </div>
-          <div className="flex rounded-md border border-border p-0.5">
+          </SegmentedControl>
+          <SegmentedControl label="History window">
             {WINDOWS.map((w) => {
               const on = sessions === w;
               return (
@@ -81,41 +80,36 @@ export default function BreadthPage() {
                   key={w}
                   type="button"
                   onClick={() => setSessions(w)}
-                  className={`rounded px-2 py-0.5 font-data text-[11px] font-semibold ${
-                    on ? "is-selected-slab" : ""
-                  }`}
-                  style={on ? undefined : { color: "var(--text-secondary)" }}
+                  className={on ? "is-nav-active font-data" : "font-data"}
+                  aria-pressed={on}
                 >
                   {w}d
                 </button>
               );
             })}
-          </div>
-          <span className="ml-auto font-data text-[10px] text-muted">
+          </SegmentedControl>
+          <span className="ml-auto font-data text-xs text-muted">
             {data?.asof ?? "—"}
             {data ? ` · ${data.universe_n.toLocaleString("en-IN")}` : ""}
           </span>
         </header>
 
-        {error && <p className="rounded-md border border-border px-3 py-2 text-sm text-down">{error}</p>}
+        {error && <Feedback tone="error">{error}</Feedback>}
         {loading && !data && <DeskLoader label="Counting advances" />}
 
         {t && (
-          <div
-            className="grid grid-cols-4 gap-px overflow-hidden rounded-xl sm:grid-cols-7"
-            style={{ background: "var(--charcoal)" }}
-          >
-            <Stat k="Adv" v={String(t.adv)} />
-            <Stat k="Dec" v={String(t.dec)} />
-            <Stat k="Unc" v={String(t.unc)} />
-            <Stat k="A/D" v={t.ratio ?? "—"} />
-            <Stat k="Net" v={`${t.net > 0 ? "+" : ""}${t.net}`} tone={t.net >= 0 ? "up" : "down"} />
-            <Stat k="NH" v={String(t.nh)} tone="up" />
-            <Stat k="NL" v={String(t.nl)} tone="down" />
-          </div>
+          <Surface className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-4 lg:grid-cols-7">
+            <StatBlock label="Adv" value={String(t.adv)} />
+            <StatBlock label="Dec" value={String(t.dec)} />
+            <StatBlock label="Unc" value={String(t.unc)} />
+            <StatBlock label="A/D" value={t.ratio ?? "—"} />
+            <StatBlock label="Net" value={`${t.net > 0 ? "+" : ""}${t.net}`} tone={t.net >= 0 ? "up" : "down"} />
+            <StatBlock label="NH" value={String(t.nh)} tone="up" />
+            <StatBlock label="NL" value={String(t.nl)} tone="down" />
+          </Surface>
         )}
 
-        <section className="overflow-hidden rounded-xl border border-border bg-surface">
+        <section className="ui-surface overflow-hidden">
           {data?.series.length ? (
             <BreadthChart series={data.series} />
           ) : (
@@ -124,67 +118,60 @@ export default function BreadthPage() {
         </section>
 
         {data && data.ma_lines.length > 0 && (
-          <section className="overflow-hidden rounded-xl border border-border bg-surface">
+          <section className="ui-surface overflow-hidden">
             <div className="flex flex-wrap items-baseline gap-2 border-b border-border px-3 py-1.5">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">Confirmation</h2>
+              <h2 className="text-xs font-semibold text-secondary">Confirmation</h2>
               <span className="text-[12px] font-semibold">{data.ma_read}</span>
-              <span className="font-data text-[10px] text-muted">
+              <span className="font-data text-xs text-muted">
                 {uni === "all" ? "All EQ" : "Nifty 500"} · % above own MA
               </span>
             </div>
             <div className="grid grid-cols-2 gap-x-6 gap-y-2 p-3 sm:grid-cols-4">
               {data.ma_lines.map((ln) => {
                 const n = ln.pct != null ? parseFloat(ln.pct) : 0;
-                const fill =
+                // Threshold bands carry a word as well as a colour (never colour alone).
+                const band =
                   ln.pct == null
-                    ? "var(--track)"
+                    ? { fill: "var(--track)", word: "" }
                     : n >= 70
-                      ? "var(--up)"
+                      ? { fill: "var(--up)", word: "Strong" }
                       : n >= 50
-                        ? "var(--text-primary)"
+                        ? { fill: "var(--text-secondary)", word: "Healthy" }
                         : n >= 30
-                          ? "var(--text-muted)"
-                          : "var(--down)";
+                          ? { fill: "var(--text-muted)", word: "Weak" }
+                          : { fill: "var(--down)", word: "Broken" };
+                const fill = band.fill;
                 return (
                   <div key={ln.id}>
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">{ln.label}</span>
+                      <span className="text-xs font-semibold text-secondary">{ln.label}</span>
                       <span className="font-data text-[12px] font-semibold">{ln.pct != null ? `${ln.pct}%` : "—"}</span>
                     </div>
                     <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-track">
                       <div className="h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, n))}%`, background: fill }} />
                     </div>
-                    <div className="font-data mt-0.5 text-[10px] text-muted">
-                      {ln.above}/{ln.total}
+                    <div className="mt-1 flex justify-between font-data text-xs text-muted">
+                      <span>
+                        {ln.above}/{ln.total}
+                      </span>
+                      <span className={n >= 70 ? "text-up" : n < 30 && ln.pct != null ? "text-down" : ""}>{band.word}</span>
                     </div>
                   </div>
                 );
               })}
             </div>
             {sma200 && (
-              <p className="border-t border-border px-3 py-2 text-[10px] text-muted">
+              <p className="border-t border-border px-3 py-2 text-xs text-muted">
                 SMA200 is the regime read. A/D line + NH/NL are the internals. Index can rise on a thin tape.
               </p>
             )}
           </section>
         )}
 
-        <p className="text-[10px] text-muted">{data?.formula}</p>
+        <p className="text-xs text-muted">
+          Advancers close above the prior close. The A/D line is the running total of advancers minus decliners. New highs and lows use a 252-session window.
+        </p>
       </div>
     </AppShell>
-  );
-}
-
-function Stat({ k, v, tone }: { k: string; v: string; tone?: "up" | "down" }) {
-  return (
-    <div className="px-3 py-2.5" style={{ background: "var(--charcoal)", color: "#f5f5f2" }}>
-      <div className="text-[10px] font-semibold uppercase tracking-wide text-white/45">{k}</div>
-      <div
-        className="font-data text-[20px] font-semibold leading-none"
-        style={{ color: tone === "up" ? "var(--up)" : tone === "down" ? "var(--down)" : "#f5f5f2" }}
-      >
-        {v}
-      </div>
-    </div>
   );
 }

@@ -129,20 +129,39 @@ class NseDocumentsService:
                 }
                 for r in kept
             ]
+            # NSE can repeat the same attachment in multiple announcement
+            # records. PostgreSQL cannot update one conflict target twice in
+            # a single INSERT, so collapse duplicates before chunking.
+            by_url: dict[str, dict] = {}
+            for item in payload:
+                existing = by_url.get(item["nse_url"])
+                if existing is None:
+                    by_url[item["nse_url"]] = item
+                elif not existing["join_url"] and item["join_url"]:
+                    existing["join_url"] = item["join_url"]
+            payload = list(by_url.values())
             n = 0
             if payload:
-                stmt = insert(CorpDocumentModel).values(payload)
-                stmt = stmt.on_conflict_do_update(
-                    constraint="uq_corp_documents_nse_url",
-                    set_={
-                        "kind": stmt.excluded.kind,
-                        "title": stmt.excluded.title,
-                        "join_url": func.coalesce(stmt.excluded.join_url, CorpDocumentModel.join_url),
-                        "broadcast_at": stmt.excluded.broadcast_at,
-                    },
-                )
-                await self._session.execute(stmt)
-                n = len(payload)
+                # asyncpg caps a statement at 32,767 bind parameters. A long
+                # catch-up window can contain thousands of announcements, so
+                # keep each multi-row upsert comfortably below that limit.
+                for offset in range(0, len(payload), 1_000):
+                    chunk = payload[offset : offset + 1_000]
+                    stmt = insert(CorpDocumentModel).values(chunk)
+                    stmt = stmt.on_conflict_do_update(
+                        constraint="uq_corp_documents_nse_url",
+                        set_={
+                            "kind": stmt.excluded.kind,
+                            "title": stmt.excluded.title,
+                            "join_url": func.coalesce(
+                                stmt.excluded.join_url,
+                                CorpDocumentModel.join_url,
+                            ),
+                            "broadcast_at": stmt.excluded.broadcast_at,
+                        },
+                    )
+                    await self._session.execute(stmt)
+                    n += len(chunk)
             await self._sync_runs.complete_success(run.id, n)
             await self._session.commit()
             return DocsIngestResult(listed=len(raw), upserted=n, joins=joins)

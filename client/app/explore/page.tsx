@@ -34,6 +34,7 @@ export default function ExplorePage() {
   const loadSectors = useCallback(async (nextView: ExploreView) => {
     const res = await api.sectors({ view: nextView });
     setSectors(res.sectors);
+    return res.sectors;
   }, []);
 
   useEffect(() => {
@@ -42,8 +43,9 @@ export default function ExplorePage() {
         setLoading(true);
         setError(null);
         resetDrill();
-        await loadSectors(view);
-        const want = deskParam("sector");
+        const list = await loadSectors(view);
+        // Open on the largest sector instead of two empty "click on the left" panels.
+        const want = deskParam("sector") ?? list[0]?.sector ?? null;
         if (want) {
           setSelectedSector(want);
           setLoadingIndustries(true);
@@ -65,7 +67,7 @@ export default function ExplorePage() {
           }
         }
       } catch {
-        setError("Could not reach Aether API. Start uvicorn on port 8001.");
+        setError("Couldn’t load sectors. Check that the Aether API is running, then reload the page.");
       } finally {
         setLoading(false);
       }
@@ -113,7 +115,7 @@ export default function ExplorePage() {
     return (
       <AppShell>
         <ExploreTabs />
-        <div className="rounded-lg border border-border bg-surface p-12 text-center shadow-sm">
+        <div className="ui-feedback p-12 text-center">
           <p className="text-secondary">{error}</p>
         </div>
       </AppShell>
@@ -121,7 +123,7 @@ export default function ExplorePage() {
   }
 
   const viewLabel =
-    view === "nse" ? "NSE sectors (~22) · Chartink-style rollup" : "Screener mid-industries (~58)";
+    view === "nse" ? "22 NSE sectors" : "58 industry groups";
 
   return (
     <AppShell>
@@ -131,7 +133,7 @@ export default function ExplorePage() {
           Sector → industry → stock · {viewLabel}
           <span className="ml-2">· {mappedTotal.toLocaleString("en-IN")} NSE symbols</span>
         </p>
-        <div className="flex rounded-md border border-border bg-surface p-0.5 text-sm">
+        <div className="ui-segmented text-sm">
           <button
             type="button"
             onClick={() => setView("nse")}
@@ -212,7 +214,7 @@ export default function ExplorePage() {
                     className={selectedSector === s.sector ? "selected" : ""}
                     onClick={() => onSectorClick(s.sector)}
                   >
-                    <td className="font-medium text-primary">{s.sector}</td>
+                    <td className="w-full max-w-0 truncate font-medium text-primary" title={s.sector}>{s.sector}</td>
                     <td className="num font-data text-secondary">{s.industry_count}</td>
                     <td className="num font-data text-secondary">{s.total}</td>
                   </tr>
@@ -245,7 +247,7 @@ export default function ExplorePage() {
                       className={selectedIndustry === i.industry ? "selected" : ""}
                       onClick={() => onIndustryClick(i.industry)}
                     >
-                      <td className="font-medium text-primary">{i.industry}</td>
+                      <td className="w-full max-w-0 truncate font-medium text-primary" title={i.industry}>{i.industry}</td>
                       <td className="num font-data font-semibold text-primary">{i.stock_count}</td>
                     </tr>
                   ))}
@@ -289,7 +291,7 @@ export default function ExplorePage() {
                         <td className="font-data text-base font-bold text-primary">
                           <StockLink symbol={s.symbol} />
                         </td>
-                        <td className="text-sm text-secondary">{s.name}</td>
+                        <td className="w-full max-w-0 truncate text-sm text-secondary" title={s.name}>{s.name}</td>
                         <td className="num font-data text-primary">
                           {s.close != null ? fmtPrice(s.close) : "—"}
                         </td>
@@ -318,18 +320,18 @@ export default function ExplorePage() {
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
+    <div className="ui-surface overflow-hidden">
       <div className="border-b border-border bg-hover px-4 py-2.5">
         <h2 className="text-sm font-semibold text-primary">{title}</h2>
       </div>
-      <div className="max-h-[calc(100vh-220px)] overflow-y-auto">{children}</div>
+      <div className="overflow-y-auto lg:max-h-[calc(100vh-220px)]">{children}</div>
     </div>
   );
 }
 
 function EmptyHint({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-48 items-center justify-center p-6 text-center text-sm text-secondary">
+    <div className="flex min-h-48 items-center justify-center p-6 text-center text-sm text-secondary">
       {children}
     </div>
   );

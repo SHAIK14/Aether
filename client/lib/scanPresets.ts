@@ -111,6 +111,38 @@ export const PRESETS: ScanPreset[] = [
       ]),
     ],
   },
+  {
+    id: "preset:momentum-movers",
+    name: "Momentum Movers",
+    folder: "Momentum",
+    note: "Qullamaggie-style big movers: 1M return ≥ 25%, ADR ≥ 4% (volatile enough to trade), turnover ≥ ₹5 Cr, RS ≥ 80, above SMA50. Switch the return window to 1W / 3M / 6M in the panel; sort by that column.",
+    groups: () => [
+      all([
+        cl("ret", "1m|ge|25|20"),
+        cl("band", "adr|4|12"),
+        cl("tv20_min", 5),
+        cl("band", "rs|80|99"),
+        cl("above_sma50", true),
+      ]),
+    ],
+  },
+  {
+    id: "preset:momentum-movers-delivery",
+    name: "Momentum Movers · Delivery-backed",
+    folder: "Momentum",
+    note: "Momentum Movers, but the run-up must be real accumulation, not an intraday / F&O pump: ~1-month avg delivery ≥ 50% (NSE market average is ~45–50%). Market cap ≥ ₹1,000 Cr — delivery data is unreliable below that. Add the 'Delivery vs own norm ≥' clause once ~3 months of delivery history has built up.",
+    groups: () => [
+      all([
+        cl("ret", "1m|ge|25|20"),
+        cl("band", "adr|4|12"),
+        cl("tv20_min", 5),
+        cl("band", "rs|80|99"),
+        cl("above_sma50", true),
+        cl("deliv_avg_min", 50),
+        cl("band", "mcap|1000|50000"),
+      ]),
+    ],
+  },
 
   // ---- Price Action ----
   {

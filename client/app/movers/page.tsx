@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
 import { ChartGrid } from "@/components/charts/ChartGrid";
 import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskLoader } from "@/components/ui/DeskLoader";
+import { Badge, Feedback, SegmentedControl } from "@/components/ui/primitives";
 import { api, type Mover, type PulseResponse } from "@/lib/api";
 import { changeClass, fmtDateShort, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
 
@@ -66,9 +68,9 @@ export default function MoversPage() {
       }}
     >
       <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface px-2 py-1.5 text-[12px]">
-          <span className="px-1 text-[10px] font-semibold uppercase text-muted">Movers</span>
-          <div className="flex rounded-md border border-border p-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 ui-surface px-2 py-1.5 text-[12px]">
+          <h1 className="px-1 text-base font-semibold text-primary">Movers</h1>
+          <SegmentedControl label="Mover direction">
             {(["gainers", "losers"] as const).map((s) => (
               <button
                 key={s}
@@ -80,15 +82,13 @@ export default function MoversPage() {
                     setSelected(next[0] ?? null);
                   }
                 }}
-                className={`rounded px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
-                  side === s ? "is-selected-slab" : ""
-                }`}
-                style={side === s ? undefined : { color: "var(--text-secondary)" }}
+                className={side === s ? "is-nav-active capitalize" : "capitalize"}
+                aria-pressed={side === s}
               >
                 {s}
               </button>
             ))}
-          </div>
+          </SegmentedControl>
           <label className="flex items-center gap-1 text-muted">
             Min vol
             <select
@@ -98,7 +98,7 @@ export default function MoversPage() {
                 setMinVolume(v);
                 void load(tradingDate, v, limit);
               }}
-              className="rounded-md border border-border bg-page px-1.5 py-0.5 font-data text-[11px] text-primary"
+              className="rounded-md border border-border bg-page px-1.5 py-0.5 font-data text-xs text-primary"
             >
               <option value={0}>Any</option>
               <option value={100000}>1L+</option>
@@ -115,7 +115,7 @@ export default function MoversPage() {
                 setLimit(v);
                 void load(tradingDate, minVolume, v);
               }}
-              className="rounded-md border border-border bg-page px-1.5 py-0.5 font-data text-[11px] text-primary"
+              className="rounded-md border border-border bg-page px-1.5 py-0.5 font-data text-xs text-primary"
             >
               {[25, 40, 60].map((n) => (
                 <option key={n} value={n}>
@@ -125,7 +125,7 @@ export default function MoversPage() {
             </select>
           </label>
           {data && (
-            <span className="ml-auto font-data text-[10px] text-muted">
+            <span className="ml-auto font-data text-xs text-muted">
               {fmtDateShort(data.trading_date)} · EOD (close−prev)/prev
             </span>
           )}
@@ -133,38 +133,38 @@ export default function MoversPage() {
 
         {data && (
           <div className="flex flex-wrap gap-1.5">
-            <BChip k="Adv" v={String(data.breadth.advancers)} />
-            <BChip k="Dec" v={String(data.breadth.decliners)} />
-            <BChip k="Flat" v={String(data.breadth.unchanged)} />
-            <BChip
-              k="Avg"
-              v={fmtPct(data.breadth.avg_change_pct)}
+            <Badge>Adv <strong>{data.breadth.advancers}</strong></Badge>
+            <Badge>Dec <strong>{data.breadth.decliners}</strong></Badge>
+            <Badge>Flat <strong>{data.breadth.unchanged}</strong></Badge>
+            <Badge
               tone={parseFloat(data.breadth.avg_change_pct) >= 0 ? "up" : "down"}
-            />
+            >Avg <strong>{fmtPct(data.breadth.avg_change_pct)}</strong></Badge>
           </div>
         )}
 
-        {error && <p className="text-sm text-down">{error}</p>}
+        {error && <Feedback tone="error">{error}</Feedback>}
         {loading && !data && <DeskLoader label="Loading movers" />}
 
         <div className={`grid gap-2 ${viewMode === "table" ? "lg:grid-cols-[minmax(0,1.6fr)_minmax(240px,0.7fr)]" : ""}`}>
-          <section className="flex max-h-[calc(100vh-170px)] flex-col overflow-hidden rounded-xl border border-border bg-surface">
+          <section className="flex max-h-[calc(100vh-170px)] flex-col overflow-hidden ui-surface">
             <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
               <button
                 type="button"
                 title="Table"
+                aria-label="Show table"
+                aria-pressed={viewMode === "table"}
                 onClick={() => setViewMode("table")}
                 className={`flex items-center justify-center rounded-md px-2.5 py-1.5 ${viewMode === "table" ? "is-selected-slab" : ""}`}
-                style={viewMode === "table" ? undefined : { color: "var(--text-secondary)" }}
               >
                 <IconTable />
               </button>
               <button
                 type="button"
                 title="Charts"
+                aria-label="Show charts"
+                aria-pressed={viewMode === "charts"}
                 onClick={() => setViewMode("charts")}
                 className={`flex items-center justify-center rounded-md px-2.5 py-1.5 ${viewMode === "charts" ? "is-selected-slab" : ""}`}
-                style={viewMode === "charts" ? undefined : { color: "var(--text-secondary)" }}
               >
                 <IconCandles />
               </button>
@@ -223,68 +223,55 @@ export default function MoversPage() {
           </section>
 
           {viewMode === "table" && (
-          <aside className="rounded-xl border border-border bg-surface p-3">
+          <aside className="ui-surface self-start p-4">
             {focus ? (
               <>
-                <p className="text-[10px] font-semibold uppercase text-muted">Focus</p>
-                <h3 className="font-data text-xl font-bold">
-                  <StockLink symbol={focus.symbol} className="font-data text-xl font-bold hover:underline" />
-                </h3>
-                <p className="text-[12px] text-secondary">{focus.name}</p>
-                <p className="mt-1 text-[11px] text-muted">
-                  {[focus.sector, focus.industry].filter(Boolean).join(" · ") || "—"}
-                </p>
-                <div
-                  className="mt-3 rounded-lg px-3 py-3"
-                  style={{ background: "var(--charcoal)", color: "#fff" }}
-                >
-                  <div className="font-data text-2xl font-semibold text-accent">
-                    {fmtPct(focus.change_pct)}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-semibold">
+                      <StockLink symbol={focus.symbol} className="hover:underline" />
+                    </h2>
+                    <p className="truncate text-sm text-secondary" title={focus.name}>{focus.name}</p>
                   </div>
-                  <div className="mt-1 flex justify-between text-[11px] text-white/60">
-                    <span>₹{fmtPrice(focus.close)}</span>
-                    <span>Vol {fmtVolume(focus.volume)}</span>
-                  </div>
-                  {focus.delivery_pct != null && (
-                    <div className="mt-1 text-[11px] text-white/60">
-                      Delivery {parseFloat(focus.delivery_pct).toFixed(1)}%
-                    </div>
-                  )}
+                  {focus.circuit && <Badge tone="warning">At circuit limit</Badge>}
                 </div>
-                {focus.circuit && (
-                  <p className="mt-2 text-[11px] font-medium text-down">Near / on circuit</p>
-                )}
+                <p className={`mt-3 font-data text-3xl font-semibold tracking-tight ${parseFloat(focus.change_pct) >= 0 ? "text-up" : "text-down"}`}>
+                  {fmtPct(focus.change_pct)}
+                </p>
+                <p className="text-xs text-muted">Session move</p>
+                <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                  <div>
+                    <dt className="text-xs text-muted">Close</dt>
+                    <dd className="font-data font-medium">₹{fmtPrice(focus.close)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted">Volume</dt>
+                    <dd className="font-data font-medium">{fmtVolume(focus.volume)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted">Delivery</dt>
+                    <dd className="font-data font-medium">{focus.delivery_pct != null ? `${parseFloat(focus.delivery_pct).toFixed(1)}%` : "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted">Rank</dt>
+                    <dd className="font-data font-medium">#{focus.rank}</dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="text-xs text-muted">Sector · Industry</dt>
+                    <dd className="font-medium">{[focus.sector, focus.industry].filter(Boolean).join(" · ") || "—"}</dd>
+                  </div>
+                </dl>
+                <Link href={`/stock/${encodeURIComponent(focus.symbol)}`} className="ui-button mt-4 w-full" data-variant="secondary">
+                  Open stock page →
+                </Link>
               </>
             ) : (
-              <p className="text-sm text-secondary">Select a row.</p>
+              <p className="text-sm text-secondary">Select a row to see its details.</p>
             )}
           </aside>
           )}
         </div>
       </div>
     </AppShell>
-  );
-}
-
-function BChip({
-  k,
-  v,
-  tone,
-}: {
-  k: string;
-  v: string;
-  tone?: "up" | "down";
-}) {
-  return (
-    <div className="rounded-md border border-border bg-surface px-2.5 py-1">
-      <span className="mr-1.5 text-[10px] uppercase text-muted">{k}</span>
-      <span
-        className={`font-data text-[12px] font-semibold ${
-          tone === "up" ? "text-up" : tone === "down" ? "text-down" : ""
-        }`}
-      >
-        {v}
-      </span>
-    </div>
   );
 }

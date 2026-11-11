@@ -6,6 +6,20 @@ function apiBase(): string {
 
 export type ExploreView = "nse" | "screener";
 
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
 function withParams(path: string, params: Record<string, string | undefined>): string {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -31,7 +45,20 @@ async function fetchApi<T>(
       : { cache: "no-store" }),
     ...init,
   });
-  if (!res.ok) throw new Error(`API ${res.status}`);
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() => null);
+    const detail =
+      body && typeof body === "object" && "detail" in body
+        ? (body as { detail?: unknown }).detail
+        : null;
+    const message =
+      typeof detail === "string"
+        ? detail
+        : detail != null
+          ? JSON.stringify(detail)
+          : `API request failed (${res.status})`;
+    throw new ApiError(res.status, message);
+  }
   return res.json();
 }
 
@@ -562,13 +589,13 @@ export const api = {
       })
     ),
 
-  earningsIngest: (opts?: { days?: number; limit?: number }) =>
+  earningsIngest: (token: string | null, opts?: { days?: number; limit?: number }) =>
     fetchApi<EarningsIngestResponse>(
       withParams("/api/v1/earnings/ingest", {
         days: opts?.days != null ? String(opts.days) : "14",
         limit: opts?.limit != null ? String(opts.limit) : undefined,
       }),
-      { method: "POST" }
+      { method: "POST", headers: authHeaders(token) }
     ),
 
   stock: (symbol: string) => fetchApi<StockDossier>(`/api/v1/stocks/${encodeURIComponent(symbol)}`),
@@ -584,11 +611,12 @@ export const api = {
     fetchApi<PriceHistoryResponse>(
       withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/price-history`, {
         sessions: String(sessions),
-      }),
-      undefined,
-      // EOD data — safe to cache for the session so scrolling a chart grid
-      // in/out of view (tiles virtualize) doesn't refetch every time.
-      { cached: true }
+      })
+      // `cached: true` -> browser `force-cache` -- fine for the static
+      // taxonomy/universe lists below, wrong here: it froze every chart at
+      // whatever candle was last fetched (some symbols showed weeks-old
+      // data next to a same-day scan result). New EOD bars land daily, so
+      // this stays no-store and always hits the API for the latest close.
     ),
 
   quarterlySnapshot: (symbol: string, quarters = 5) =>
@@ -697,12 +725,12 @@ export const api = {
   indexMembers: (code: string) =>
     fetchApi<IndexMembersResponse>(`/api/v1/indices/${encodeURIComponent(code)}/members`),
 
-  indicesIngest: (opts?: { days?: number }) =>
+  indicesIngest: (token: string | null, opts?: { days?: number }) =>
     fetchApi<IndexIngestResponse>(
       withParams("/api/v1/indices/ingest", {
         days: opts?.days != null ? String(opts.days) : "21",
       }),
-      { method: "POST" }
+      { method: "POST", headers: authHeaders(token) }
     ),
 
   deals: (opts?: { date?: string; kind?: string; symbol?: string; hideHft?: boolean }) =>
@@ -715,7 +743,11 @@ export const api = {
       })
     ),
 
-  dealsIngest: () => fetchApi<DealsIngestResponse>("/api/v1/deals/ingest", { method: "POST" }),
+  dealsIngest: (token: string | null) =>
+    fetchApi<DealsIngestResponse>("/api/v1/deals/ingest", {
+      method: "POST",
+      headers: authHeaders(token),
+    }),
 
   documents: (opts?: { from?: string; to?: string; kind?: string; symbol?: string }) =>
     fetchApi<DocumentsResponse>(
@@ -727,12 +759,12 @@ export const api = {
       })
     ),
 
-  documentsIngest: (opts?: { days?: number }) =>
+  documentsIngest: (token: string | null, opts?: { days?: number }) =>
     fetchApi<DocumentsIngestResponse>(
       withParams("/api/v1/documents/ingest", {
         days: opts?.days != null ? String(opts.days) : "7",
       }),
-      { method: "POST" }
+      { method: "POST", headers: authHeaders(token) }
     ),
 
   flows: (sessions?: number) =>
@@ -742,7 +774,11 @@ export const api = {
       })
     ),
 
-  flowsIngest: () => fetchApi<FlowsIngestResponse>("/api/v1/flows/ingest", { method: "POST" }),
+  flowsIngest: (token: string | null) =>
+    fetchApi<FlowsIngestResponse>("/api/v1/flows/ingest", {
+      method: "POST",
+      headers: authHeaders(token),
+    }),
 };
 
 export type EarningsEvent = {
@@ -1106,6 +1142,8 @@ export type ScanHit = {
   roce: string | null;
   de: string | null;
   delivery_pct?: string | null;
+  deliv_avg_pct?: string | null;
+  deliv_ratio?: string | null;
   mcap_divergence_pct?: string | null;
   acc_dis?: string | null;
   is_fno?: boolean | null;

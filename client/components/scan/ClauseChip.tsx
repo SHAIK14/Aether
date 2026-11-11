@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import {
-  clauseCaption,
   encodeBand,
   encodeGrowth,
   encodeMa,
@@ -17,8 +16,8 @@ import {
 } from "@/lib/scanAtoms";
 import { useScanTaxonomy } from "@/lib/scanTaxonomy";
 
-const sel = "bg-white/10 font-data text-[13px] outline-none";
-const inp = "w-14 bg-transparent font-data text-[14px] font-semibold outline-none";
+const sel = "ui-field w-auto min-w-12 px-1.5 py-1 font-data text-[13px]";
+const inp = "ui-field w-14 px-1.5 py-1 font-data text-[14px] font-semibold";
 
 export function ClauseChip({
   clause,
@@ -33,10 +32,7 @@ export function ClauseChip({
   const tax = useScanTaxonomy();
   const isPick = clause.id === "sector_eq" || clause.id === "industry_eq";
   return (
-    <div
-      className="flex items-center gap-1.5 rounded-md px-2 py-1.5"
-      style={{ background: "rgba(255,255,255,0.12)", color: "#f5f5f2" }}
-    >
+    <div className="ui-badge flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1.5 text-primary">
       {clause.id === "ret" && (
         <>
           <select value={p[0] ?? "1w"} onChange={(e) => onVal(encodeRet(e.target.value, p[1] ?? "ge", p[2] ?? "5", p[3] ?? "20"))} className={sel}>
@@ -55,7 +51,7 @@ export function ClauseChip({
           {(p[1] ?? "ge") === "between" && (
             <input value={p[3] ?? ""} onChange={(e) => onVal(encodeRet(p[0] ?? "1w", "between", p[2] ?? "0", e.target.value))} className={inp} />
           )}
-          <span className="text-[10px] opacity-60">%</span>
+          <span className="text-xs opacity-60">%</span>
         </>
       )}
       {clause.id === "ma" && (
@@ -99,7 +95,7 @@ export function ClauseChip({
       )}
       {clause.id === "band" && (
         <>
-          <span className="text-[11px] font-semibold">
+          <span className="text-xs font-semibold">
             {p[0] === "from_high"
               ? "% from 52W high"
               : p[0] === "from_low"
@@ -131,7 +127,7 @@ export function ClauseChip({
             <option value="between">↔</option>
           </select>
           <input value={p[3] ?? ""} onChange={(e) => onVal(encodeGrowth(p[0] ?? "sales", p[1] ?? "yoy", p[2] ?? "ge", e.target.value, p[4] ?? ""))} className={inp} />
-          <span className="text-[10px] opacity-60">%</span>
+          <span className="text-xs opacity-60">%</span>
         </>
       )}
       {clause.id === "streak" && (
@@ -144,7 +140,7 @@ export function ClauseChip({
             <option value="pat_pos">PAT +ve</option>
           </select>
           <input value={p[1] ?? "3"} onChange={(e) => onVal(encodeStreak(p[0] ?? "sales", e.target.value))} className={`${inp} w-7`} />
-          <span className="text-[10px] opacity-60">Q</span>
+          <span className="text-xs opacity-60">Q</span>
         </>
       )}
       {isPick && (
@@ -153,7 +149,7 @@ export function ClauseChip({
           <select
             value={typeof clause.value === "string" ? clause.value : ""}
             onChange={(e) => onVal(e.target.value)}
-            className="max-w-[200px] bg-black/15 font-data text-[13px] outline-none"
+            className="ui-field max-w-[200px] px-1.5 py-1 font-data text-[13px]"
           >
             <option value="">Select…</option>
             {clause.id === "sector_eq" &&
@@ -173,7 +169,7 @@ export function ClauseChip({
       )}
       {clause.id !== "ret" && clause.id !== "band" && clause.id !== "ma" && clause.id !== "growth" && clause.id !== "streak" && !isPick && (
         <>
-          <span className="text-[11px] font-semibold">
+          <span className="text-xs font-semibold">
             {LEGACY_LABEL[clause.id] ??
               WIDGETS.find((x) => x.kind === "min" && x.clause === clause.id)?.label ??
               WIDGETS.find((x) => x.kind === "flag" && x.clause === clause.id)?.label ??

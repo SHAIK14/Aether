@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
-import { api, type FlowsResponse } from "@/lib/api";
+import { Button, Feedback, StatBlock, Surface } from "@/components/ui/primitives";
+import { api, apiErrorMessage, type FlowsResponse } from "@/lib/api";
+import { useAdminSession } from "@/lib/useAdminSession";
 
 export default function FlowsPage() {
+  const { getToken, isAdmin } = useAdminSession();
   const [data, setData] = useState<FlowsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -27,11 +30,11 @@ export default function FlowsPage() {
   const sync = async () => {
     setSyncing(true);
     try {
-      const r = await api.flowsIngest();
+      const r = await api.flowsIngest(await getToken());
       setNote(`NSE ${r.asof ?? "—"}`);
       await load();
-    } catch {
-      setNote("NSE blocked the pull.");
+    } catch (error) {
+      setNote(apiErrorMessage(error, "Sync failed. Retry from the admin scheduler."));
     } finally {
       setSyncing(false);
     }
@@ -46,39 +49,88 @@ export default function FlowsPage() {
       <div className="flex flex-col gap-2">
         <header className="flex flex-wrap items-center gap-2">
           <h1 className="text-sm font-semibold">FII / DII</h1>
-          <button
-            type="button"
-            onClick={() => void sync()}
-            disabled={syncing}
-            className="rounded-lg is-cta-charcoal px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50"
-          >
-            {syncing ? "Pulling…" : "Sync NSE"}
-          </button>
-          <span className="ml-auto font-data text-[10px] text-muted">
+          {isAdmin && (
+            <Button
+              type="button"
+              onClick={() => void sync()}
+              disabled={syncing}
+              variant="primary"
+            >
+              {syncing ? "Pulling…" : "Sync NSE"}
+            </Button>
+          )}
+          <span className="ml-auto font-data text-xs text-muted">
             {data?.asof ?? "—"}
             {t?.provisional ? " · provisional" : ""}
           </span>
         </header>
-        {note && <p className="text-[12px] text-muted">{note}</p>}
-        {error && <p className="text-sm text-down">{error}</p>}
+        {note && <Feedback>{note}</Feedback>}
+        {error && <Feedback tone="error">{error}</Feedback>}
 
         {t && (
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl sm:grid-cols-4" style={{ background: "var(--charcoal)" }}>
-            <Stat k="FII net" v={fmtCr(t.fii_net_cr)} tone={tone(fii)} />
-            <Stat k="DII net" v={fmtCr(t.dii_net_cr)} tone={tone(dii)} />
-            <Stat k="FII buy" v={fmtCr(t.fii_buy_cr)} />
-            <Stat k="FII sell" v={fmtCr(t.fii_sell_cr)} />
-          </div>
+          <Surface className="grid grid-cols-1 gap-2 p-2 sm:grid-cols-2 lg:grid-cols-4">
+            <StatBlock label="FII net ₹Cr" value={fmtCr(t.fii_net_cr)} tone={tone(fii) ?? "neutral"} />
+            <StatBlock label="DII net ₹Cr" value={fmtCr(t.dii_net_cr)} tone={tone(dii) ?? "neutral"} />
+            <StatBlock label="FII bought ₹Cr" value={fmtCr(t.fii_buy_cr, false)} />
+            <StatBlock label="FII sold ₹Cr" value={fmtCr(t.fii_sell_cr, false)} />
+          </Surface>
         )}
 
-        <section className="overflow-hidden rounded-xl border border-border bg-surface">
-          <div className="flex items-baseline justify-between px-3 pt-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">FII net ₹Cr</span>
-            <span className="text-[10px] text-muted">bars · last {data?.series.length ?? 0} prints</span>
+        <section className="ui-surface overflow-hidden">
+          <div className="flex items-baseline justify-between px-4 pt-3">
+            <h2 className="text-sm font-semibold text-primary">FII net, ₹ Cr</h2>
+            <span className="text-xs text-muted">Last {data?.series.length ?? 0} sessions</span>
           </div>
-          {data && data.series.length > 1 ? <NetBars series={data.series} /> : <p className="px-3 py-8 text-[12px] text-muted">Need more sessions.</p>}
+          {data && data.series.length > 1 ? <NetBars series={data.series} /> : <p className="px-4 py-8 text-xs text-muted">Need more sessions.</p>}
         </section>
-        <p className="text-[10px] text-muted">{data?.formula}</p>
+
+        {data && data.series.length > 0 && (
+          <section className="ui-surface overflow-hidden">
+            <h2 className="px-4 pb-2 pt-3 text-sm font-semibold text-primary">Daily prints, ₹ Cr</h2>
+            <div className="overflow-x-auto">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th className="num">FII bought</th>
+                    <th className="num">FII sold</th>
+                    <th className="num">FII net</th>
+                    <th className="num">DII bought</th>
+                    <th className="num">DII sold</th>
+                    <th className="num">DII net</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...data.series].reverse().map((d, _i, rows) => {
+                    const allProvisional = rows.every((r) => r.provisional);
+                    const fn = d.fii_net_cr != null ? parseFloat(d.fii_net_cr) : null;
+                    const dn = d.dii_net_cr != null ? parseFloat(d.dii_net_cr) : null;
+                    return (
+                      <tr key={d.trade_date} className="cursor-default">
+                        <td className="font-data text-secondary">
+                          {d.trade_date}
+                          {d.provisional && !allProvisional && <span className="ml-2 text-xs text-muted">provisional</span>}
+                        </td>
+                        <td className="num font-data">{fmtCr(d.fii_buy_cr, false)}</td>
+                        <td className="num font-data">{fmtCr(d.fii_sell_cr, false)}</td>
+                        <td className={`num font-data font-semibold ${fn == null ? "" : fn >= 0 ? "text-up" : "text-down"}`}>{fmtCr(d.fii_net_cr)}</td>
+                        <td className="num font-data">{fmtCr(d.dii_buy_cr, false)}</td>
+                        <td className="num font-data">{fmtCr(d.dii_sell_cr, false)}</td>
+                        <td className={`num font-data font-semibold ${dn == null ? "" : dn >= 0 ? "text-up" : "text-down"}`}>{fmtCr(d.dii_net_cr)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+        <p className="text-xs text-muted">
+          NSE cash-market FII/DII flows in ₹ crore.{" "}
+          {data && data.series.length > 0 && data.series.every((d) => d.provisional)
+            ? "All sessions shown are provisional figures."
+            : "The latest session is provisional until NSE finalises it."}
+        </p>
       </div>
     </AppShell>
   );
@@ -105,29 +157,16 @@ function NetBars({ series }: { series: FlowsResponse["series"] }) {
   );
 }
 
-function fmtCr(raw: string | null | undefined) {
+/** Net figures are signed; gross buy/sell totals are not (a sale is not "+"). */
+function fmtCr(raw: string | null | undefined, signed = true) {
   if (raw == null) return "—";
   const n = parseFloat(raw);
   if (Number.isNaN(n)) return "—";
-  const sign = n > 0 ? "+" : "";
+  const sign = signed && n > 0 ? "+" : "";
   return `${sign}${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 }
 
 function tone(n: number | null): "up" | "down" | undefined {
   if (n == null) return undefined;
   return n >= 0 ? "up" : "down";
-}
-
-function Stat({ k, v, tone }: { k: string; v: string; tone?: "up" | "down" }) {
-  return (
-    <div className="px-3 py-2.5" style={{ background: "var(--charcoal)", color: "#f5f5f2" }}>
-      <div className="text-[10px] font-semibold uppercase tracking-wide text-white/45">{k}</div>
-      <div
-        className="font-data text-[20px] font-semibold leading-none"
-        style={{ color: tone === "up" ? "var(--up)" : tone === "down" ? "var(--down)" : "#f5f5f2" }}
-      >
-        {v}
-      </div>
-    </div>
-  );
 }

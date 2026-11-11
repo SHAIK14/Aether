@@ -61,57 +61,96 @@ export function RotationScatter({ rows }: { rows: SectorRotation[] }) {
   }, [pts]);
 
   const active = pts.find((p) => p.sector === hi) ?? null;
+  // Label the most extreme sectors permanently (the ones worth reading), skipping
+  // any label that would collide with one already placed; the rest show on hover/focus.
+  const placed = useMemo(() => {
+    const FONT = 12;
+    const dist = (p: SectorRotation) => Math.hypot(((p.rs_ratio as number) - 100) / 2, (p.rs_momentum as number) / 0.6);
+    const boxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    const out = new Map<string, { x: number; anchor: "start" | "end"; text: string }>();
+    for (const p of [...pts].sort((a, b) => dist(b) - dist(a))) {
+      if (out.size >= 6) break;
+      const cx = xAt(p.rs_ratio as number);
+      const cy = yAt(p.rs_momentum as number);
+      const text = p.sector.length > 20 ? `${p.sector.slice(0, 18)}…` : p.sector;
+      const w = text.length * FONT * 0.56;
+      for (const anchor of ["start", "end"] as const) {
+        const x = anchor === "start" ? cx + 8 : cx - 8;
+        const box = { x0: anchor === "start" ? x : x - w, x1: anchor === "start" ? x + w : x, y0: cy - FONT, y1: cy + 4 };
+        if (box.x0 < 2 || box.x1 > W - 2) continue;
+        // keep clear of other labels and of every dot
+        if (boxes.some((o) => box.x0 < o.x1 && box.x1 > o.x0 && box.y0 < o.y1 && box.y1 > o.y0)) continue;
+        if (pts.some((q2) => q2 !== p && (() => { const qx = xAt(q2.rs_ratio as number); const qy = yAt(q2.rs_momentum as number); return qx > box.x0 - 4 && qx < box.x1 + 4 && qy > box.y0 - 4 && qy < box.y1 + 4; })())) continue;
+        boxes.push(box);
+        out.set(p.sector, { x, anchor, text });
+        break;
+      }
+    }
+    return out;
+  }, [pts, xAt, yAt]);
 
   return (
     <div className="flex h-full min-h-[220px] flex-col">
-      <p className="mb-1 min-h-[14px] font-data text-[11px] text-muted">
+      <p className="mb-1 min-h-[16px] text-xs text-muted" aria-live="polite">
         {active
-          ? `${active.sector} · RS ${active.rs_ratio?.toFixed(1)} · mom ${active.rs_momentum != null && active.rs_momentum >= 0 ? "+" : ""}${active.rs_momentum?.toFixed(2)} · ${active.quadrant ? QUADRANT_LABEL[active.quadrant] : ""}`
-          : "Hover a sector · click opens rotation"}
+          ? `${active.sector} · RS ${active.rs_ratio?.toFixed(1)} · momentum ${active.rs_momentum != null && active.rs_momentum >= 0 ? "+" : ""}${active.rs_momentum?.toFixed(2)} · ${active.quadrant ? QUADRANT_LABEL[active.quadrant] : ""}`
+          : "Hover or focus a dot for details. Click to open Rotation."}
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="min-h-0 w-full flex-1" aria-label="RS rotation">
-        <rect x={x100} y={PAD} width={Math.max(0, W - PAD - x100)} height={Math.max(0, y0 - PAD)} fill="var(--up)" opacity={0.06} />
-        <rect x={PAD} y={PAD} width={Math.max(0, x100 - PAD)} height={Math.max(0, y0 - PAD)} fill="var(--series-focus)" opacity={0.05} />
-        <rect x={PAD} y={y0} width={Math.max(0, x100 - PAD)} height={Math.max(0, H - PAD - y0)} fill="var(--down)" opacity={0.06} />
+      <svg viewBox={`0 0 ${W} ${H}`} className="min-h-0 w-full flex-1" role="group" aria-label="Sector rotation: relative strength vs momentum">
+        <rect x={x100} y={PAD} width={Math.max(0, W - PAD - x100)} height={Math.max(0, y0 - PAD)} fill={QUAD_COLOR.leading} opacity={0.07} />
+        <rect x={PAD} y={PAD} width={Math.max(0, x100 - PAD)} height={Math.max(0, y0 - PAD)} fill={QUAD_COLOR.improving} opacity={0.07} />
+        <rect x={PAD} y={y0} width={Math.max(0, x100 - PAD)} height={Math.max(0, H - PAD - y0)} fill={QUAD_COLOR.lagging} opacity={0.07} />
+        <rect x={x100} y={y0} width={Math.max(0, W - PAD - x100)} height={Math.max(0, H - PAD - y0)} fill={QUAD_COLOR.weakening} opacity={0.07} />
         <line x1={x100} y1={PAD} x2={x100} y2={H - PAD} stroke="var(--border-strong)" />
         <line x1={PAD} y1={y0} x2={W - PAD} y2={y0} stroke="var(--border-strong)" />
-        <text x={W - PAD} y={PAD + 10} textAnchor="end" fill="var(--text-muted)" fontSize="9">
+        <text x={W - PAD} y={PAD + 12} textAnchor="end" fill="var(--text-muted)" fontSize="12" fontWeight="600">
           Leading
         </text>
-        <text x={PAD} y={PAD + 10} fill="var(--text-muted)" fontSize="9">
+        <text x={PAD} y={PAD + 12} fill="var(--text-muted)" fontSize="12" fontWeight="600">
           Improving
         </text>
-        <text x={PAD} y={H - PAD + 12} fill="var(--text-muted)" fontSize="9">
+        <text x={PAD} y={H - PAD + 14} fill="var(--text-muted)" fontSize="12" fontWeight="600">
           Lagging
         </text>
-        <text x={W - PAD} y={H - PAD + 12} textAnchor="end" fill="var(--text-muted)" fontSize="9">
+        <text x={W - PAD} y={H - PAD + 14} textAnchor="end" fill="var(--text-muted)" fontSize="12" fontWeight="600">
           Weakening
         </text>
         {pts.map((p) => {
           const cx = xAt(p.rs_ratio as number);
           const cy = yAt(p.rs_momentum as number);
           const on = hi === p.sector;
-          const lead = p.quadrant === "leading";
+          const color = p.quadrant ? QUAD_COLOR[p.quadrant] : "var(--text-muted)";
+          const flip = cx > W * 0.66;
           return (
-            <a key={p.sector} href={q("/rotation", { sector: p.sector })}>
+            <a
+              key={p.sector}
+              href={q("/rotation", { sector: p.sector })}
+              aria-label={`${p.sector}, ${p.quadrant ? QUADRANT_LABEL[p.quadrant] : "unclassified"}`}
+              onFocus={() => setHi(p.sector)}
+              onBlur={() => setHi(null)}
+            >
               <circle
                 cx={cx}
                 cy={cy}
                 r={on ? 7 : 5}
-                fill={lead ? "var(--up)" : "var(--series-focus)"}
-                opacity={hi && !on ? 0.28 : 0.92}
+                fill={color}
+                stroke="var(--bg-surface)"
+                strokeWidth={1.5}
+                opacity={hi && !on ? 0.3 : 1}
                 onPointerEnter={() => setHi(p.sector)}
                 onPointerLeave={() => setHi(null)}
               />
-              {(on || pts.length <= 12) && (
+              {(on || placed.has(p.sector)) && (
                 <text
-                  x={cx + 8}
-                  y={cy + 3}
-                  fill="var(--text-primary)"
-                  fontSize="9"
+                  x={on && !placed.has(p.sector) ? (flip ? cx - 9 : cx + 9) : placed.get(p.sector)!.x}
+                  y={cy + 4}
+                  textAnchor={on && !placed.has(p.sector) ? (flip ? "end" : "start") : placed.get(p.sector)!.anchor}
+                  fill={on ? "var(--text-primary)" : "var(--text-secondary)"}
+                  fontSize="12"
+                  fontWeight={on ? 600 : 500}
                   pointerEvents="none"
                 >
-                  {p.sector}
+                  {on ? p.sector : placed.get(p.sector)!.text}
                 </text>
               )}
             </a>
@@ -121,6 +160,15 @@ export function RotationScatter({ rows }: { rows: SectorRotation[] }) {
     </div>
   );
 }
+
+/** One meaning per colour: gain/loss hues for leading/lagging, accent for
+ * improving (turning up), warning amber for weakening (rolling over). */
+const QUAD_COLOR: Record<string, string> = {
+  leading: "var(--up)",
+  improving: "var(--accent)",
+  weakening: "var(--warning)",
+  lagging: "var(--down)",
+};
 
 export function FlowArea({ series, field }: { series: FiiDay[]; field: "fii_net_cr" | "dii_net_cr" }) {
   const vals = series.map((d) => (d[field] != null ? parseFloat(d[field] as string) : 0));
@@ -153,7 +201,7 @@ export function FlowArea({ series, field }: { series: FiiDay[]; field: "fii_net_
 
   return (
     <div>
-      <div className="flex items-baseline justify-between font-data text-[10px] text-muted">
+      <div className="flex items-baseline justify-between font-data text-xs text-muted">
         <span>{series[i] ? fmtDateShort(series[i].trade_date) : ""}</span>
         <span className={up ? "text-up" : "text-down"}>
           {last >= 0 ? "+" : ""}

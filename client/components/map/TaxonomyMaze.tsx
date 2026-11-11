@@ -3,20 +3,9 @@
 import { useMemo, useState } from "react";
 import type { TaxonomyMacro, TaxonomySector } from "@/lib/api";
 
-const MACRO_COLORS = [
-  "#2962ff",
-  "#0d9488",
-  "#e11d48",
-  "#ea580c",
-  "#7c3aed",
-  "#059669",
-  "#0284c7",
-  "#be123c",
-  "#c2410c",
-  "#16a34a",
-  "#334155",
-  "#64748b",
-];
+// Category palette only — never --up/--down, which mean gain/loss everywhere else.
+// Ten distinct hues, so the 12 macro groups repeat at most twice.
+const MACRO_COLORS = Array.from({ length: 10 }, (_, i) => `var(--cat-${i + 1})`);
 
 type FlatSector = TaxonomySector & { macro: string; color: string; index: number };
 
@@ -75,7 +64,7 @@ export function TaxonomyMaze({
   const focus = sectors.find((s) => s.name === focusName) ?? null;
 
   return (
-    <div className="rounded-lg border border-border bg-surface shadow-sm">
+    <div className="ui-surface">
       <div className="grid items-center gap-2 sm:grid-cols-[minmax(0,420px)_1fr]">
         <svg
           viewBox={`0 0 ${size} ${size}`}
@@ -95,9 +84,18 @@ export function TaxonomyMaze({
                 fill={s.color}
                 fillOpacity={dim ? 0.22 : isOn ? 1 : 0.85}
                 className="cursor-pointer transition-[fill-opacity] duration-150"
+                role="button"
+                tabIndex={0}
+                aria-label={`${s.name}, ${s.macro}, ${s.basic_count} industries`}
                 onMouseEnter={() => setHover(s.name)}
                 onMouseLeave={() => setHover(null)}
                 onClick={() => onSelect(selected === s.name ? null : s.name)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelect(selected === s.name ? null : s.name);
+                  }
+                }}
               >
                 <title>
                   {s.name} · {s.macro} · {s.basic_count} industries
@@ -105,12 +103,12 @@ export function TaxonomyMaze({
               </path>
             );
           })}
-          <circle cx={cx} cy={cy} r={rInner - 2} fill="#ffffff" />
+          <circle cx={cx} cy={cy} r={rInner - 2} fill="var(--bg-surface)" />
           <text
             x={cx}
             y={cy - (focus ? 10 : 2)}
             textAnchor="middle"
-            fill="#131722"
+            fill="var(--text-primary)"
             fontSize={focus ? 12 : 14}
             fontWeight={700}
             fontFamily="var(--font-body), system-ui, sans-serif"
@@ -122,7 +120,7 @@ export function TaxonomyMaze({
               x={cx}
               y={cy + 14}
               textAnchor="middle"
-              fill="#787b86"
+              fill="var(--text-muted)"
               fontSize={11}
               fontFamily="var(--font-data), monospace"
             >
@@ -132,7 +130,7 @@ export function TaxonomyMaze({
         </svg>
 
         <div className="border-t border-border p-4 sm:border-t-0 sm:border-l">
-          <p className="mb-3 text-xs font-medium uppercase tracking-wide text-secondary">
+          <p className="mb-3 text-xs font-medium text-secondary">
             Macros (color groups)
           </p>
           <ul className="grid gap-2 sm:grid-cols-2">
@@ -150,7 +148,7 @@ export function TaxonomyMaze({
             ))}
           </ul>
           <p className="mt-4 text-sm text-secondary">
-            Click a wedge — industries open in the list on the right (readable names, not tiny SVG text).
+            Pick a wedge or a sector in the list to see its industries.
           </p>
         </div>
       </div>

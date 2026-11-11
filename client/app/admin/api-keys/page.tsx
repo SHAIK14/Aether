@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { AppShell } from "@/components/shell/AppShell";
+import { Badge, Button, Feedback, Field, Surface } from "@/components/ui/primitives";
 import { api, type ApiKey } from "@/lib/api";
 
 /** Clerk-gated (middleware.ts protects /admin/*) + admin-allowlist-gated on
@@ -71,62 +72,62 @@ export default function ApiKeysPage() {
       </div>
 
       {justCreated && (
-        <div className="mb-4 rounded-xl border border-border bg-surface p-3">
-          <p className="text-[12px] font-semibold text-up">Key created — copy it now, it won't be shown again.</p>
+        <Feedback className="mb-4" title="Key created — copy it now">
+          <p className="text-[12px] text-secondary">It won&apos;t be shown again.</p>
           <div className="mt-2 flex items-center gap-2">
             <code className="flex-1 overflow-x-auto rounded-md bg-page px-2.5 py-2 font-data text-[12px]">
               {justCreated}
             </code>
-            <button
+            <Button
               type="button"
-              className="rounded-md border border-border px-2.5 py-2 text-[11px] font-semibold"
+              className="rounded-md border border-border px-2.5 py-2 text-xs font-semibold"
               onClick={() => navigator.clipboard.writeText(justCreated)}
             >
               Copy
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="rounded-md border border-border px-2.5 py-2 text-[11px] text-muted"
+              className="rounded-md border border-border px-2.5 py-2 text-xs text-muted"
               onClick={() => setJustCreated(null)}
             >
               Dismiss
-            </button>
+            </Button>
           </div>
-        </div>
+        </Feedback>
       )}
 
-      <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl border border-border bg-surface p-3">
+      <Surface className="mb-4 flex flex-wrap items-end gap-2 p-3">
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] uppercase text-muted">Label</label>
-          <input
+          <label className="text-xs text-muted">Label</label>
+          <Field
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="e.g. mcp-server, scanner-script"
-            className="rounded-md border border-border bg-page px-2.5 py-2 font-data text-[12px]"
+            className="font-data text-[12px]"
           />
         </div>
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] uppercase text-muted">Rate limit / min</label>
-          <input
+          <label className="text-xs text-muted">Rate limit / min</label>
+          <Field
             type="number"
             value={rateLimit}
             onChange={(e) => setRateLimit(Number(e.target.value) || 60)}
-            className="w-24 rounded-md border border-border bg-page px-2.5 py-2 font-data text-[12px]"
+            className="w-24 font-data text-[12px]"
           />
         </div>
-        <button
+        <Button
           type="button"
           disabled={busy || !label.trim()}
           onClick={create}
-          className="rounded-md bg-accent px-3 py-2 text-[12px] font-semibold text-accent-ink disabled:opacity-50"
+          variant="primary"
         >
           Create key
-        </button>
-      </div>
+        </Button>
+      </Surface>
 
-      {error && <p className="mb-3 text-sm text-down">{error}</p>}
+      {error && <Feedback tone="error" className="mb-3">{error}</Feedback>}
 
-      <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+      <div className="overflow-hidden ui-surface">
         <table className="data-table">
           <thead>
             <tr>
@@ -149,9 +150,9 @@ export default function ApiKeysPage() {
                 <td className="text-secondary">{fmt(k.last_used_at)}</td>
                 <td>
                   {k.revoked_at ? (
-                    <span className="text-down">Revoked</span>
+                    <Badge tone="down">Revoked</Badge>
                   ) : (
-                    <span className="text-up">Active</span>
+                    <Badge tone="up">Active</Badge>
                   )}
                 </td>
                 <td className="text-right">
@@ -161,7 +162,7 @@ export default function ApiKeysPage() {
                         <button
                           type="button"
                           onClick={() => revoke(k.id)}
-                          className="rounded-md border border-down bg-down/10 px-2 py-1 text-[11px] font-semibold text-down"
+                          className="rounded-md border border-down bg-down/10 px-2 py-1 text-xs font-semibold text-down"
                           autoFocus
                         >
                           Confirm revoke
@@ -169,7 +170,7 @@ export default function ApiKeysPage() {
                         <button
                           type="button"
                           onClick={() => setConfirmingId(null)}
-                          className="rounded-md border border-border px-2 py-1 text-[11px] text-muted"
+                          className="rounded-md border border-border px-2 py-1 text-xs text-muted"
                         >
                           Cancel
                         </button>
@@ -178,7 +179,7 @@ export default function ApiKeysPage() {
                       <button
                         type="button"
                         onClick={() => setConfirmingId(k.id)}
-                        className="rounded-md border border-border px-2 py-1 text-[11px] text-down"
+                        className="rounded-md border border-border px-2 py-1 text-xs text-down"
                       >
                         Revoke
                       </button>

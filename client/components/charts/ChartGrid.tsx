@@ -178,7 +178,7 @@ export function ChartGrid({
               key={r.sessions}
               type="button"
               onClick={() => updateSettings({ ...settings, defaultSessions: r.sessions })}
-              className={`px-2 py-1 font-data text-[11px] font-semibold ${pill(settings.defaultSessions === r.sessions)}`}
+              className={`px-2 py-1 font-data text-xs font-semibold ${pill(settings.defaultSessions === r.sessions)}`}
               style={settings.defaultSessions === r.sessions ? undefined : { color: "var(--text-secondary)" }}
             >
               {r.label}
@@ -223,7 +223,7 @@ export function ChartGrid({
             value={compareInput}
             onChange={(e) => setCompareInput(e.target.value)}
             placeholder="Compare…"
-            className="w-24 rounded-md border border-border bg-page px-1.5 py-1 font-data text-[11px] text-primary placeholder:text-muted"
+            className="w-24 rounded-md border border-border bg-page px-1.5 py-1 font-data text-xs text-primary placeholder:text-muted"
           />
           {compareSymbol ? (
             <button
@@ -232,7 +232,7 @@ export function ChartGrid({
                 setCompareSymbol(null);
                 setCompareInput("");
               }}
-              className="text-[11px] font-semibold text-secondary hover:text-primary"
+              className="text-xs font-semibold text-secondary hover:text-primary"
             >
               Clear
             </button>
@@ -244,7 +244,7 @@ export function ChartGrid({
             <button type="button" onClick={goPrev} disabled={from <= 1} className={pagerBtn}>
               ‹ Prev
             </button>
-            <span className="font-data text-[11px] text-muted">
+            <span className="font-data text-xs text-muted">
               {from}-{to} of {items.length}
             </span>
             <button type="button" onClick={goNext} disabled={to >= items.length} className={pagerBtn}>
@@ -253,7 +253,7 @@ export function ChartGrid({
           </span>
         )}
         {!fullscreen && items.length > 0 && (
-          <span className="font-data text-[11px] text-muted">{items.length} charts</span>
+          <span className="font-data text-xs text-muted">{items.length} charts</span>
         )}
       </div>
       <div className="flex items-center gap-1.5">
@@ -267,7 +267,7 @@ export function ChartGrid({
                 title={l.title}
                 aria-label={l.title}
                 onClick={() => setCols(l.count)}
-                className={`flex min-w-8 items-center justify-center px-2 py-1.5 font-data text-[11px] font-semibold ${pill(cols === l.count)}`}
+                className={`flex min-w-8 items-center justify-center px-2 py-1.5 font-data text-xs font-semibold ${pill(cols === l.count)}`}
                 style={cols === l.count ? undefined : { color: "var(--text-secondary)" }}
               >
                 <Icon />

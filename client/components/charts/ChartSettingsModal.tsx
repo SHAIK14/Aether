@@ -17,6 +17,7 @@ import {
   type IndicatorType,
 } from "@/components/charts/indicatorInstances";
 import { IndicatorSettingsModal } from "@/components/charts/IndicatorSettingsModal";
+import { chartPalette, MARKER_CSS } from "@/components/charts/chartTheme";
 import { loadLayouts, newLayoutId, saveLayouts, type ChartLayout } from "@/components/charts/chartLayouts";
 
 const TABS = [
@@ -38,15 +39,15 @@ const RANGE_OPTIONS = [
   { sessions: 252, label: "1Y" },
   { sessions: 756, label: "3Y" },
 ];
-const PALETTE = ["#2f6fed", "#7a828c", "#0f8a6b", "#c9a227", "#b23fd1", "#e08a1a", "#3fa9d1", "#d1477a"];
+const PALETTE = ["#6b6cf0", "#8a91a8", "#13a37a", "#e0a020", "#a855f7", "#ea7a1c", "#2fa6d8", "#e04f78"];
 const ALL_STUDY: IndicatorType[] = ["pocketPivotVolume", "alphaOutperform", "epsTable", "rsi", "macd", "bollinger"];
 
 const MARKER_ROWS: { key: keyof ChartSettings; label: string; hint: string; color: string }[] = [
-  { key: "markerPocketPivot", label: "Pocket Pivot", hint: "Up-day volume beats the last N down-days", color: "#7a5cff" },
-  { key: "markerGapUp", label: "Buyable Gap-Up", hint: "Gap ≥0.75× ATR14, holds the gap", color: "#e08a1a" },
+  { key: "markerPocketPivot", label: "Pocket Pivot", hint: "Up-day volume beats the last N down-days", color: MARKER_CSS.pocketPivot },
+  { key: "markerGapUp", label: "Buyable Gap-Up", hint: "Gap ≥0.75× ATR14, holds the gap", color: MARKER_CSS.gapUp },
   { key: "markerStage2", label: "Stage 1→2 breakout", hint: "Crossed SMA50/150/200 on volume", color: "var(--up)" },
-  { key: "markerEarnings", label: "Earnings", hint: "NSE broadcast date", color: "#2f6fed" },
-  { key: "markerCorpAction", label: "Splits / bonus / rights / div", hint: "Informational — prices already adjusted", color: "#8a8f98" },
+  { key: "markerEarnings", label: "Earnings", hint: "NSE broadcast date", color: MARKER_CSS.earnings },
+  { key: "markerCorpAction", label: "Splits / bonus / rights / div", hint: "Informational — prices already adjusted", color: MARKER_CSS.corpAction },
 ];
 
 function ColorField({
@@ -73,7 +74,7 @@ function ColorField({
           className="h-7 w-9 cursor-pointer rounded border border-border bg-transparent"
         />
         {value ? (
-          <button type="button" onClick={onReset} className="text-[11px] text-muted hover:text-primary">
+          <button type="button" onClick={onReset} className="text-xs text-muted hover:text-primary">
             Reset
           </button>
         ) : null}
@@ -98,7 +99,7 @@ function CheckRow({
       <input type="checkbox" className="mt-0.5" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>
         <span className="block text-[13px] font-medium">{label}</span>
-        {hint ? <span className="block text-[11px] text-muted">{hint}</span> : null}
+        {hint ? <span className="block text-xs text-muted">{hint}</span> : null}
       </span>
     </label>
   );
@@ -122,6 +123,8 @@ export function ChartSettingsModal({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<TabId>(initialTab);
+  // Read when the modal renders so reset previews match the active theme.
+  const pal = chartPalette();
   const [layouts, setLayouts] = useState<ChartLayout[]>([]);
   const [layoutName, setLayoutName] = useState("");
   const [editId, setEditId] = useState<string | null>(focusInstanceId);
@@ -157,7 +160,6 @@ export function ChartSettingsModal({
     const first = panelRef.current?.querySelector<HTMLElement>(focusableSelector);
     (first ?? panelRef.current)?.focus();
     return () => previouslyFocused?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -177,7 +179,6 @@ export function ChartSettingsModal({
     };
     document.addEventListener("keydown", onKeydown);
     return () => document.removeEventListener("keydown", onKeydown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function patch<K extends keyof ChartSettings>(key: K, value: ChartSettings[K]) {
@@ -196,7 +197,7 @@ export function ChartSettingsModal({
   const editing = instances.find((i) => i.id === editId) ?? null;
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[1000] flex items-end justify-center bg-[var(--overlay)] p-0 sm:items-center sm:p-4" onClick={onClose}>
       <div
         ref={panelRef}
         role="dialog"
@@ -276,7 +277,7 @@ export function ChartSettingsModal({
                     ))}
                   </span>
                 </div>
-                <p className="text-[11px] text-muted">EOD only — one bar per session. No 1m / 5m / hourly feed.</p>
+                <p className="text-xs text-muted">EOD only — one bar per session. No 1m / 5m / hourly feed.</p>
               </div>
             )}
 
@@ -312,7 +313,7 @@ export function ChartSettingsModal({
                     <option value="indexed100">Indexed to 100</option>
                   </select>
                 </label>
-                <p className="mb-2 text-[11px] text-muted">Volume pane always stays linear (zero baseline).</p>
+                <p className="mb-2 text-xs text-muted">Volume pane always stays linear (zero baseline).</p>
                 <CheckRow
                   checked={settings.invertScale}
                   onChange={(v) => patch("invertScale", v)}
@@ -340,7 +341,7 @@ export function ChartSettingsModal({
                     value={settings.rightOffset}
                     onChange={(e) => patch("rightOffset", parseInt(e.target.value, 10))}
                   />
-                  <span className="text-[11px] text-muted">Empty bars after the last candle.</span>
+                  <span className="text-xs text-muted">Empty bars after the last candle.</span>
                 </label>
               </div>
             )}
@@ -361,7 +362,7 @@ export function ChartSettingsModal({
               <div className="flex flex-col gap-4 lg:flex-row">
                 <div className="min-w-0 flex-1">
                   <div className="mb-2 flex items-center justify-between">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Moving averages</p>
+                    <p className="text-xs font-semibold text-muted">Moving averages</p>
                     <button
                       type="button"
                       onClick={() =>
@@ -376,7 +377,7 @@ export function ChartSettingsModal({
                           },
                         ])
                       }
-                      className="is-cta-charcoal rounded-md px-2 py-1 text-[11px] font-semibold"
+                      className="is-cta-charcoal rounded-md px-2 py-1 text-xs font-semibold"
                     >
                       + MA
                     </button>
@@ -409,7 +410,7 @@ export function ChartSettingsModal({
                           onChange={(e) => updateMa(ind.id, { color: e.target.value })}
                           className="h-6 w-8 cursor-pointer rounded border border-border"
                         />
-                        <button type="button" onClick={() => patch("indicators", settings.indicators.filter((x) => x.id !== ind.id))} className="ml-auto text-[11px] text-muted hover:text-down">
+                        <button type="button" onClick={() => patch("indicators", settings.indicators.filter((x) => x.id !== ind.id))} className="ml-auto text-xs text-muted hover:text-down">
                           Remove
                         </button>
                       </div>
@@ -417,7 +418,7 @@ export function ChartSettingsModal({
                   </div>
 
                   <div className="mt-4 mb-2" ref={studiesRef}>
-                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted">Studies</p>
+                    <p className="mb-2 text-xs font-semibold text-muted">Studies</p>
                     <button
                       type="button"
                       onClick={() => setStudiesOpen((v) => !v)}
@@ -431,7 +432,7 @@ export function ChartSettingsModal({
                               .join(", ")
                           : "None selected"}
                       </span>
-                      <span className="text-[11px] text-muted">{studiesOpen ? "▴" : "▾"}</span>
+                      <span className="text-xs text-muted">{studiesOpen ? "▴" : "▾"}</span>
                     </button>
                     {studiesOpen && (
                       <div className="mt-1 rounded-lg border border-border bg-surface p-1 shadow-lg">
@@ -503,7 +504,7 @@ export function ChartSettingsModal({
                         <span className="inline-block h-2 w-2 rounded-full" style={{ background: row.color }} />
                         {row.label}
                       </span>
-                      <span className="block text-[11px] text-muted">{row.hint}</span>
+                      <span className="block text-xs text-muted">{row.hint}</span>
                     </span>
                   </label>
                 ))}
@@ -513,21 +514,21 @@ export function ChartSettingsModal({
             {tab === "colors" && (
               <div className="grid max-w-xl gap-4 sm:grid-cols-2">
                 <div>
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Body</p>
-                  <ColorField label="Up" value={settings.upColor} fallback="#0f8a4b" onChange={(v) => patch("upColor", v)} onReset={() => patch("upColor", "")} />
-                  <ColorField label="Down" value={settings.downColor} fallback="#c9143a" onChange={(v) => patch("downColor", v)} onReset={() => patch("downColor", "")} />
-                  <p className="mt-2 mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Border</p>
-                  <ColorField label="Up" value={settings.borderUpColor} fallback={settings.upColor || "#0f8a4b"} onChange={(v) => patch("borderUpColor", v)} onReset={() => patch("borderUpColor", "")} />
-                  <ColorField label="Down" value={settings.borderDownColor} fallback={settings.downColor || "#c9143a"} onChange={(v) => patch("borderDownColor", v)} onReset={() => patch("borderDownColor", "")} />
-                  <p className="mt-2 mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Wick</p>
-                  <ColorField label="Up" value={settings.wickUpColor} fallback={settings.upColor || "#0f8a4b"} onChange={(v) => patch("wickUpColor", v)} onReset={() => patch("wickUpColor", "")} />
-                  <ColorField label="Down" value={settings.wickDownColor} fallback={settings.downColor || "#c9143a"} onChange={(v) => patch("wickDownColor", v)} onReset={() => patch("wickDownColor", "")} />
+                  <p className="mb-1 text-xs font-semibold text-muted">Body</p>
+                  <ColorField label="Up" value={settings.upColor} fallback={pal.up} onChange={(v) => patch("upColor", v)} onReset={() => patch("upColor", "")} />
+                  <ColorField label="Down" value={settings.downColor} fallback={pal.down} onChange={(v) => patch("downColor", v)} onReset={() => patch("downColor", "")} />
+                  <p className="mt-2 mb-1 text-xs font-semibold text-muted">Border</p>
+                  <ColorField label="Up" value={settings.borderUpColor} fallback={settings.upColor || pal.up} onChange={(v) => patch("borderUpColor", v)} onReset={() => patch("borderUpColor", "")} />
+                  <ColorField label="Down" value={settings.borderDownColor} fallback={settings.downColor || pal.down} onChange={(v) => patch("borderDownColor", v)} onReset={() => patch("borderDownColor", "")} />
+                  <p className="mt-2 mb-1 text-xs font-semibold text-muted">Wick</p>
+                  <ColorField label="Up" value={settings.wickUpColor} fallback={settings.upColor || pal.up} onChange={(v) => patch("wickUpColor", v)} onReset={() => patch("wickUpColor", "")} />
+                  <ColorField label="Down" value={settings.wickDownColor} fallback={settings.downColor || pal.down} onChange={(v) => patch("wickDownColor", v)} onReset={() => patch("wickDownColor", "")} />
                 </div>
                 <div>
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Volume</p>
-                  <ColorField label="Up" value={settings.volumeUpColor} fallback={settings.upColor || "#0f8a4b"} onChange={(v) => patch("volumeUpColor", v)} onReset={() => patch("volumeUpColor", "")} />
-                  <ColorField label="Down" value={settings.volumeDownColor} fallback={settings.downColor || "#c9143a"} onChange={(v) => patch("volumeDownColor", v)} onReset={() => patch("volumeDownColor", "")} />
-                  <p className="mt-3 text-[11px] text-muted">Empty uses theme --up / --down (follows Light / Dark).</p>
+                  <p className="mb-1 text-xs font-semibold text-muted">Volume</p>
+                  <ColorField label="Up" value={settings.volumeUpColor} fallback={settings.upColor || pal.up} onChange={(v) => patch("volumeUpColor", v)} onReset={() => patch("volumeUpColor", "")} />
+                  <ColorField label="Down" value={settings.volumeDownColor} fallback={settings.downColor || pal.down} onChange={(v) => patch("volumeDownColor", v)} onReset={() => patch("volumeDownColor", "")} />
+                  <p className="mt-3 text-xs text-muted">Empty uses theme --up / --down (follows Light / Dark).</p>
                 </div>
               </div>
             )}
@@ -568,9 +569,9 @@ export function ChartSettingsModal({
               value={layoutName}
               onChange={(e) => setLayoutName(e.target.value)}
               placeholder="Save as…"
-              className="w-28 rounded-md border border-border bg-page px-2 py-1 font-data text-[11px] sm:w-36"
+              className="w-28 rounded-md border border-border bg-page px-2 py-1 font-data text-xs sm:w-36"
             />
-            <button type="submit" className="text-[11px] font-semibold text-secondary hover:text-primary">
+            <button type="submit" className="text-xs font-semibold text-secondary hover:text-primary">
               Save
             </button>
           </form>

@@ -98,7 +98,7 @@ export default function ExploreAtlasPage() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Filter sector / industry…"
-          className="w-full max-w-xs rounded-lg border border-border bg-surface px-3 py-2 text-sm text-primary sm:w-72"
+          className="ui-field w-full max-w-xs text-sm sm:w-72"
         />
       </div>
 
@@ -115,14 +115,14 @@ export default function ExploreAtlasPage() {
           <TaxonomyMaze tree={data.tree} selected={selected} onSelect={setSelected} />
 
           <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-            <aside className="overflow-hidden rounded-xl border border-border bg-surface">
+            <aside className="ui-surface overflow-hidden">
               <div className="border-b border-border bg-hover px-4 py-2.5">
                 <h2 className="text-sm font-semibold text-primary">Sectors</h2>
               </div>
               <div className="max-h-[70vh] overflow-y-auto p-2">
                 {listTree.map((macro) => (
                   <div key={macro.code} className="mb-3">
-                    <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                    <p className="px-2 py-1 text-xs font-semibold text-secondary">
                       {macro.name}
                     </p>
                     <ul>
@@ -139,7 +139,7 @@ export default function ExploreAtlasPage() {
                             >
                               <span
                                 className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                style={{ background: colors.get(s.name) ?? "#94a3b8" }}
+                                style={{ background: colors.get(s.name) ?? "var(--series-bench)" }}
                               />
                               <span className="flex-1">{s.name}</span>
                               <span className="font-data text-xs text-secondary">{s.basic_count}</span>
@@ -153,7 +153,7 @@ export default function ExploreAtlasPage() {
               </div>
             </aside>
 
-            <section className="overflow-hidden rounded-xl border border-border bg-surface">
+            <section className="ui-surface overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-hover px-4 py-2.5">
                 <div>
                   <h2 className="text-base font-semibold text-primary">

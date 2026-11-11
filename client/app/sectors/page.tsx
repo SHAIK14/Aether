@@ -3,19 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { DeskLoader } from "@/components/ui/DeskLoader";
+import { Feedback, SegmentedControl, Surface } from "@/components/ui/primitives";
 import { api, type SectorOverviewResponse, type SectorOverviewRow } from "@/lib/api";
 import { deskParam } from "@/lib/deskQuery";
 import { changeClass } from "@/lib/format";
 
 const LEVEL_LABEL: Record<string, string> = { sector: "Sector", industry: "Industry" };
 const LEVEL_LABEL_PLURAL: Record<string, string> = { sector: "sectors", industry: "industries" };
-
-function pillStyle(on: boolean) {
-  return {
-    background: on ? "var(--accent)" : "transparent",
-    color: on ? "var(--accent-ink)" : "rgba(255,255,255,0.72)",
-  };
-}
 
 function n(v: string | null, d = 1): string {
   if (v == null) return "—";
@@ -96,64 +90,63 @@ export default function SectorIndicesPage() {
 
   return (
     <AppShell dense>
-      <div
-        className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5"
-        style={{ background: "var(--charcoal)", color: "#fff" }}
-      >
+      <Surface className="flex flex-wrap items-center gap-2 px-3 py-2.5">
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">
-            Sector Indices
-          </div>
-          <div className="font-data text-[12px] text-accent">Breadth · Conviction Score · Turnover</div>
+          <h1 className="text-base font-semibold text-primary">Sector indices</h1>
+          <p className="text-xs text-muted">Breadth, conviction score and turnover by sector</p>
         </div>
 
-        <div className="flex overflow-hidden rounded-md border border-white/15">
+        <SegmentedControl label="Taxonomy level">
           {["sector", "industry"].map((lvl) => (
             <button
               key={lvl}
               type="button"
-              className="px-2.5 py-1.5 font-data text-[11px] font-semibold"
-              style={pillStyle(level === lvl)}
+              className={level === lvl ? "is-nav-active font-data" : "font-data"}
+              aria-pressed={level === lvl}
               onClick={() => setLevel(lvl)}
             >
               {LEVEL_LABEL[lvl]}
             </button>
           ))}
-        </div>
+        </SegmentedControl>
 
         <div
           className="relative ml-auto"
           onMouseEnter={() => setMethodHover(true)}
           onMouseLeave={() => setMethodHover(false)}
         >
-          <span className="cursor-help rounded-md border border-white/15 px-2.5 py-1.5 font-data text-[11px] font-semibold text-white/72">
+          <button
+            type="button"
+            onClick={() => setMethodHover((value) => !value)}
+            aria-expanded={methodHover}
+            className="ui-button font-data text-xs font-semibold"
+          >
             ? What&apos;s Score
-          </span>
+          </button>
           {methodHover && data?.methodology && (
             <div
-              className="absolute right-0 top-[calc(100%+6px)] z-10 w-80 rounded-lg border border-white/15 p-3 text-[11px] leading-relaxed shadow-lg"
-              style={{ background: "var(--charcoal)", color: "rgba(255,255,255,0.85)" }}
+              className="ui-panel absolute right-0 top-[calc(100%+6px)] z-10 w-80 max-w-[calc(100vw-2rem)] p-3 text-xs leading-relaxed text-secondary shadow-lg"
             >
               {data.methodology}
             </div>
           )}
         </div>
 
-        <span className="font-data text-[11px] text-white/45">
+        <span className="font-data text-xs text-muted">
           {data?.asof ? `As of ${data.asof}` : "—"} · {rows.length} {LEVEL_LABEL_PLURAL[level]}
         </span>
-      </div>
+      </Surface>
 
-      {error && <p className="mt-2 text-sm text-down">{error}</p>}
+      {error && <Feedback tone="error" className="mt-2">{error}</Feedback>}
 
       {loading && (
-        <div className="mt-6 rounded-xl border border-border bg-surface py-16">
+        <div className="mt-6 ui-surface py-16">
           <DeskLoader label="Loading sector indices" variant="inline" className="justify-center" />
         </div>
       )}
 
       {!loading && rows.length > 0 && (
-        <section className="mt-3 overflow-hidden rounded-xl border border-border bg-surface">
+        <section className="mt-3 overflow-hidden ui-surface">
           <div className="overflow-x-auto">
             <table className="desk-table">
               <thead>
@@ -192,16 +185,21 @@ export default function SectorIndicesPage() {
                       ref={on ? focusRef : undefined}
                       className={on ? "selected" : undefined}
                     >
-                      <td className="max-w-40 truncate font-medium">
-                        {r.sector}
-                        {accel && (
-                          <span
-                            className="ml-1.5 rounded px-1 py-0.5 font-data text-[9px] font-semibold text-up"
-                            title="5D conviction rate exceeds the 22D rate — recent activity is accelerating vs the trailing-month baseline"
-                          >
-                            ▲ accel
-                          </span>
-                        )}
+                      <td className="min-w-[180px] max-w-[220px] font-medium">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="min-w-0 truncate" title={r.sector}>{r.sector}</span>
+                          {accel && (
+                            // Small accent arrow, not a gain-green badge: "accelerating activity" is not a price gain,
+                            // and a full badge on 21 of 22 rows drowned the table.
+                            <span
+                              className="shrink-0 text-accent"
+                              title="Accelerating: 5D conviction rate exceeds the 22D rate"
+                              aria-label="accelerating"
+                            >
+                              ↗
+                            </span>
+                          )}
+                        </span>
                       </td>
                       <td className="num font-data text-muted">{r.member_count}</td>
                       <td className="num font-data font-semibold">{n(r.close, 1)}</td>

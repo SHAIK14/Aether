@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1027,6 +1027,15 @@ class SqlAlchemyDailyPriceRepository:
         if not rows:
             return 0
         stmt = insert(DailyPriceModel).values(rows)
+        changed = or_(
+            DailyPriceModel.open.is_distinct_from(stmt.excluded.open),
+            DailyPriceModel.high.is_distinct_from(stmt.excluded.high),
+            DailyPriceModel.low.is_distinct_from(stmt.excluded.low),
+            DailyPriceModel.close.is_distinct_from(stmt.excluded.close),
+            DailyPriceModel.volume.is_distinct_from(stmt.excluded.volume),
+            DailyPriceModel.prev_close.is_distinct_from(stmt.excluded.prev_close),
+            DailyPriceModel.change_pct.is_distinct_from(stmt.excluded.change_pct),
+        )
         stmt = stmt.on_conflict_do_update(
             constraint="uq_daily_prices_date_symbol",
             set_={
@@ -1038,9 +1047,10 @@ class SqlAlchemyDailyPriceRepository:
                 "prev_close": stmt.excluded.prev_close,
                 "change_pct": stmt.excluded.change_pct,
             },
+            where=changed,
         )
-        await self._session.execute(stmt)
-        return len(rows)
+        result = await self._session.execute(stmt)
+        return result.rowcount or 0
 
 
 class SqlAlchemyDailyMetricsRepository:

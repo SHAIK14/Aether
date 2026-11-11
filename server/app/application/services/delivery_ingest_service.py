@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import BigInteger, Date, Numeric, column, or_, update, values
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.entities import SyncJobType
@@ -48,16 +49,43 @@ class DeliveryIngestService:
                     batch = await asyncio.to_thread(self._client.fetch_day, day)
                     if batch:
                         sessions += 1
-                        for r in batch:
-                            sid = id_map.get(r.symbol)
-                            if sid is None:
-                                continue
-                            result = await self._session.execute(
-                                update(DailyPriceModel)
-                                .where(DailyPriceModel.symbol_id == sid)
-                                .where(DailyPriceModel.trading_date == r.trading_date)
-                                .values(delivery_qty=r.delivery_qty, delivery_pct=r.delivery_pct)
+                        payload = [
+                            (sid, r.trading_date, r.delivery_qty, r.delivery_pct)
+                            for r in batch
+                            if (sid := id_map.get(r.symbol)) is not None
+                        ]
+                        for offset in range(0, len(payload), 1_000):
+                            incoming = (
+                                values(
+                                    column("symbol_id", UUID(as_uuid=True)),
+                                    column("trading_date", Date()),
+                                    column("delivery_qty", BigInteger()),
+                                    column("delivery_pct", Numeric(8, 4)),
+                                    name="incoming_delivery",
+                                )
+                                .data(payload[offset : offset + 1_000])
+                                .alias()
                             )
+                            stmt = (
+                                update(DailyPriceModel)
+                                .values(
+                                    delivery_qty=incoming.c.delivery_qty,
+                                    delivery_pct=incoming.c.delivery_pct,
+                                )
+                                .where(DailyPriceModel.symbol_id == incoming.c.symbol_id)
+                                .where(DailyPriceModel.trading_date == incoming.c.trading_date)
+                                .where(
+                                    or_(
+                                        DailyPriceModel.delivery_qty.is_distinct_from(
+                                            incoming.c.delivery_qty
+                                        ),
+                                        DailyPriceModel.delivery_pct.is_distinct_from(
+                                            incoming.c.delivery_pct
+                                        ),
+                                    )
+                                )
+                            )
+                            result = await self._session.execute(stmt)
                             rows += result.rowcount or 0
                         await self._session.commit()
                 day += timedelta(days=1)

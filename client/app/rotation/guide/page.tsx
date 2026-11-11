@@ -9,7 +9,7 @@ export const metadata = {
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
     <section id={id} className="scroll-mt-20 border-b border-border py-6 first:pt-0 last:border-0">
-      <h2 className="text-[13px] font-semibold uppercase tracking-wide text-primary">{title}</h2>
+      <h2 className="text-[13px] font-semibold text-primary">{title}</h2>
       <div className="mt-3 space-y-3 text-[13px] leading-relaxed text-secondary">{children}</div>
     </section>
   );
@@ -17,9 +17,9 @@ function Section({ id, title, children }: { id: string; title: string; children:
 
 function Quad({ name, axes, meaning }: { name: string; axes: string; meaning: string }) {
   return (
-    <div className="rounded-lg border border-border bg-surface p-3">
-      <div className="font-data text-[11px] font-semibold uppercase tracking-wide text-primary">{name}</div>
-      <div className="mt-1 font-data text-[11px] text-muted">{axes}</div>
+    <div className="ui-panel p-3">
+      <div className="font-data text-xs font-semibold text-primary">{name}</div>
+      <div className="mt-1 font-data text-xs text-muted">{axes}</div>
       <p className="mt-1.5 text-[12px] text-secondary">{meaning}</p>
     </div>
   );
@@ -32,11 +32,11 @@ export default function RotationGuidePage() {
         <div className="flex items-center justify-between">
           <Link
             href="/rotation"
-            className="text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-primary"
+            className="text-xs font-semibold text-muted hover:text-primary"
           >
             ← Back to rotation map
           </Link>
-          <span className="font-data text-[11px] text-muted">Guide</span>
+          <span className="font-data text-xs text-muted">Guide</span>
         </div>
 
         <h1 className="mt-3 text-[24px] font-semibold tracking-tight text-primary">
@@ -230,7 +230,7 @@ export default function RotationGuidePage() {
         <div className="pb-8 pt-2">
           <Link
             href="/rotation"
-            className="inline-block rounded-lg px-4 py-2 text-[12px] font-semibold is-cta-charcoal"
+            className="ui-button inline-flex px-4 py-2 text-[12px] font-semibold"
           >
             Open the rotation map →
           </Link>

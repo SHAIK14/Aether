@@ -136,6 +136,11 @@ class NseInsiderTradingClient:
             intim = _parse_date(row.get("intimDt"))
             if not did or not symbol or not acquirer or intim is None:
                 continue
+            # The endpoint is explicitly filtered by intimation date. NSE
+            # occasionally returns obvious century/year typos in `intimDt`;
+            # accepting them corrupts 90-day insider scans and chart ordering.
+            if intim < from_date or intim > to_date:
+                continue
             out.append(
                 InsiderTrade(
                     disclosure_id=did,

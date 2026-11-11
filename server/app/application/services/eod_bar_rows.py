@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from decimal import Decimal
 from typing import Protocol
-from uuid import UUID, uuid4
+from uuid import UUID
+
+
+# NSE's normal equity price bands are far below this. Prints beyond 100% are
+# stale previous closes, relistings, or corporate-action discontinuities and
+# must not enter movers, breadth, or sector-conviction calculations.
+MAX_CREDIBLE_DAILY_CHANGE_PCT = Decimal("100")
 
 
 class HasDailyBarFields(Protocol):
@@ -28,7 +34,6 @@ def bars_to_price_rows(
     """
     rows: list[dict] = []
     unmatched = 0
-    max_pct = Decimal("9999.9999")
     for bar in bars:
         symbol_id = id_map.get(bar.symbol)
         if symbol_id is None:
@@ -38,13 +43,10 @@ def bars_to_price_rows(
         change_pct: Decimal | None = None
         if prev is not None and prev != 0:
             raw = ((bar.close - prev) / prev * Decimal("100")).quantize(Decimal("0.0001"))
-            if abs(raw) > max_pct:
-                change_pct = max_pct if raw > 0 else -max_pct
-            else:
+            if abs(raw) <= MAX_CREDIBLE_DAILY_CHANGE_PCT:
                 change_pct = raw
         rows.append(
             {
-                "id": uuid4(),
                 "trading_date": bar.trading_date,
                 "symbol_id": symbol_id,
                 "open": bar.open,

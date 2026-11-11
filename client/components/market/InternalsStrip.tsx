@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SparkAd } from "@/components/market/BreadthChart";
+import { StatBlock } from "@/components/ui/primitives";
 import { api, type InternalsResponse } from "@/lib/api";
 
 export function InternalsStrip({
@@ -47,11 +48,11 @@ export function InternalsStrip({
   const sma200 = data?.ma_lines.find((l) => l.id === "sma200");
 
   return (
-    <section className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-surface">
+    <section className="flex h-full flex-col overflow-hidden ui-surface">
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">Internals</h2>
-        <span className="font-data text-[10px] text-muted">Nifty 500 · {data?.asof ?? "—"}</span>
-        <Link href="/breadth" className="ml-auto text-[11px] font-medium text-secondary hover:text-primary">
+        <h2 className="text-xs font-semibold text-secondary">Internals</h2>
+        <span className="font-data text-xs text-muted">Nifty 500 · {data?.asof ?? "—"}</span>
+        <Link href="/breadth" className="ml-auto text-xs font-medium text-secondary hover:text-primary">
           Full desk
         </Link>
       </div>
@@ -70,13 +71,13 @@ export function InternalsStrip({
             <span className="font-data text-[13px] text-secondary">
               {t.adv} <span className="text-muted">/</span> {t.dec}
             </span>
-            <span className="font-data text-[11px] text-muted">
+            <span className="font-data text-xs text-muted">
               NH {t.nh} · NL {t.nl}
             </span>
           </div>
           {data && <SparkAd series={data.series} className="h-12 min-w-0 w-full" />}
           {data && data.series.length > 0 && (
-            <p className="font-data text-[11px] text-muted">
+            <p className="font-data text-xs text-muted">
               {t.net > 0 ? "+" : ""}
               {t.net} net · {data.series.filter((d) => d.net > 0).length} of {data.series.length} sessions
               advancing
@@ -94,13 +95,12 @@ export function InternalsStrip({
             <Num k="NL" v={String(t.nl)} tone="down" />
             {data && <SparkAd series={data.series} className="mb-0.5 h-8 w-36" />}
           </div>
-          <div className="rounded-lg px-3 py-2" style={{ background: "var(--charcoal)", color: "#f5f5f2" }}>
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-white/50">Above SMA200</div>
-            <div className="font-data text-[22px] font-semibold leading-none text-accent">
-              {sma200?.pct != null ? `${sma200.pct}%` : "—"}
-            </div>
-            <div className="mt-1 text-[11px] font-semibold">{data?.ma_read}</div>
-          </div>
+          <StatBlock
+            className="ui-panel"
+            label="Above SMA200"
+            value={sma200?.pct != null ? `${sma200.pct}%` : "—"}
+            detail={data?.ma_read}
+          />
         </div>
       )}
     </section>
@@ -110,7 +110,7 @@ export function InternalsStrip({
 function Num({ k, v, tone, hero }: { k: string; v: string; tone?: "up" | "down"; hero?: boolean }) {
   return (
     <div>
-      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">{k}</div>
+      <div className="text-xs font-semibold text-muted">{k}</div>
       <div
         className={`font-data font-semibold leading-none tabular-nums ${hero ? "text-[24px]" : "text-[18px]"} ${
           tone === "up" ? "text-up" : tone === "down" ? "text-down" : ""

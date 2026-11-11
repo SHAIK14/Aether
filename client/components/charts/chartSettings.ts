@@ -62,13 +62,13 @@ export type ChartSettings = {
   indicators: IndicatorSlot[];
 };
 
-// Non-lime, readable-on-both-themes palette for the starting indicator set --
-// per docs/UI_V3.md's "never paint thin chart strokes with --accent lime on
-// light surfaces" rule. Users can repaint any slot via the color picker.
+// Starting indicator colours: blue / violet / amber read on both canvases and
+// never collide with the gain-green / loss-red candles. Stored as hex because users can repaint any slot
+// and saved layouts keep whatever they picked.
 export const DEFAULT_INDICATORS: IndicatorSlot[] = [
-  { id: "sma50", type: "SMA", length: 50, color: "#2f6fed", visible: true },
-  { id: "sma150", type: "SMA", length: 150, color: "#7a828c", visible: true },
-  { id: "sma200", type: "SMA", length: 200, color: "#0f8a6b", visible: true },
+  { id: "sma50", type: "SMA", length: 50, color: "#3b82f6", visible: true },
+  { id: "sma150", type: "SMA", length: 150, color: "#a855f7", visible: true },
+  { id: "sma200", type: "SMA", length: 200, color: "#d97706", visible: true },
 ];
 
 export const DEFAULT_CHART_SETTINGS: ChartSettings = {

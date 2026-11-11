@@ -89,7 +89,7 @@ export function DeskActions({
   };
 
   const item =
-    "flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] font-semibold text-primary hover:bg-hover disabled:opacity-40";
+    "flex min-h-8 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-primary hover:bg-hover disabled:opacity-40";
 
   return (
     <div
@@ -114,20 +114,20 @@ export function DeskActions({
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-page px-2 py-1 text-[11px] font-semibold text-secondary hover:border-primary hover:text-primary disabled:opacity-40"
+        className="inline-flex min-h-8 items-center gap-1.5 rounded-[9px] border border-border bg-raised px-2.5 py-1 text-xs font-semibold text-secondary transition-colors hover:border-border-strong hover:bg-hover hover:text-primary disabled:opacity-40"
         title="Copy tickers or export CSV"
       >
         <IconTake />
         {!dense && <span>{msg ?? (selCount > 0 ? `Copy / Export · ${selCount}` : "Copy / Export")}</span>}
-        {dense && msg && <span className="font-data text-[10px]">{msg}</span>}
+        {dense && msg && <span className="font-data text-xs">{msg}</span>}
         {dense && !msg && selCount > 0 && (
-          <span className="rounded-full bg-active-mark px-1.5 py-px font-data text-[10px] font-semibold text-white">{selCount}</span>
+          <span className="ui-badge px-1.5 py-px font-data" data-tone="accent">{selCount}</span>
         )}
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-[calc(100%+4px)] z-20 min-w-[9.5rem] overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-lg"
+          className="absolute right-0 top-[calc(100%+6px)] z-20 min-w-[10rem] overflow-hidden rounded-[12px] border border-border bg-surface p-1 shadow-[var(--shadow-popover)]"
         >
           <button
             type="button"
@@ -150,7 +150,7 @@ export function DeskActions({
           </button>
           {tickerBatches(symbols).length > 0 && (
             <>
-              <p className="px-2.5 pb-0.5 pt-1 font-data text-[9px] uppercase tracking-wider text-muted">
+              <p className="px-2.5 pb-0.5 pt-1 font-data text-xs text-muted">
                 Batches of 30 · TradingView free
               </p>
               {tickerBatches(symbols).map((b) => (
@@ -174,7 +174,7 @@ export function DeskActions({
                     <IconCopy />
                     {b.label}
                   </span>
-                  <span className="text-[10px] text-muted">{b.symbols.length}</span>
+                  <span className="text-xs text-muted">{b.symbols.length}</span>
                 </button>
               ))}
               <div className="my-1 border-t border-border" />
@@ -199,7 +199,7 @@ export function DeskActions({
           {selCount > 0 && (
             <>
               <div className="my-1 border-t border-border" />
-              <p className="px-2.5 pb-0.5 pt-1 font-data text-[9px] uppercase tracking-wider text-muted">
+              <p className="px-2.5 pb-0.5 pt-1 font-data text-xs text-muted">
                 Selected · {selCount}
               </p>
               <button
@@ -240,7 +240,7 @@ export function DeskActions({
                     <IconCopy />
                     {b.label}
                   </span>
-                  <span className="text-[10px] text-muted">{b.symbols.length}</span>
+                  <span className="text-xs text-muted">{b.symbols.length}</span>
                 </button>
               ))}
               {onExportSelected && (

@@ -52,6 +52,8 @@ export const SCAN_COLUMNS: ScanColumn[] = [
   { key: "adr", label: "ADR", group: "Liquidity", num: true, sortKey: "adr", default: true, agg: "median", cell: (r) => fx(r.adr, 1) },
   { key: "mcap", label: "Mcap", group: "Liquidity", num: true, sortKey: "mcap", default: true, agg: "sum", cell: (r) => (r.market_cap_cr != null ? Math.round(parseFloat(r.market_cap_cr)).toLocaleString("en-IN") : "—") },
   { key: "deliv", label: "Deliv%", group: "Liquidity", num: true, sortKey: "deliv", default: false, agg: "median", cell: (r) => fx(r.delivery_pct, 1) },
+  { key: "delivAvg", label: "Deliv% ~1M", group: "Liquidity", num: true, sortKey: "delivAvg", default: false, agg: "median", cell: (r) => fx(r.deliv_avg_pct, 1) },
+  { key: "delivRatio", label: "Deliv vs norm", group: "Liquidity", num: true, sortKey: "delivRatio", default: false, agg: "median", cell: (r) => (r.deliv_ratio == null || r.deliv_ratio === "" ? "—" : `${parseFloat(r.deliv_ratio).toFixed(2)}×`) },
   { key: "tv", label: "TV", group: "Liquidity", num: true, sortKey: "tv", default: false, agg: "sum", cell: (r) => fx(r.tv_cr, 1) },
   { key: "acc", label: "A/D", group: "Liquidity", sortKey: "acc", default: false, agg: "none", cell: (r) => r.acc_dis ?? "—" },
   {
@@ -130,6 +132,7 @@ export function aggregate(col: ScanColumn, rows: ScanHit[]): string {
   const raw = (r: ScanHit): number | null => {
     const map: Record<string, unknown> = {
       rs: r.rs_rating, vs52: r.pct_from_52w, rvol: r.rvol, adr: r.adr, deliv: r.delivery_pct,
+      delivAvg: r.deliv_avg_pct, delivRatio: r.deliv_ratio,
       mcap: r.market_cap_cr, tv: r.tv_cr, pe: r.trailing_pe, beta: r.beta, opm: r.opm_pct,
       roe: r.roe, roce: r.roce, chg: r.change_pct, w: r.chg_1w, m: r.chg_1m, m3: r.chg_3m,
       m6: r.chg_6m, sales: r.sales_yoy, pat: r.pat_yoy,

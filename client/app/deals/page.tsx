@@ -4,12 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
-import { api, type DealsResponse } from "@/lib/api";
+import { Badge, Button, Feedback, SegmentedControl, StatBlock, Surface } from "@/components/ui/primitives";
+import { api, apiErrorMessage, type DealsResponse } from "@/lib/api";
 import { downloadCsv } from "@/lib/exportDesk";
+import { useAdminSession } from "@/lib/useAdminSession";
 
 type Kind = "all" | "bulk" | "block";
 
 export default function DealsPage() {
+  const { getToken, isAdmin } = useAdminSession();
   const [kind, setKind] = useState<Kind>("all");
   const [hideHft, setHideHft] = useState(false);
   const [data, setData] = useState<DealsResponse | null>(null);
@@ -34,11 +37,11 @@ export default function DealsPage() {
   const sync = async () => {
     setSyncing(true);
     try {
-      const r = await api.dealsIngest();
+      const r = await api.dealsIngest(await getToken());
       setNote(`Pulled ${r.upserted} new rows · ${r.asof ?? "—"}`);
       await load();
-    } catch {
-      setNote("NSE blocked the pull. Retry from terminal.");
+    } catch (error) {
+      setNote(apiErrorMessage(error, "Sync failed. Retry from the admin scheduler."));
     } finally {
       setSyncing(false);
     }
@@ -52,33 +55,33 @@ export default function DealsPage() {
       <div className="flex flex-col gap-2">
         <header className="flex flex-wrap items-center gap-2">
           <h1 className="text-sm font-semibold">Bulk / block</h1>
-          <div className="flex rounded-md border border-border p-0.5">
+          <SegmentedControl label="Deal type">
             {(["all", "bulk", "block"] as const).map((k) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => setKind(k)}
-                className={`rounded px-2 py-0.5 text-[11px] font-semibold capitalize ${
-                  kind === k ? "is-selected-slab" : ""
-                }`}
-                style={kind === k ? undefined : { color: "var(--text-secondary)" }}
+                className={kind === k ? "is-nav-active capitalize" : "capitalize"}
+                aria-pressed={kind === k}
               >
                 {k}
               </button>
             ))}
-          </div>
-          <label className="flex items-center gap-1.5 text-[11px] text-secondary">
+          </SegmentedControl>
+          <label className="flex items-center gap-1.5 text-xs text-secondary">
             <input type="checkbox" checked={hideHft} onChange={(e) => setHideHft(e.target.checked)} />
             Hide HFT list
           </label>
-          <button
-            type="button"
-            onClick={() => void sync()}
-            disabled={syncing}
-            className="rounded-lg is-cta-charcoal px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50"
-          >
-            {syncing ? "Pulling…" : "Sync NSE"}
-          </button>
+          {isAdmin && (
+            <Button
+              type="button"
+              onClick={() => void sync()}
+              disabled={syncing}
+              variant="primary"
+            >
+              {syncing ? "Pulling…" : "Sync NSE"}
+            </Button>
+          )}
           <DeskActions
             symbols={rows.map((r) => r.symbol)}
             onExport={() =>
@@ -99,24 +102,24 @@ export default function DealsPage() {
               )
             }
           />
-          <span className="ml-auto font-data text-[10px] text-muted">{data?.asof ?? "—"}</span>
+          <span className="ml-auto font-data text-xs text-muted">{data?.asof ?? "—"}</span>
         </header>
 
-        {note && <p className="text-[12px] text-muted">{note}</p>}
-        {error && <p className="text-sm text-down">{error}</p>}
+        {note && <Feedback>{note}</Feedback>}
+        {error && <Feedback tone="error">{error}</Feedback>}
 
         {data && (
-          <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl" style={{ background: "var(--charcoal)" }}>
-            <Stat k="Buy ₹Cr" v={fmtCr(data.buy_cr)} tone="up" />
-            <Stat k="Sell ₹Cr" v={fmtCr(data.sell_cr)} tone="down" />
-            <Stat k="Net ₹Cr" v={fmtCr(data.net_cr)} tone={net >= 0 ? "up" : "down"} />
-          </div>
+          <Surface className="grid grid-cols-1 gap-2 p-2 sm:grid-cols-3">
+            <StatBlock label="Bought ₹Cr" value={fmtCr(data.buy_cr)} />
+            <StatBlock label="Sold ₹Cr" value={fmtCr(data.sell_cr)} />
+            <StatBlock label="Net ₹Cr" value={`${net > 0 ? "+" : ""}${fmtCr(data.net_cr)}`} tone={net >= 0 ? "up" : "down"} />
+          </Surface>
         )}
 
-        <section className="overflow-hidden rounded-xl border border-border bg-surface">
+        <section className="overflow-hidden ui-surface">
           <table className="w-full text-left text-[13px]">
             <thead>
-              <tr className="border-b border-border text-[10px] uppercase tracking-wide text-muted">
+              <tr className="border-b border-border text-xs text-muted">
                 <th className="px-3 py-2">Sym</th>
                 <th className="px-3 py-2">Kind</th>
                 <th className="px-3 py-2">Side</th>
@@ -132,16 +135,17 @@ export default function DealsPage() {
                   <td className="px-3 py-1.5 font-data font-semibold">
                     <StockLink symbol={r.symbol} />
                   </td>
-                  <td className="px-3 py-1.5 text-[11px] uppercase text-muted">{r.kind}</td>
-                  <td className={`px-3 py-1.5 font-data text-[11px] uppercase ${r.side === "buy" ? "text-up" : "text-down"}`}>
-                    {r.side}
+                  <td className="px-3 py-1.5 text-xs capitalize text-secondary">{r.kind}</td>
+                  <td className="px-3 py-1.5">
+                    {/* Label + tint, not colour alone */}
+                    <Badge tone={r.side === "buy" ? "up" : "down"}>{r.side === "buy" ? "Buy" : "Sell"}</Badge>
                   </td>
                   <td className="max-w-[280px] truncate px-3 py-1.5 text-[12px]" title={r.client_name}>
                     {r.client_name}
-                    {r.hft && <span className="ml-1 text-[10px] text-muted">HFT</span>}
+                    {r.hft && <Badge className="ml-1">HFT</Badge>}
                   </td>
                   <td className="px-3 py-1.5 text-right font-data text-[12px]">{r.qty.toLocaleString("en-IN")}</td>
-                  <td className="px-3 py-1.5 text-right font-data text-[12px]">{r.price}</td>
+                  <td className="px-3 py-1.5 text-right font-data text-[12px]">{fmtPrice(r.price)}</td>
                   <td className="px-3 py-1.5 text-right font-data text-[12px]">{fmtCr(r.value_cr)}</td>
                 </tr>
               ))}
@@ -155,28 +159,21 @@ export default function DealsPage() {
             </tbody>
           </table>
         </section>
-        <p className="text-[10px] text-muted">{data?.formula}</p>
+        <p className="text-xs text-muted">{data?.formula}</p>
       </div>
     </AppShell>
   );
+}
+
+/** NSE prints prices to 4 decimals ("671.1000"); show 2 like every other price. */
+function fmtPrice(raw: string | number) {
+  const n = typeof raw === "number" ? raw : parseFloat(raw);
+  if (Number.isNaN(n)) return "—";
+  return n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function fmtCr(raw: string) {
   const n = parseFloat(raw);
   if (Number.isNaN(n)) return "—";
   return n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
-}
-
-function Stat({ k, v, tone }: { k: string; v: string; tone?: "up" | "down" }) {
-  return (
-    <div className="px-3 py-2.5" style={{ background: "var(--charcoal)", color: "#f5f5f2" }}>
-      <div className="text-[10px] font-semibold uppercase tracking-wide text-white/45">{k}</div>
-      <div
-        className="font-data text-[20px] font-semibold leading-none"
-        style={{ color: tone === "up" ? "var(--up)" : tone === "down" ? "var(--down)" : "#f5f5f2" }}
-      >
-        {v}
-      </div>
-    </div>
-  );
 }

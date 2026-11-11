@@ -6,12 +6,14 @@ import { AppShell } from "@/components/shell/AppShell";
 import { ChartGrid } from "@/components/charts/ChartGrid";
 import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { DeskLoader } from "@/components/ui/DeskLoader";
+import { Feedback, SegmentedControl } from "@/components/ui/primitives";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
-import { api, type IndexMember, type IndexTapeRow } from "@/lib/api";
+import { api, apiErrorMessage, type IndexMember, type IndexTapeRow } from "@/lib/api";
 import { deskParam } from "@/lib/deskQuery";
 import { downloadCsv } from "@/lib/exportDesk";
 import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
+import { useAdminSession } from "@/lib/useAdminSession";
 
 type Kind = "all" | "broad" | "sectoral" | "thematic";
 type WindowKey = "1d" | "1w" | "1m" | "3m" | "6m" | "ytd";
@@ -35,6 +37,7 @@ const WINDOW_FIELD: Record<WindowKey, keyof IndexTapeRow> = {
 type SortKey = keyof IndexTapeRow;
 
 export default function IndicesPage() {
+  const { getToken, isAdmin } = useAdminSession();
   const [kind, setKind] = useState<Kind>("broad");
   const [window, setWindow] = useState<WindowKey>("1d");
   const [rows, setRows] = useState<IndexTapeRow[]>([]);
@@ -95,7 +98,10 @@ export default function IndicesPage() {
 
   const chg = (r: IndexTapeRow) => r[WINDOW_FIELD[window]] as string | null;
 
-  const leaders = useMemo(() => rows.filter((r) => num(chg(r)) != null).slice(0, 6), [rows, window]);
+  const leaders = useMemo(
+    () => rows.filter((r) => num(r[WINDOW_FIELD[window]] as string | null) != null).slice(0, 6),
+    [rows, window]
+  );
 
   const sortedRows = useMemo(() => {
     const copy = [...rows];
@@ -129,9 +135,9 @@ export default function IndicesPage() {
   return (
     <AppShell dense>
       <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface px-2 py-1.5 text-[12px]">
-          <span className="px-1 text-[10px] font-semibold uppercase text-muted">Indices</span>
-          <div className="flex rounded-md border border-border p-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 ui-surface px-2 py-1.5 text-[12px]">
+          <h1 className="px-1 text-base font-semibold text-primary">Indices</h1>
+          <SegmentedControl label="Index category">
             {KINDS.map((k) => (
               <button
                 key={k.id}
@@ -140,16 +146,14 @@ export default function IndicesPage() {
                   setKind(k.id);
                   void load(k.id, window);
                 }}
-                className={`rounded px-2.5 py-0.5 text-[11px] font-semibold ${
-                  kind === k.id ? "is-selected-slab" : ""
-                }`}
-                style={kind === k.id ? undefined : { color: "var(--text-secondary)" }}
+                className={kind === k.id ? "is-nav-active" : ""}
+                aria-pressed={kind === k.id}
               >
                 {k.label}
               </button>
             ))}
-          </div>
-          <div className="flex rounded-md border border-border p-0.5">
+          </SegmentedControl>
+          <SegmentedControl label="Performance window">
             {(["1d", "1w", "1m", "3m", "6m", "ytd"] as const).map((w) => (
               <button
                 key={w}
@@ -158,42 +162,42 @@ export default function IndicesPage() {
                   setWindow(w);
                   void load(kind, w);
                 }}
-                className={`rounded px-2 py-0.5 font-data text-[11px] font-semibold uppercase ${
-                  window === w ? "is-selected-slab" : ""
-                }`}
-                style={window === w ? undefined : { color: "var(--text-secondary)" }}
+                className={window === w ? "is-nav-active font-data" : "font-data"}
+                aria-pressed={window === w}
               >
                 {w}
               </button>
             ))}
-          </div>
-          <span className="font-data text-[11px] text-muted">
+          </SegmentedControl>
+          <span className="font-data text-xs text-muted">
             {loading ? "…" : `${rows.length} · ${asof ?? "—"}`}
           </span>
-          <button
-            type="button"
-            disabled={syncing}
-            onClick={async () => {
-              setSyncing(true);
-              setFlash(null);
-              try {
-                const r = await api.indicesIngest({ days: 30 });
-                setFlash(`Synced ${r.sessions} sessions · ${r.closes} closes · ${r.members} members`);
-                await load();
-              } catch {
-                setFlash("Sync failed — NSE archive busy?");
-              } finally {
-                setSyncing(false);
-              }
-            }}
-            className="ml-auto rounded-md border border-border px-2 py-1 text-[11px] font-semibold hover:border-primary hover:text-primary disabled:opacity-40"
-          >
-            {syncing ? "Syncing…" : "Sync NSE"}
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={async () => {
+                setSyncing(true);
+                setFlash(null);
+                try {
+                  const r = await api.indicesIngest(await getToken(), { days: 30 });
+                  setFlash(`Synced ${r.sessions} sessions · ${r.closes} closes · ${r.members} members`);
+                  await load();
+                } catch (error) {
+                  setFlash(apiErrorMessage(error, "Sync failed. Retry from the admin scheduler."));
+                } finally {
+                  setSyncing(false);
+                }
+              }}
+              className="ml-auto rounded-md border border-border px-2 py-1 text-xs font-semibold hover:border-primary hover:text-primary disabled:opacity-40"
+            >
+              {syncing ? "Syncing…" : "Sync NSE"}
+            </button>
+          )}
         </div>
 
-        {error && <p className="rounded-md border border-border px-3 py-2 text-sm text-down">{error}</p>}
-        {flash && <p className="font-data text-[11px] text-secondary">{flash}</p>}
+        {error && <Feedback tone="error">{error}</Feedback>}
+        {flash && <p className="font-data text-xs text-secondary">{flash}</p>}
 
         {loading && !rows.length ? (
           <DeskLoader label="Loading indices" />
@@ -212,18 +216,18 @@ export default function IndicesPage() {
               }`}
             >
               <div className="flex items-baseline justify-between gap-2">
-                <span className="truncate text-[11px] font-semibold">{r.name}</span>
-                <span className="font-data text-[10px] text-muted">#{i + 1}</span>
+                <span className="truncate text-xs font-semibold">{r.name}</span>
+                <span className="font-data text-xs text-muted">#{i + 1}</span>
               </div>
               <div className={`font-data text-lg font-semibold ${changeClass(chg(r))}`}>{fmtPct(chg(r))}</div>
-              <div className="font-data text-[11px] text-muted">{fmtPrice(r.close)}</div>
+              <div className="font-data text-xs text-muted">{fmtPrice(r.close)}</div>
             </button>
           ))}
         </div>
 
         <div className="grid min-h-0 gap-2 lg:grid-cols-[1.2fr_0.8fr]">
-          <section className="overflow-hidden rounded-xl border border-border bg-surface">
-            <div className="h-[calc(100vh-var(--header-h)-220px)] min-h-[320px] overflow-auto">
+          <section className="overflow-hidden ui-surface">
+            <div className="max-h-[70vh] min-h-[320px] overflow-auto lg:h-[calc(100vh-var(--header-h)-220px)] lg:max-h-none">
               <table className="desk-table">
                 <thead>
                   <tr>
@@ -248,13 +252,12 @@ export default function IndicesPage() {
                     <tr
                       key={r.code}
                       onClick={() => setSelected(r)}
-                      className="cursor-pointer"
-                      style={selected?.code === r.code ? { background: "var(--hover)" } : undefined}
+                      className={selected?.code === r.code ? "selected cursor-pointer" : "cursor-pointer"}
                     >
                       <td className="font-data text-muted">{i + 1}</td>
                       <td>
                         <div className="font-semibold">{r.name}</div>
-                        <div className="text-[10px] uppercase text-muted">{r.kind}</div>
+                        <div className="text-xs text-muted">{r.kind}</div>
                       </td>
                       <td className="num font-data">{fmtPrice(r.close)}</td>
                       <td className={`num font-data ${changeClass(r.change_pct)}`}>{fmtPct(r.change_pct)}</td>
@@ -279,11 +282,11 @@ export default function IndicesPage() {
             </div>
           </section>
 
-          <section className="overflow-hidden rounded-xl border border-border bg-surface">
+          <section className="overflow-hidden ui-surface">
             <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
               <div>
                 <h2 className="text-[12px] font-semibold">{selected?.name ?? "Members"}</h2>
-                <p className="text-[10px] text-muted">
+                <p className="text-xs text-muted">
                   {selected?.members ? `${members.length} in universe` : "No constituent file for this index"}
                 </p>
               </div>
@@ -294,7 +297,8 @@ export default function IndicesPage() {
                     title="Table"
                     onClick={() => setMemberView("table")}
                     className={`flex items-center justify-center px-2 py-1 ${memberView === "table" ? "is-selected-slab" : ""}`}
-                    style={memberView === "table" ? undefined : { color: "var(--text-secondary)" }}
+                    aria-label="Show members as table"
+                    aria-pressed={memberView === "table"}
                   >
                     <IconTable />
                   </button>
@@ -303,7 +307,8 @@ export default function IndicesPage() {
                     title="Charts"
                     onClick={() => setMemberView("charts")}
                     className={`flex items-center justify-center px-2 py-1 ${memberView === "charts" ? "is-selected-slab" : ""}`}
-                    style={memberView === "charts" ? undefined : { color: "var(--text-secondary)" }}
+                    aria-label="Show members as charts"
+                    aria-pressed={memberView === "charts"}
                   >
                     <IconCandles />
                   </button>
@@ -322,11 +327,11 @@ export default function IndicesPage() {
               </div>
             </div>
             {memberView === "charts" ? (
-              <div className="h-[calc(100vh-var(--header-h)-260px)] min-h-[280px]">
+              <div className="min-h-[280px] lg:h-[calc(100vh-var(--header-h)-260px)]">
                 <ChartGrid items={members.map((m) => ({ symbol: m.symbol, label: m.rs_rating != null ? `RS ${m.rs_rating}` : undefined }))} />
               </div>
             ) : (
-              <div className="h-[calc(100vh-var(--header-h)-260px)] min-h-[280px] overflow-auto">
+              <div className="max-h-[70vh] min-h-[280px] overflow-auto lg:h-[calc(100vh-var(--header-h)-260px)] lg:max-h-none">
                 <table className="desk-table">
                   <thead>
                     <tr>
@@ -341,11 +346,11 @@ export default function IndicesPage() {
                       <tr key={m.symbol}>
                         <td>
                           <StockLink symbol={m.symbol} />
-                          <div className="max-w-[160px] truncate text-[10px] text-muted">{m.name}</div>
+                          <div className="max-w-[160px] truncate text-xs text-muted">{m.name}</div>
                         </td>
                         <td className="num font-data">{m.rs_rating ?? "—"}</td>
                         <td className={`num font-data ${changeClass(m.change_pct)}`}>{fmtPct(m.change_pct)}</td>
-                        <td className="text-[11px] text-muted">{m.sector ?? "—"}</td>
+                        <td className="text-xs text-muted">{m.sector ?? "—"}</td>
                       </tr>
                     ))}
                   </tbody>

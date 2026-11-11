@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { heatBg } from "@/lib/heat";
 import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
 import { ChartGrid } from "@/components/charts/ChartGrid";
@@ -220,9 +221,10 @@ export default function DeskPage() {
         void load({ date: d });
       }}
     >
-      <div className="flex min-h-[calc(100vh-var(--header-h))] flex-col overflow-y-auto bg-surface lg:h-[calc(100vh-var(--header-h))] lg:min-h-0 lg:overflow-hidden">
+      <h1 className="sr-only">Industry pulse</h1>
+      <div className="flex min-h-[calc(100vh-var(--header-h))] flex-col overflow-y-auto bg-page lg:h-[calc(100vh-var(--header-h))] lg:min-h-0 lg:overflow-hidden">
         {/* flush toolbar — no floating card, no gap under the nav */}
-        <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2">
+        <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-page px-3 py-2">
           <FilterGroup label="Time">
             <Select
               label="Return window"
@@ -240,7 +242,7 @@ export default function DeskPage() {
             label="Rank by"
             title="Hot % = share of industry names above the cutoff. Median = middle stock’s return."
           >
-            <div className="flex overflow-hidden rounded-md border border-border">
+            <div className="ui-segmented">
               {(
                 [
                   { key: "hot" as const, label: "Cluster" },
@@ -254,7 +256,7 @@ export default function DeskPage() {
                     setRankBy(m.key);
                     void load({ mode: m.key });
                   }}
-                  className={`px-2.5 py-1 font-data text-[12px] font-semibold ${
+                  className={`font-data ${
                     rankBy === m.key ? "is-selected-slab" : "text-secondary hover:text-primary"
                   }`}
                 >
@@ -347,9 +349,9 @@ export default function DeskPage() {
           </div>
         )}
 
-        <div className="flex flex-col gap-2 p-2 lg:grid lg:min-h-0 lg:flex-1 lg:overflow-hidden lg:grid-cols-[150px_minmax(0,1.15fr)_minmax(400px,1fr)]">
-          <aside className="max-h-[40vh] overflow-y-auto rounded-xl border border-border bg-surface p-2 lg:max-h-none lg:h-full">
-            <h2 className="px-2 py-1.5 text-[12px] font-medium text-muted">Sectors</h2>
+        <div className="flex flex-col gap-2 p-2 lg:grid lg:min-h-0 lg:flex-1 lg:overflow-hidden lg:grid-cols-[200px_minmax(0,1.2fr)_minmax(380px,1fr)]">
+          <aside className="ui-surface max-h-72 overflow-y-auto p-2 lg:h-full lg:max-h-none">
+            <h2 className="px-2 py-1.5 text-xs font-semibold text-secondary">Sectors</h2>
             <button
               type="button"
               onClick={() => setSectorFilter("all")}
@@ -377,7 +379,7 @@ export default function DeskPage() {
                 >
                   <span
                     className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                    style={{ background: wash(med) }}
+                    style={{ background: heatBg(med) }}
                     aria-hidden
                   />
                   <span className="min-w-0 truncate">
@@ -388,11 +390,11 @@ export default function DeskPage() {
             })}
           </aside>
 
-          <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface max-lg:h-[70vh] lg:h-full">
+          <section className="ui-surface flex min-h-[28rem] flex-col overflow-hidden lg:h-full lg:min-h-0">
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
               <div className="min-w-0">
                 <h2 className="text-[13px] font-semibold">Industries</h2>
-                <p className="min-w-0 truncate font-data text-[11px] text-muted">
+                <p className="min-w-0 truncate font-data text-xs text-muted">
                   {insight ? (
                     <>
                       {insight.industry} · hot {fmtPct(insight.hot_pct).replace("+", "")} ·{" "}
@@ -406,7 +408,7 @@ export default function DeskPage() {
                   )}
                 </p>
               </div>
-              <div className="flex overflow-hidden rounded-md border border-border">
+              <div className="ui-segmented">
                 <button
                   type="button"
                   title="Strength ladder"
@@ -495,17 +497,18 @@ export default function DeskPage() {
             </div>
           </section>
 
-          <aside className="flex min-h-0 flex-col gap-2 overflow-hidden max-lg:h-[80vh] lg:h-full">
+          <aside className="flex min-h-0 flex-col gap-2 lg:h-full lg:overflow-hidden">
             {focus && (
-              <div className="shrink-0 overflow-hidden rounded-xl border border-border bg-surface">
+              <div className="ui-surface shrink-0 overflow-hidden">
                 <div className="flex items-start justify-between gap-2 px-3 pt-3">
                   <div className="min-w-0">
                     <h3 className="truncate text-[15px] font-semibold leading-tight tracking-tight">{focus.industry}</h3>
-                    <p className="truncate font-data text-[11px] text-muted">{focus.sector}</p>
+                    <p className="truncate text-xs text-muted">{focus.sector}</p>
                   </div>
                   <Link
                     href={industryHref(focus.industry)}
-                    className="flex shrink-0 items-center gap-1.5 rounded-md border border-active-mark/40 bg-active-wash px-2.5 py-1.5 font-data text-[11px] font-semibold text-active-mark transition-colors hover:border-active-mark hover:bg-active-mark hover:text-white"
+                    className="ui-button shrink-0 font-data"
+                    data-variant="primary"
                     title={`Open the full ${focus.industry} roster in the scanner`}
                   >
                     Open roster <IconOpen />
@@ -519,24 +522,24 @@ export default function DeskPage() {
                   <span className={`font-data text-[28px] font-semibold leading-none tabular-nums ${changeClass(focus.median_change_pct)}`}>
                     {fmtPct(focus.median_change_pct)}
                   </span>
-                  <span className="text-[11px] text-muted">median move</span>
+                  <span className="text-xs text-muted">median move</span>
                 </div>
 
                 <div className="px-3 pt-2.5">
                   <BreadthBar adv={focus.advancers} dec={focus.decliners} />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5 font-data text-[11px] text-secondary">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5 font-data text-xs text-secondary">
                   <span>
                     {focus.advancers}<span className="text-up">▲</span> {focus.decliners}<span className="text-down">▼</span>
                   </span>
-                  <span className="text-border">·</span>
+                  <span className="text-muted" aria-hidden>·</span>
                   <span>
                     <span className="font-semibold text-primary">{fmtPct(focus.hot_pct).replace("+", "")}</span> hot
                   </span>
-                  <span className="text-border">·</span>
+                  <span className="text-muted" aria-hidden>·</span>
                   <span>{focus.hot_count}/{focus.stock_count} names</span>
-                  <span className="text-border">·</span>
+                  <span className="text-muted" aria-hidden>·</span>
                   <span>
                     avg <span className={changeClass(focus.avg_change_pct)}>{fmtPct(focus.avg_change_pct)}</span>
                   </span>
@@ -557,12 +560,6 @@ export default function DeskPage() {
       </div>
     </AppShell>
   );
-}
-
-function wash(pct: number): string {
-  const t = Math.min(0.5, Math.abs(pct) / 8);
-  const ink = pct >= 0 ? "var(--up)" : "var(--down)";
-  return `color-mix(in srgb, ${ink} ${t * 100}%, var(--bg-surface))`;
 }
 
 /** Advancers vs decliners as a proportion bar — is the whole group moving, or
@@ -615,7 +612,7 @@ function IndustryLadder({
             className={`group flex items-center gap-3 px-3 py-2 ${on ? "bg-active-wash" : "hover:bg-hover"}`}
             style={on ? { boxShadow: "inset 2px 0 0 var(--active-mark)" } : undefined}
           >
-            <span className="w-6 shrink-0 text-right font-data text-[11px] tabular-nums text-muted">{row.rank}</span>
+            <span className="w-6 shrink-0 text-right font-data text-xs tabular-nums text-muted">{row.rank}</span>
 
             <button
               type="button"
@@ -633,18 +630,19 @@ function IndustryLadder({
                 </Link>
                 <IconOpen className="shrink-0 text-muted opacity-0 transition-opacity group-hover:opacity-100" />
               </span>
-              <span className="truncate font-data text-[10px] text-muted">{row.sector ?? "—"}</span>
+              {/* w-full: the parent is items-start, so without it the span sizes to its text and never truncates (it ran into the ▲▼ counts). */}
+              <span className="w-full truncate text-xs text-muted" title={row.sector ?? undefined}>{row.sector ?? "—"}</span>
             </button>
 
             <div className="hidden w-24 shrink-0 flex-col gap-1 sm:flex">
               <BreadthBar adv={row.advancers} dec={row.decliners} />
-              <span className="font-data text-[10px] tabular-nums text-muted">
+              <span className="font-data text-xs tabular-nums text-muted">
                 {row.advancers}▲ {row.decliners}▼
               </span>
             </div>
 
             <span
-              className="hidden w-16 shrink-0 rounded bg-hover px-1.5 py-0.5 text-center font-data text-[10px] font-semibold tabular-nums text-secondary md:inline-block"
+              className="hidden w-16 shrink-0 rounded-md bg-hover px-1.5 py-0.5 text-center font-data text-xs font-semibold tabular-nums text-secondary md:inline-block"
               title={`${row.hot_count} of ${row.stock_count} names hot`}
             >
               {row.hot_count}/{row.stock_count}
@@ -654,17 +652,20 @@ function IndustryLadder({
               {fmtPct(row.median_change_pct)}
             </span>
 
-            <span className="hidden min-w-0 basis-[168px] items-center gap-1.5 lg:flex" title={`Top movers (${retLabel})`}>
-              {drivers.map((d) => (
-                <Link
+            {/* Two drivers stacked (one per line) so each ticker shows in full instead of "INDIGO…". */}
+            <span className="hidden w-[150px] shrink-0 flex-col gap-0.5 lg:flex" title={`Top movers (${retLabel})`}>
+              {drivers.slice(0, 2).map((d) => (
+                <span
                   key={d.symbol}
-                  href={`/stock/${encodeURIComponent(d.symbol)}`}
                   onClick={(e) => e.stopPropagation()}
-                  className="truncate font-data text-[10px] font-semibold text-secondary hover:text-active-mark hover:underline"
+                  className="flex min-w-0 items-baseline justify-between gap-2 font-data text-xs font-semibold text-secondary"
                 >
-                  {d.symbol}
-                  <span className={`ml-0.5 ${changeClass(d.change_pct)}`}>{fmtPct(d.change_pct).replace("+", "")}</span>
-                </Link>
+                  <StockLink
+                    symbol={d.symbol}
+                    className="min-w-0 truncate hover:text-active-mark hover:underline"
+                  />
+                  <span className={`shrink-0 ${changeClass(d.change_pct)}`}>{fmtPct(d.change_pct)}</span>
+                </span>
               ))}
             </span>
           </li>
@@ -685,7 +686,7 @@ function FilterGroup({
 }) {
   return (
     <label className="flex items-center gap-1.5" title={title}>
-      <span className="text-[11px] text-muted">{label}</span>
+      <span className="text-xs text-muted">{label}</span>
       {children}
     </label>
   );
@@ -794,7 +795,7 @@ function PulseStockBlotter({
   const active = tabs.find((t) => t.id === tab) ?? tabs[0];
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden ui-surface">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5">
         <div className="flex overflow-hidden rounded-md border border-border">
           {tabs.map((t) => {
@@ -810,7 +811,7 @@ function PulseStockBlotter({
                 style={on ? undefined : { color: "var(--text-secondary)" }}
               >
                 {t.label}
-                <span className="ml-1 font-data text-[10px] opacity-70">{t.rows.length}</span>
+                <span className="ml-1 font-data text-xs text-muted">{t.rows.length}</span>
               </button>
             );
           })}

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import { PriceChart } from "@/components/stock/PriceChart";
+import { StockLink } from "@/components/stock/StockLink";
 import { TickerJump } from "@/components/stock/TickerJump";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import {
@@ -152,12 +153,12 @@ export default function StockPage() {
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-data text-xl font-semibold tracking-tight">{symbol}</h1>
-          <p className="text-[12px] text-muted">{data?.name ?? "…"}</p>
+          <p className="text-xs text-muted">{data?.name ?? "…"}</p>
         </div>
         <TickerJump initial={symbol} />
       </div>
 
-      {error && <p className="text-sm text-down">{error}</p>}
+      {error && <p className="ui-feedback text-down" data-tone="error">{error}</p>}
       {!error && !data && <DeskLoader label="Loading dossier" />}
 
       {data && (
@@ -178,19 +179,19 @@ export default function StockPage() {
             />
           )}
           {(docs.length > 0 || deals.length > 0) && (
-            <div className="grid gap-2 lg:grid-cols-2">
+            <div className={`grid grid-cols-1 gap-2 ${docs.length > 0 && deals.length > 0 ? "lg:grid-cols-2" : ""}`}>
               {docs.length > 0 && (
-                <section className="rounded-xl border border-border bg-surface p-3">
-                  <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">Documents</h2>
+                <section className="ui-surface p-3">
+                  <h2 className="text-xs font-semibold text-secondary">Documents</h2>
                   <ul className="mt-2 space-y-1.5">
                     {docs.map((d) => (
                       <li key={d.nse_url} className="flex items-baseline gap-2 text-[12px]">
-                        <span className="font-data text-[10px] uppercase text-muted">{d.kind}</span>
+                        <span className="font-data text-xs font-semibold text-muted">{d.kind}</span>
                         <a href={d.nse_url} target="_blank" rel="noreferrer" className="min-w-0 truncate hover:text-primary">
                           {d.title}
                         </a>
                         {d.join_url && (
-                          <a href={d.join_url} target="_blank" rel="noreferrer" className="shrink-0 text-[11px] text-secondary">
+                          <a href={d.join_url} target="_blank" rel="noreferrer" className="shrink-0 text-xs text-secondary">
                             Join
                           </a>
                         )}
@@ -200,8 +201,8 @@ export default function StockPage() {
                 </section>
               )}
               {deals.length > 0 && (
-                <section className="rounded-xl border border-border bg-surface p-3">
-                  <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">Bulk / block</h2>
+                <section className="ui-surface p-3">
+                  <h2 className="text-xs font-semibold text-secondary">Bulk / block</h2>
                   <ul className="mt-2 space-y-1.5 font-data text-[12px]">
                     {deals.map((r, i) => (
                       <li key={`${r.client_name}-${i}`} className="flex justify-between gap-2">
@@ -235,9 +236,9 @@ export default function StockPage() {
             <GrowthCard title="Sales growth" box={data.sales_growth} />
             <GrowthCard title="Profit growth" box={data.profit_growth} />
             <GrowthCard title="Price CAGR" box={data.price_cagr} extra={
-              <div className="mt-2 grid grid-cols-3 gap-1 text-[11px]">
-                <Mini k="ROE" v={data.roe_last} pct />
-                <Mini k="ROCE" v={data.roce_last} pct />
+              <div className="mt-2 grid grid-cols-3 gap-1 text-xs">
+                <Mini k="ROE" v={data.roe_last} pct alreadyPct />
+                <Mini k="ROCE" v={data.roce_last} pct alreadyPct />
                 <Mini k="D/E" v={data.de_last} />
               </div>
             } />
@@ -251,7 +252,7 @@ export default function StockPage() {
 function HeaderStrip({ d }: { d: StockDossier }) {
   const chg = d.change_pct != null ? parseFloat(d.change_pct) : null;
   return (
-    <section className="rounded-xl border border-border bg-surface p-3">
+    <section className="ui-surface p-3">
       <div className="flex flex-wrap items-baseline gap-3">
         <span className="font-data text-2xl font-semibold">
           {d.close != null ? `₹${fmtPrice(d.close)}` : "—"}
@@ -259,11 +260,11 @@ function HeaderStrip({ d }: { d: StockDossier }) {
         {chg != null && (
           <span className={`font-data text-sm font-semibold ${changeClass(chg)}`}>{fmtPct(chg)}</span>
         )}
-        <span className="text-[11px] text-muted">
+        <span className="text-xs text-muted">
           {d.trading_date ?? ""} · EOD{d.isin ? ` · ${d.isin}` : ""}
         </span>
       </div>
-      <p className="mt-1 text-[12px] text-secondary">
+      <p className="mt-1 text-xs text-secondary">
         {[d.sector, d.industry].filter(Boolean).join(" · ") || "Unmapped industry"}
       </p>
       <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-8">
@@ -271,7 +272,7 @@ function HeaderStrip({ d }: { d: StockDossier }) {
         <Chip k="P/E" v={fmtN(d.trailing_pe, 1)} />
         <Chip k="P/B" v={fmtN(d.price_to_book, 2)} />
         <Chip k="Book" v={d.book_value != null ? `₹${fmtN(d.book_value, 1)}` : "—"} />
-        <Chip k="Yield" v={d.dividend_yield != null ? fmtPct(parseFloat(d.dividend_yield) * 100) : "—"} />
+        <Chip k="Yield" v={d.dividend_yield != null ? fmtPct(d.dividend_yield) : "—"} />
         <Chip k="RS" v={d.rs_rating != null ? String(d.rs_rating) : "—"} />
         <Chip k="A/D" v={d.acc_dis ?? "—"} />
         <Chip
@@ -423,7 +424,7 @@ function HeaderStrip({ d }: { d: StockDossier }) {
 function Chip({ k, v, tone }: { k: string; v: string; tone?: string | null }) {
   return (
     <div className="rounded-md border border-border bg-page px-2 py-1.5">
-      <div className="text-[9px] uppercase text-muted">{k}</div>
+      <div className="text-xs font-semibold text-muted">{k}</div>
       <div className={`font-data text-[12px] font-semibold ${tone ? changeClass(tone) : ""}`}>{v}</div>
     </div>
   );
@@ -431,14 +432,14 @@ function Chip({ k, v, tone }: { k: string; v: string; tone?: string | null }) {
 
 function PeersTable({ rows }: { rows: PeerRow[] }) {
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <div className="border-b border-border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+    <section className="overflow-hidden ui-surface">
+      <div className="border-b border-border px-3 py-2 text-xs font-semibold text-secondary">
         Peers (same industry, by mcap)
       </div>
       <div className="overflow-x-auto">
         <table className="w-full font-data text-[12px]">
           <thead>
-            <tr className="text-[10px] uppercase text-muted">
+            <tr className="text-xs text-muted">
               <th className="px-3 py-1.5 text-left font-normal">Symbol</th>
               <th className="px-3 py-1.5 text-right font-normal">Price</th>
               <th className="px-3 py-1.5 text-right font-normal">Chg %</th>
@@ -451,10 +452,11 @@ function PeersTable({ rows }: { rows: PeerRow[] }) {
             {rows.map((p) => (
               <tr key={p.symbol} className="border-t border-border">
                 <td className="px-3 py-1.5">
-                  <a href={`/stock/${encodeURIComponent(p.symbol)}`} className="font-semibold hover:text-accent hover:underline">
-                    {p.symbol}
-                  </a>
-                  <span className="ml-1.5 hidden text-[10px] text-muted sm:inline">{p.name}</span>
+                  <StockLink
+                    symbol={p.symbol}
+                    className="font-semibold hover:text-accent hover:underline"
+                  />
+                  <span className="ml-1.5 hidden text-xs text-muted sm:inline">{p.name}</span>
                 </td>
                 <td className="px-3 py-1.5 text-right">{fmtPrice(p.close)}</td>
                 <td className={`px-3 py-1.5 text-right ${changeClass(p.change_pct)}`}>{fmtPct(p.change_pct)}</td>
@@ -474,14 +476,14 @@ function PeersTable({ rows }: { rows: PeerRow[] }) {
 
 function InsiderActivityCard({ rows, clusterCount }: { rows: InsiderTrade[]; clusterCount: number }) {
   return (
-    <section className="rounded-xl border border-border bg-surface p-3">
+    <section className="ui-surface p-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">
+        <h2 className="text-xs font-semibold text-secondary">
           Insider activity · SEBI PIT Reg. 7
         </h2>
         {clusterCount >= 3 && (
           <span
-            className="rounded-md px-2 py-0.5 font-data text-[10px] font-semibold text-up"
+            className="rounded-md px-2 py-0.5 font-data text-xs font-semibold text-up"
             title="3+ distinct insiders on genuine open-market purchases within 15 days — Lakonishok & Lee 2001: predicts ~2x the abnormal return of a single buyer"
           >
             {clusterCount} insiders buying · last 15d
@@ -495,9 +497,9 @@ function InsiderActivityCard({ rows, clusterCount }: { rows: InsiderTrade[]; clu
           const valueCr = r.security_value != null ? parseFloat(r.security_value) / 1e7 : null;
           return (
             <li key={`${r.acquirer_name}-${r.intimation_date}-${i}`} className="flex items-baseline gap-2">
-              <span className="w-17 shrink-0 text-[10px] text-muted">{r.intimation_date}</span>
+              <span className="w-20 shrink-0 whitespace-nowrap font-data text-xs text-muted">{r.intimation_date}</span>
               <span
-                className={`w-14 shrink-0 text-[10px] uppercase ${
+                className={`w-14 shrink-0 text-xs font-semibold ${
                   isBuy ? "text-up" : isSell ? "text-down" : "text-muted"
                 }`}
               >
@@ -506,7 +508,7 @@ function InsiderActivityCard({ rows, clusterCount }: { rows: InsiderTrade[]; clu
               <span className="min-w-0 flex-1 truncate text-secondary" title={r.acquirer_name}>
                 {r.acquirer_name}
               </span>
-              <span className="shrink-0 text-[10px] text-muted">{r.person_category ?? "—"}</span>
+              <span className="hidden shrink-0 text-xs text-muted sm:inline">{r.person_category ?? "—"}</span>
               <span className="w-20 shrink-0 text-right">
                 {valueCr != null ? `₹${valueCr.toFixed(valueCr >= 10 ? 1 : 2)}Cr` : "—"}
               </span>
@@ -582,16 +584,16 @@ function RsLinePanel({
     : (parseFloat(pts[pts.length - 1].ratio) / parseFloat(pts[0].ratio)) * 100;
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-3">
+    <section className="ui-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">
+          <h2 className="text-xs font-semibold text-secondary">
             Relative performance
           </h2>
-          <label className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted">
+          <label className="flex items-center gap-1 text-xs font-semibold text-muted">
             vs
             <select
-              className="rounded border border-border bg-page px-1.5 py-0.5 font-data text-[11px] normal-case tracking-normal text-primary"
+              className="rounded-lg border border-border bg-raised px-2 py-1 font-data text-xs font-normal text-primary"
               value={indexCode}
               onChange={(e) => onIndexChange(e.target.value)}
             >
@@ -607,7 +609,7 @@ function RsLinePanel({
               <button
                 key={wopt.sessions}
                 type="button"
-                className={`px-2 py-0.5 font-data text-[11px] ${
+                className={`px-2 py-0.5 font-data text-xs ${
                   sessions === wopt.sessions
                     ? "bg-page text-primary"
                     : "bg-surface text-muted hover:text-primary"
@@ -619,30 +621,30 @@ function RsLinePanel({
             ))}
           </div>
         </div>
-        <span className="text-[10px] uppercase tracking-wide text-muted">
+        <span className="text-xs font-semibold text-muted">
           {series.rising == null ? "—" : series.rising ? "RS rising · 21d" : "RS flat/down · 21d"}
           {sectorHint ? ` · default ${series.index_code}` : ""} · rebased 100
         </span>
       </div>
 
       <div className="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-1 font-data">
-        <span className="text-[11px] text-muted">
+        <span className="text-xs text-muted">
           {hiPt ? hiPt.date : (pts[pts.length - 1]?.date ?? "—")}
         </span>
         <span className="text-[13px] font-semibold" style={{ color: "var(--series-focus)" }}>
-          <span className="mr-1.5 text-[10px] font-normal uppercase tracking-wide text-muted">
+          <span className="mr-1.5 text-xs font-normal text-muted">
             {series.symbol}
           </span>
           {stockNow.toFixed(1)}
         </span>
-        <span className="text-[13px] font-semibold" style={{ color: "var(--series-bench)" }}>
-          <span className="mr-1.5 text-[10px] font-normal uppercase tracking-wide text-muted">
+        <span className="text-[13px] font-semibold text-secondary">
+          <span className="mr-1.5 text-xs font-normal text-muted">
             {series.index_code}
           </span>
           {indexNow.toFixed(1)}
         </span>
         <span className="text-[13px] font-semibold" style={{ color: "var(--series-rs)" }}>
-          <span className="mr-1.5 text-[10px] font-normal uppercase tracking-wide text-muted">RS</span>
+          <span className="mr-1.5 text-xs font-normal text-muted">RS</span>
           {rsNow.toFixed(1)}
         </span>
       </div>
@@ -679,7 +681,7 @@ function RsLinePanel({
           </>
         )}
       </svg>
-      <div className="mt-1.5 flex flex-wrap gap-4 text-[10px] uppercase tracking-wide text-muted">
+      <div className="mt-1.5 flex flex-wrap gap-4 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5 normal-case tracking-normal">
           <span className="inline-block h-0.5 w-3.5 rounded-sm bg-series-focus" />
           {series.symbol} (adj)
@@ -710,14 +712,14 @@ function StatementTable({
 }) {
   if (!cols.length) {
     return (
-      <section className="rounded-xl border border-border bg-surface px-3 py-4 text-[13px] text-muted">
+      <section className="ui-surface px-3 py-4 text-[13px] text-muted">
         {title}: no statement periods yet.
       </section>
     );
   }
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <div className="border-b border-border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+    <section className="overflow-hidden ui-surface">
+      <div className="border-b border-border px-3 py-2 text-xs font-semibold text-secondary">
         {title}
       </div>
       <div className="overflow-x-auto">
@@ -760,8 +762,8 @@ function GrowthCard({
   extra?: ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-border bg-surface p-3">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">{title}</h3>
+    <section className="ui-surface p-3">
+      <h3 className="text-xs font-semibold text-secondary">{title}</h3>
       <div className="mt-2 grid grid-cols-3 gap-1">
         <Mini k="1Y" v={box?.y1 ?? null} pct />
         <Mini k="3Y" v={box?.y3 ?? null} pct />
@@ -772,21 +774,25 @@ function GrowthCard({
   );
 }
 
-function Mini({ k, v, pct }: { k: string; v: string | null; pct?: boolean }) {
+/** `pct`: show as a percentage. CAGR values arrive as fractions (0.12) and
+ * are scaled ×100; ROE/ROCE arrive already in percent (8.9), so pass
+ * `alreadyPct` — scaling those again showed RELIANCE's ROE as +893%. */
+function Mini({ k, v, pct, alreadyPct }: { k: string; v: string | null; pct?: boolean; alreadyPct?: boolean }) {
   if (v == null) {
     return (
       <div className="rounded-md bg-page px-2 py-1.5">
-        <div className="text-[9px] uppercase text-muted">{k}</div>
+        <div className="text-xs font-semibold text-muted">{k}</div>
         <div className="font-data text-[12px]">—</div>
       </div>
     );
   }
   const n = parseFloat(v);
-  const shown = pct ? fmtPct(n * 100) : n.toFixed(2);
+  const asPct = alreadyPct ? n : n * 100;
+  const shown = pct ? fmtPct(asPct) : n.toFixed(2);
   return (
     <div className="rounded-md bg-page px-2 py-1.5">
-      <div className="text-[9px] uppercase text-muted">{k}</div>
-      <div className={`font-data text-[12px] font-semibold ${pct ? changeClass(n * 100) : ""}`}>{shown}</div>
+      <div className="text-xs font-semibold text-muted">{k}</div>
+      <div className={`font-data text-[12px] font-semibold ${pct ? changeClass(asPct) : ""}`}>{shown}</div>
     </div>
   );
 }

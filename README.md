@@ -25,6 +25,11 @@ India NSE market intelligence — **sector → industry → stock** explorer.
 ```bash
 cd ~/Documents/Projects/aether
 chmod +x scripts/*.sh
+cp .env.example .env
+# Set POSTGRES_PASSWORD and use the same value in DATABASE_URL.
+cp client/.env.example client/.env.local
+# Add Clerk keys to client/.env.local; set CLERK_JWKS_URL and
+# ADMIN_USER_IDS in .env to enable admin and ingest controls.
 bash scripts/setup.sh          # once: Postgres + venv + migrate + seed
 ```
 

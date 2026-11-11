@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
 import { DeskLoader } from "@/components/ui/DeskLoader";
+import { Feedback } from "@/components/ui/primitives";
 import { api, type BusinessCycleResponse, type SectorRotation, type SectorRotationResponse } from "@/lib/api";
 import { deskParam } from "@/lib/deskQuery";
 import { QUADRANT_LABEL, headingDeg, headingLabel } from "@/lib/rotation";
@@ -13,6 +14,14 @@ const W = 960;
 const H = 520;
 const PAD = 52;
 const MAX_LABELED = 30;
+
+/** Quadrant colours: gain/loss hues for leading/lagging, accent for improving, amber for weakening. */
+const QUAD_FILL: Record<string, string> = {
+  leading: "var(--up)",
+  improving: "var(--accent)",
+  weakening: "var(--warning)",
+  lagging: "var(--down)",
+};
 
 const BENCHMARK_LABEL: Record<string, string> = {
   NIFTY50: "Nifty 50",
@@ -45,14 +54,6 @@ const INTERVAL_LABEL: Record<string, string> = {
   monthly: "Monthly",
 };
 
-function railSelectStyle() {
-  return {
-    background: "rgba(255,255,255,0.06)",
-    color: "#fff",
-    border: "1px solid rgba(255,255,255,0.15)",
-  };
-}
-
 const LEVEL_LABEL: Record<string, string> = {
   sector: "Sector",
   industry: "Industry",
@@ -68,9 +69,9 @@ const LEVEL_LABEL_PLURAL: Record<string, string> = {
 type Drill = { parent: string; parentLevel: string };
 
 function fiiClass(v: string | null): string {
-  if (v == null) return "text-white/60";
+  if (v == null) return "text-muted";
   const n = parseFloat(v);
-  if (!Number.isFinite(n) || Math.abs(n) <= 0.05) return "text-white/60";
+  if (!Number.isFinite(n) || Math.abs(n) <= 0.05) return "text-muted";
   return changeClass(v);
 }
 
@@ -78,13 +79,6 @@ function fiiSign(v: string | null): string {
   if (v == null) return "—";
   const f = parseFloat(v);
   return `${f >= 0 ? "+" : ""}${f.toFixed(0)}`;
-}
-
-function pillStyle(on: boolean) {
-  return {
-    background: on ? "var(--accent)" : "transparent",
-    color: on ? "var(--accent-ink)" : "rgba(255,255,255,0.72)",
-  };
 }
 
 export default function RotationPage() {
@@ -209,17 +203,10 @@ export default function RotationPage() {
   return (
     <AppShell dense>
       {/* Command rail */}
-      <div
-        className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5"
-        style={{ background: "var(--charcoal)", color: "#fff" }}
-      >
+      <div className="ui-surface flex flex-wrap items-center gap-2 px-3 py-2.5">
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/45">
-            Sector rotation
-          </div>
-          <div className="font-data text-[12px] text-accent">
-            RS-Ratio × RS-Momentum
-          </div>
+          <h1 className="text-base font-semibold text-primary">Sector rotation</h1>
+          <p className="text-xs text-muted">Relative strength vs momentum</p>
         </div>
 
         <div
@@ -229,17 +216,16 @@ export default function RotationPage() {
         >
           <Link
             href="/rotation/guide"
-            className="block rounded-md border border-white/15 px-2.5 py-1.5 font-data text-[11px] font-semibold text-white/72 hover:text-accent"
+            className="block rounded-md border border-border px-2.5 py-1.5 font-data text-xs font-semibold text-primary/72 hover:text-accent"
           >
             ? Guide
           </Link>
           {guideHover && (
             <div
-              className="absolute left-0 top-[calc(100%+6px)] z-10 w-64 rounded-lg border border-white/15 p-3 text-[11px] leading-relaxed shadow-lg"
-              style={{ background: "var(--charcoal)", color: "rgba(255,255,255,0.85)" }}
+              className="ui-panel absolute left-0 top-[calc(100%+6px)] z-10 w-64 max-w-[calc(100vw-2rem)] p-3 text-xs leading-relaxed text-secondary shadow-lg"
             >
-              <p className="font-semibold text-white">How to read the Rotation Map</p>
-              <p className="mt-1 text-white/70">
+              <p className="font-semibold text-primary">How to read the Rotation Map</p>
+              <p className="mt-1 text-secondary">
                 What RS-Ratio &amp; RS-Momentum mean, the four quadrants, and every control on
                 this page — window, interval, benchmark, smoothing, drill-down.
               </p>
@@ -249,51 +235,49 @@ export default function RotationPage() {
         </div>
 
         <select
-          className="rounded-md px-2 py-1.5 font-data text-[11px] font-semibold"
-          style={railSelectStyle()}
+          className="ui-field w-auto px-2 py-1.5 font-data text-xs font-semibold"
           value={windowSessions}
           onChange={(e) => setWindowSessions(Number(e.target.value))}
         >
           {WINDOW_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value} style={{ color: "#000" }}>
+            <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
         </select>
 
         <select
-          className="rounded-md px-2 py-1.5 font-data text-[11px] font-semibold"
-          style={railSelectStyle()}
+          className="ui-field w-auto px-2 py-1.5 font-data text-xs font-semibold"
           value={interval}
           onChange={(e) => setIntervalMode(e.target.value)}
         >
           {(data?.available_intervals ?? ["daily", "weekly", "monthly"]).map((iv) => (
-            <option key={iv} value={iv} style={{ color: "#000" }}>
+            <option key={iv} value={iv}>
               {INTERVAL_LABEL[iv] ?? iv}
             </option>
           ))}
         </select>
 
         {drill ? (
-          <div className="flex items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1.5">
+          <div className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5">
             <button
               type="button"
-              className="font-data text-[11px] font-semibold text-accent hover:underline"
+              className="font-data text-xs font-semibold text-accent hover:underline"
               onClick={() => setDrill(null)}
             >
               ← {LEVEL_LABEL[drill.parentLevel] ?? drill.parentLevel}
             </button>
-            <span className="text-white/30">/</span>
-            <span className="max-w-40 truncate font-data text-[11px] text-white/80">{drill.parent}</span>
+            <span className="text-muted">/</span>
+            <span className="max-w-40 truncate font-data text-xs text-primary">{drill.parent}</span>
           </div>
         ) : (
-          <div className="flex overflow-hidden rounded-md border border-white/15">
+          <div className="ui-segmented" role="group" aria-label="Rotation level">
             {(data?.available_levels ?? ["sector", "industry"]).map((lvl) => (
               <button
                 key={lvl}
                 type="button"
-                className="px-2.5 py-1.5 font-data text-[11px] font-semibold"
-                style={pillStyle(level === lvl)}
+                aria-pressed={level === lvl}
+                className={level === lvl ? "is-nav-active" : undefined}
                 onClick={() => setLevel(lvl)}
               >
                 {LEVEL_LABEL[lvl] ?? lvl}
@@ -303,16 +287,15 @@ export default function RotationPage() {
         )}
 
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] uppercase tracking-wide text-white/40">vs</span>
+          <span className="text-xs font-medium text-secondary">vs</span>
           <select
-            className="rounded-md px-2 py-1.5 font-data text-[11px] font-semibold"
-            style={railSelectStyle()}
+            className="ui-field w-auto px-2 py-1.5 font-data text-xs font-semibold"
             value={benchmark}
             onChange={(e) => setBenchmark(e.target.value)}
           >
             {(data?.available_benchmarks ?? ["NIFTY50", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250"]).map(
               (code) => (
-                <option key={code} value={code} style={{ color: "#000" }}>
+                <option key={code} value={code}>
                   {BENCHMARK_LABEL[code] ?? code}
                 </option>
               )
@@ -320,7 +303,7 @@ export default function RotationPage() {
           </select>
         </div>
 
-        <span className="font-data text-[11px] text-white/45">
+        <span className="font-data text-xs text-muted">
           {data?.asof ? `As of ${data.asof}` : "—"} ·{" "}
           {quadrantFilter.size > 0 ? `${sectors.length}/${allSectors.length}` : sectors.length}{" "}
           {LEVEL_LABEL_PLURAL[data?.level ?? level] ?? `${level}s`}
@@ -332,39 +315,43 @@ export default function RotationPage() {
             onMouseEnter={() => setCycleHover(true)}
             onMouseLeave={() => setCycleHover(false)}
           >
-            <span className="rounded-md border border-white/15 px-2.5 py-1.5 font-data text-[11px] font-semibold text-white/80">
+            <button
+              type="button"
+              onClick={() => setCycleHover((value) => !value)}
+              aria-expanded={cycleHover}
+              className="ui-button font-data text-xs font-semibold"
+            >
               Cycle read:{" "}
-              <span className="text-accent">
+              <span className="text-primary">
                 {cycleRead.dominant_phase ? `${cycleRead.dominant_phase}-cycle tilt` : "mixed"}
               </span>
-            </span>
+            </button>
             {cycleHover && (
               <div
-                className="absolute right-0 top-[calc(100%+6px)] z-10 w-72 rounded-lg border border-white/15 p-3 text-[11px] leading-relaxed shadow-lg"
-                style={{ background: "var(--charcoal)", color: "rgba(255,255,255,0.85)" }}
+                className="ui-panel absolute right-0 top-[calc(100%+6px)] z-10 w-72 max-w-[calc(100vw-2rem)] p-3 text-xs leading-relaxed text-secondary shadow-lg"
               >
-                <p className="font-semibold text-white">
+                <p className="font-semibold text-primary">
                   {cycleRead.leading_count} sectors currently Leading/Improving
                 </p>
-                <p className="mt-1 font-data text-[10px] text-white/70">
+                <p className="mt-1 font-data text-xs text-secondary">
                   {Object.entries(cycleRead.phase_tally)
                     .map(([p, n]) => `${p} ${n}`)
                     .join(" · ")}
                 </p>
                 {cycleRead.flow_days > 0 && (
-                  <p className="mt-1.5 font-data text-[10px]">
-                    <span className="text-white/50">NSE cash tape, last {cycleRead.flow_days}d: </span>
+                  <p className="mt-1.5 font-data text-xs">
+                    <span className="text-muted">NSE cash tape, last {cycleRead.flow_days}d: </span>
                     <span className={fiiClass(cycleRead.fii_net_cr)}>
                       FII {fiiSign(cycleRead.fii_net_cr)}
                     </span>
-                    <span className="text-white/40"> · </span>
+                    <span className="text-muted"> · </span>
                     <span className={fiiClass(cycleRead.dii_net_cr)}>
                       DII {fiiSign(cycleRead.dii_net_cr)}
                     </span>
-                    <span className="text-white/40"> ₹Cr — context, not folded into the tilt above</span>
+                    <span className="text-muted"> ₹Cr — context, not folded into the tilt above</span>
                   </p>
                 )}
-                <p className="mt-2 text-white/60">{cycleRead.methodology}</p>
+                <p className="mt-2 text-secondary">{cycleRead.methodology}</p>
               </div>
             )}
           </div>
@@ -373,34 +360,33 @@ export default function RotationPage() {
 
       {allSectors.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] uppercase tracking-wide text-muted">Quadrant</span>
+          <span className="text-xs font-medium text-secondary">Quadrant</span>
           {(["leading", "weakening", "lagging", "improving"] as const).map((q) => (
             <button
               key={q}
               type="button"
-              className="rounded-md border border-border px-2.5 py-1 font-data text-[11px] font-semibold"
-              style={
-                quadrantFilter.has(q)
-                  ? { background: "var(--accent)", color: "var(--accent-ink)", borderColor: "var(--accent)" }
-                  : { color: "var(--text-secondary)" }
-              }
+              className="ui-button font-data text-xs"
+              aria-pressed={quadrantFilter.has(q)}
+              data-variant={quadrantFilter.has(q) ? "primary" : "secondary"}
               onClick={() => toggleQuadrant(q)}
             >
-              {QUADRANT_LABEL[q]} <span className="opacity-60">{quadrantCounts[q] ?? 0}</span>
+              {QUADRANT_LABEL[q]} <span className="text-muted">{quadrantCounts[q] ?? 0}</span>
             </button>
           ))}
           {quadrantFilter.size > 0 && (
             <button
               type="button"
-              className="font-data text-[11px] text-muted hover:text-primary"
+              className="font-data text-xs text-muted hover:text-primary"
               onClick={() => setQuadrantFilter(new Set())}
             >
               Clear
             </button>
           )}
 
-          <span className="ml-2 text-[10px] uppercase tracking-wide text-muted">Tail</span>
+          <label htmlFor="rotation-tail" className="ml-2 text-xs font-medium text-secondary">Trail</label>
           <input
+            id="rotation-tail"
+            aria-label="Trail length in sessions"
             type="range"
             min={3}
             max={40}
@@ -409,16 +395,13 @@ export default function RotationPage() {
             onChange={(e) => setTrailPoints(Number(e.target.value))}
             className="w-24 accent-accent"
           />
-          <span className="font-data text-[11px] text-secondary">{trailPoints}d</span>
+          <span className="font-data text-xs text-secondary">{trailPoints}d</span>
 
           <button
             type="button"
-            className="ml-2 rounded-md border border-border px-2.5 py-1 font-data text-[11px] font-semibold"
-            style={
-              smoothed
-                ? { background: "var(--accent)", color: "var(--accent-ink)", borderColor: "var(--accent)" }
-                : { color: "var(--text-secondary)" }
-            }
+            className={`ui-button ml-2 text-xs ${smoothed ? "is-nav-active" : ""}`}
+            aria-pressed={smoothed}
+            data-variant="secondary"
             title="EMA(14)-smoothed RS-Ratio, JdK convention — toggle for the raw unsmoothed ratio"
             onClick={() => setSmoothed((v) => !v)}
           >
@@ -427,12 +410,9 @@ export default function RotationPage() {
 
           <button
             type="button"
-            className="rounded-md border border-border px-2.5 py-1 font-data text-[11px] font-semibold"
-            style={
-              sortMode === "rotation"
-                ? { background: "var(--accent)", color: "var(--accent-ink)", borderColor: "var(--accent)" }
-                : { color: "var(--text-secondary)" }
-            }
+            className={`ui-button text-xs ${sortMode === "rotation" ? "is-nav-active" : ""}`}
+            aria-pressed={sortMode === "rotation"}
+            data-variant="secondary"
             title="Sort by rotation activity — sectors that just crossed a quadrant boundary first, strongest move first"
             onClick={() => setSortMode((v) => (v === "rotation" ? "ratio" : "rotation"))}
           >
@@ -441,30 +421,27 @@ export default function RotationPage() {
         </div>
       )}
 
-      {error && <p className="mt-2 text-sm text-down">{error}</p>}
+      {error && <Feedback tone="error" className="mt-2">{error}</Feedback>}
 
       {loading && <DeskLoader label="Loading rotation map" />}
 
       {!loading && sectors.length > 0 && (
-        <div className="mt-3 grid gap-3 lg:h-[calc(100vh-230px)] lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
+        <div className="mt-3 grid grid-cols-1 gap-3 lg:h-[calc(100vh-230px)] lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
           <RotationChart sectors={sectors} selected={selected} onSelect={setSelected} />
 
           <div className="flex h-[70vh] min-h-0 flex-col gap-3 lg:h-full">
             {/* Focus stage */}
-            <div
-              className="shrink-0 rounded-xl px-4 py-3"
-              style={{ background: "var(--charcoal)", color: "#fff" }}
-            >
+            <div className="ui-panel shrink-0 px-4 py-3">
               {active ? (
                 <>
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-white/40">
+                  <div className="text-xs font-semibold text-muted">
                     {active.quadrant ? QUADRANT_LABEL[active.quadrant] : "Sector"}
                   </div>
                   <div className="truncate text-[18px] font-semibold tracking-tight">{active.sector}</div>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-data text-[12px]">
                     <span>
                       Ratio{" "}
-                      <span className="font-semibold text-accent">
+                      <span className="font-semibold text-primary">
                         {active.rs_ratio?.toFixed(2) ?? "—"}
                       </span>
                     </span>
@@ -484,13 +461,13 @@ export default function RotationPage() {
                           : "—"}
                       </span>
                     </span>
-                    <span className="text-white/45">{active.member_count} names</span>
+                    <span className="text-muted">{active.member_count} names</span>
                     {(() => {
                       const deg = headingDeg(active.trail);
                       return deg != null ? (
-                        <span className="text-white/45">
+                        <span className="text-muted">
                           Heading{" "}
-                          <span className="font-semibold text-white/80">
+                          <span className="font-semibold text-primary">
                             {Math.round(deg)}°
                           </span>{" "}
                           {headingLabel(deg)}
@@ -501,7 +478,7 @@ export default function RotationPage() {
                   {level !== "stock" && (
                     <button
                       type="button"
-                      className="mt-2 text-[11px] font-semibold text-accent hover:underline"
+                      className="mt-2 text-xs font-semibold text-accent hover:underline"
                       onClick={() => drillInto(active.sector)}
                     >
                       Drill into stocks →
@@ -509,16 +486,16 @@ export default function RotationPage() {
                   )}
                 </>
               ) : (
-                <p className="text-[12px] text-white/50">
+                <p className="text-[12px] text-muted">
                   Click a dot or row to focus a {level} trail.
                 </p>
               )}
             </div>
 
             {/* Sector desk table */}
-            <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+            <section className="flex min-h-0 flex-1 flex-col overflow-hidden ui-surface">
               <div className="shrink-0 border-b border-border px-3 py-2">
-                <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                <h2 className="text-xs font-semibold text-muted">
                   {(LEVEL_LABEL_PLURAL[data?.level ?? level] ?? `${level}s`)
                     .replace(/^./, (c) => c.toUpperCase())}{" "}
                   · {windowSessions}d window
@@ -546,11 +523,11 @@ export default function RotationPage() {
                           onClick={() => setSelected(on ? null : s.sector)}
                         >
                           <td className="max-w-[140px] truncate font-medium">{s.sector}</td>
-                          <td className="font-data text-[10px] uppercase text-secondary">
+                          <td className="font-data text-xs text-secondary">
                             {s.quadrant ? QUADRANT_LABEL[s.quadrant] : "—"}
                           </td>
                           {level === "sector" && (
-                            <td className="font-data text-[10px] text-muted">
+                            <td className="font-data text-xs text-muted">
                               {(cyclePhaseBySector[s.sector] ?? []).join("/") || "—"}
                             </td>
                           )}
@@ -579,10 +556,10 @@ export default function RotationPage() {
       )}
 
       {data?.formula && (
-        <div className="mt-3 text-[11px] text-muted">
+        <div className="mt-3 text-xs text-muted">
           <button
             type="button"
-            className="font-semibold uppercase tracking-wide hover:text-primary"
+            className="font-semibold hover:text-primary"
             onClick={() => setShowFormula((v) => !v)}
           >
             {showFormula ? "Hide" : "Show"} formula
@@ -626,28 +603,65 @@ function RotationChart({
 
   const labeled = sectors.length <= MAX_LABELED;
 
+  // Greedy label placement: biggest sectors first; a label that would collide
+  // with one already placed is dropped (it still shows when the dot is selected).
+  const placedLabels = useMemo(() => {
+    const FONT = 12;
+    const boxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    const out = new Map<string, { x: number; y: number; anchor: "start" | "end" }>();
+    const dots = sectors.flatMap((s) => {
+      const pts = s.trail.filter((p) => p.rs_momentum != null);
+      const last = pts[pts.length - 1];
+      return last ? [{ key: s.sector, x: xAt(last.rs_ratio), y: yAt(last.rs_momentum as number), r: 3 + Math.sqrt(s.member_count) * 0.45 + 2 }] : [];
+    });
+    const order = [...sectors].sort((a, b) => b.member_count - a.member_count);
+    for (const s of order) {
+      const pts = s.trail.filter((p) => p.rs_momentum != null);
+      const last = pts[pts.length - 1];
+      if (!last) continue;
+      const cx = xAt(last.rs_ratio);
+      const cy = yAt(last.rs_momentum as number);
+      const r = 3 + Math.sqrt(s.member_count) * 0.45;
+      const w = s.sector.length * FONT * 0.55;
+      for (const anchor of ["start", "end"] as const) {
+        const x = anchor === "start" ? cx + r + 4 : cx - r - 4;
+        const box = { x0: anchor === "start" ? x : x - w, x1: anchor === "start" ? x + w : x, y0: cy - FONT * 0.8, y1: cy + FONT * 0.4 };
+        if (box.x0 < PAD || box.x1 > W - PAD) continue;
+        if (boxes.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)) continue;
+        // ...and never print a label across another sector's dot
+        if (dots.some((d) => d.key !== s.sector && d.x + d.r > box.x0 && d.x - d.r < box.x1 && d.y + d.r > box.y0 && d.y - d.r < box.y1)) continue;
+        boxes.push(box);
+        out.set(s.sector, { x, y: cy + 4, anchor });
+        break;
+      }
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectors, rMin, rMax, mMin, mMax]);
+
   return (
-    <div className="flex h-[70vh] flex-col overflow-hidden rounded-xl border border-border bg-surface lg:h-full">
-      <div className="shrink-0 border-b border-border px-3 py-2">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-          Rotation map
-        </h2>
-        <p className="text-[10px] text-muted">
-          Ratio 100 · Mom 0 · ink trails · lime = selected
+    <div className="ui-surface flex h-[70vh] flex-col overflow-hidden lg:h-full">
+      <div className="shrink-0 px-4 pt-3">
+        <h2 className="text-sm font-semibold text-primary">Rotation map</h2>
+        <p className="text-xs text-muted">
+          Centre lines: RS-Ratio 100, momentum 0 · trails show the last sessions · the selected sector is highlighted
           {!labeled && ` · labels shown up to ${MAX_LABELED} names — use the table to find others`}
         </p>
       </div>
       <div className="min-h-0 flex-1 p-2">
+        {/* meet (not "none"): stretching the viewBox distorted text and turned dots into ovals. */}
         <svg
           viewBox={`0 0 ${W} ${H}`}
-          preserveAspectRatio="none"
+          preserveAspectRatio="xMidYMid meet"
           className="h-full w-full"
+          role="img"
+          aria-label="Sector rotation map"
         >
-          {/* Subtle quadrant wash — ink only, no rainbow */}
-          <rect x={x100} y={PAD} width={W - PAD - x100} height={y0 - PAD} fill="var(--text-primary)" opacity={0.03} />
-          <rect x={x100} y={y0} width={W - PAD - x100} height={H - PAD - y0} fill="var(--text-primary)" opacity={0.02} />
-          <rect x={PAD} y={y0} width={x100 - PAD} height={H - PAD - y0} fill="var(--text-primary)" opacity={0.02} />
-          <rect x={PAD} y={PAD} width={x100 - PAD} height={y0 - PAD} fill="var(--text-primary)" opacity={0.03} />
+          {/* Quadrant wash in the same hue as that quadrant's dots */}
+          <rect x={x100} y={PAD} width={W - PAD - x100} height={y0 - PAD} fill={QUAD_FILL.leading} opacity={0.07} />
+          <rect x={x100} y={y0} width={W - PAD - x100} height={H - PAD - y0} fill={QUAD_FILL.weakening} opacity={0.07} />
+          <rect x={PAD} y={y0} width={x100 - PAD} height={H - PAD - y0} fill={QUAD_FILL.lagging} opacity={0.07} />
+          <rect x={PAD} y={PAD} width={x100 - PAD} height={y0 - PAD} fill={QUAD_FILL.improving} opacity={0.07} />
 
           {/* Grid */}
           <line x1={x100} y1={PAD} x2={x100} y2={H - PAD} stroke="var(--border-strong)" strokeWidth={1.5} />
@@ -691,12 +705,11 @@ function RotationChart({
               x={x}
               y={y}
               textAnchor={anchor}
-              fontSize={10}
+              fontSize={12}
               fontWeight={600}
               fill="var(--text-muted)"
-              style={{ letterSpacing: "0.08em" }}
             >
-              {QUADRANT_LABEL[key]?.toUpperCase()}
+              {QUADRANT_LABEL[key]}
             </text>
           ))}
 
@@ -704,7 +717,7 @@ function RotationChart({
             x={x100}
             y={H - PAD + 28}
             textAnchor="middle"
-            fontSize={10}
+            fontSize={12}
             fill="var(--text-muted)"
           >
             RS-Ratio →
@@ -713,7 +726,7 @@ function RotationChart({
             x={14}
             y={(PAD + y0) / 2}
             textAnchor="middle"
-            fontSize={10}
+            fontSize={12}
             fill="var(--text-muted)"
             transform={`rotate(-90, 14, ${(PAD + y0) / 2})`}
           >
@@ -765,29 +778,29 @@ function RotationChart({
                       cx={xAt(last.rs_ratio)}
                       cy={yAt(last.rs_momentum as number)}
                       r={isSel ? radius + 3 : radius}
-                      fill={isSel ? "var(--accent)" : "var(--text-primary)"}
-                      stroke={isSel ? "var(--accent-ink)" : "var(--surface)"}
-                      strokeWidth={isSel ? 2 : 1}
+                      fill={s.quadrant ? QUAD_FILL[s.quadrant] : "var(--text-muted)"}
+                      stroke={isSel ? "var(--text-primary)" : "var(--bg-surface)"}
+                      strokeWidth={isSel ? 2.5 : 1.5}
                     />
                     {isSel && (
                       <text
                         x={xAt(last.rs_ratio)}
                         y={yAt(last.rs_momentum as number) - radius - 8}
                         textAnchor="middle"
-                        fontSize={11}
+                        fontSize={13}
                         fontWeight={600}
                         fill="var(--text-primary)"
                       >
                         {s.sector}
                       </text>
                     )}
-                    {!isSel && labeled && (
+                    {!isSel && labeled && placedLabels.has(s.sector) && (
                       <text
-                        x={xAt(last.rs_ratio) + radius + 3}
-                        y={yAt(last.rs_momentum as number) + 3}
-                        fontSize={9}
-                        fill="var(--text-muted)"
-                        opacity={dim ? 0.35 : 0.85}
+                        x={placedLabels.get(s.sector)!.x}
+                        y={placedLabels.get(s.sector)!.y}
+                        textAnchor={placedLabels.get(s.sector)!.anchor}
+                        fontSize={12}
+                        fill="var(--text-secondary)"
                       >
                         {s.sector}
                       </text>
@@ -795,8 +808,8 @@ function RotationChart({
                     {isSel && headingPixelDeg != null && (
                       <polygon
                         points="0,-5 11,0 0,5"
-                        fill="var(--accent)"
-                        stroke="var(--accent-ink)"
+                        fill="var(--text-primary)"
+                        stroke="var(--bg-surface)"
                         strokeWidth={1}
                         transform={`translate(${xAt(last.rs_ratio)}, ${yAt(
                           last.rs_momentum as number

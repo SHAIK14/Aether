@@ -1,51 +1,53 @@
-import { Outfit, IBM_Plex_Mono } from "next/font/google";
+// Self-hosted (npm) instead of next/font/google: the Google download failed
+// in dev and silently fell back to Arial. Inter matches the BoardUI reference.
+import "@fontsource-variable/inter";
 import "./globals.css";
 import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Providers } from "@/components/shell/Providers";
-
-const outfit = Outfit({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-outfit",
-});
-
-const ibmPlexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-ibm-plex-mono",
-});
 
 export const metadata: Metadata = {
   title: "Aether — India Market Intelligence",
   description: "NSE sector, industry, and stock desk",
 };
 
+const themeScript = `
+  try {
+    var saved = localStorage.getItem("aether-theme");
+    var mode = saved === "light" || saved === "dark" ? saved : "dark";
+    document.documentElement.dataset.theme = mode;
+    document.documentElement.style.colorScheme = mode;
+  } catch (_) {}
+`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <ClerkProvider
       appearance={{
         variables: {
-          colorPrimary: "#d6ff00",
-          colorPrimaryForeground: "#121212",
-          colorBackground: "#161616",
-          colorInput: "#0a0a0a",
-          colorInputForeground: "#f5f5f2",
-          colorForeground: "#f5f5f2",
-          colorMutedForeground: "#9a9a96",
-          colorNeutral: "#f5f5f2",
-          colorBorder: "#2a2a2a",
-          colorDanger: "#ff5a6a",
-          colorSuccess: "#3dd68c",
-          borderRadius: "0.5rem",
-          fontFamily: "var(--font-outfit)",
+          colorPrimary: "var(--accent)",
+          colorPrimaryForeground: "var(--accent-ink)",
+          colorBackground: "var(--bg-surface)",
+          colorInput: "var(--bg-raised)",
+          colorInputForeground: "var(--text-primary)",
+          colorForeground: "var(--text-primary)",
+          colorMutedForeground: "var(--text-secondary)",
+          colorNeutral: "var(--text-primary)",
+          colorBorder: "var(--border)",
+          colorDanger: "var(--down)",
+          colorSuccess: "var(--up)",
+          borderRadius: "0.625rem",
+          fontFamily: "var(--font-body)",
         },
         elements: {
-          card: { border: "1px solid #2a2a2a", boxShadow: "none" },
+          card: { border: "1px solid var(--border)", boxShadow: "var(--shadow-card)" },
         },
       }}
     >
-      <html lang="en" className={`${outfit.variable} ${ibmPlexMono.variable}`} data-theme="dark" suppressHydrationWarning>
+      <html lang="en" data-theme="dark" suppressHydrationWarning>
+        <head>
+          <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        </head>
         <body>
           <Providers>{children}</Providers>
         </body>

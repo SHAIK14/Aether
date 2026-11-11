@@ -64,8 +64,8 @@ export function Select({
         aria-expanded={open}
         aria-label={`${label}: ${current}`}
         onClick={() => setOpen((v) => !v)}
-        className={`flex w-full items-center justify-between gap-1.5 rounded-md border bg-surface px-2 py-1 font-data text-[12px] font-medium text-primary transition-colors ${
-          open ? "border-primary" : "border-border hover:border-border-strong"
+        className={`flex min-h-9 w-full items-center justify-between gap-1.5 rounded-[10px] border bg-surface px-2.5 py-1 font-data text-xs font-medium text-primary transition-colors ${
+          open ? "border-accent ring-2 ring-accent/15" : "border-border hover:border-border-strong"
         }`}
       >
         <span className="truncate">{current}</span>
@@ -92,7 +92,7 @@ export function Select({
             ref={popRef}
             role="listbox"
             style={{ position: "fixed", top: rect.top, left: rect.left, minWidth: rect.width }}
-            className="z-[80] max-h-56 overflow-auto rounded-md border border-border bg-surface py-1 shadow-xl"
+            className="z-[80] max-h-56 overflow-auto rounded-[10px] border border-border bg-surface py-1 shadow-[var(--shadow-popover)]"
           >
             {options.map((o) => (
               <li key={o.value}>
@@ -104,11 +104,11 @@ export function Select({
                     onChange(o.value);
                     setOpen(false);
                   }}
-                  className={`flex w-full items-center gap-2 whitespace-nowrap px-2.5 py-1.5 text-left font-data text-[12px] transition-colors hover:bg-hover ${
-                    o.value === value ? "font-semibold text-primary" : "text-secondary"
+                  className={`flex min-h-8 w-full items-center gap-2 whitespace-nowrap px-2.5 py-1.5 text-left font-data text-xs transition-colors hover:bg-hover ${
+                    o.value === value ? "bg-accent-soft font-semibold text-accent" : "text-secondary"
                   }`}
                 >
-                  <span className={`h-1 w-1 rounded-full ${o.value === value ? "bg-primary" : "bg-transparent"}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full ${o.value === value ? "bg-accent" : "bg-transparent"}`} />
                   {o.label}
                 </button>
               </li>

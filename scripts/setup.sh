@@ -3,15 +3,36 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+if [[ ! -f "$ROOT/.env" ]]; then
+  cp "$ROOT/.env.example" "$ROOT/.env"
+  echo "Created .env from .env.example."
+  echo "Set POSTGRES_PASSWORD and replace CHANGE_ME in DATABASE_URL, then rerun setup."
+  exit 1
+fi
+if ! grep -Eq '^POSTGRES_PASSWORD=.+$' "$ROOT/.env" || grep -Eq '^DATABASE_URL=.*CHANGE_ME' "$ROOT/.env"; then
+  echo "ERROR: Set POSTGRES_PASSWORD and the matching password in DATABASE_URL inside .env."
+  exit 1
+fi
+if [[ ! -f "$ROOT/client/.env.local" ]]; then
+  cp "$ROOT/client/.env.example" "$ROOT/client/.env.local"
+  echo "Created client/.env.local. Add Clerk keys there to enable sign-in and admin controls."
+fi
+
 echo "==> Postgres"
 docker compose up -d postgres
 echo "    waiting for postgres..."
+ready=false
 for i in {1..30}; do
   if docker compose exec -T postgres pg_isready -U aether -d aether >/dev/null 2>&1; then
+    ready=true
     break
   fi
   sleep 1
 done
+if [[ "$ready" != true ]]; then
+  echo "ERROR: Postgres did not become ready within 30 seconds."
+  exit 1
+fi
 
 echo "==> Python venv"
 if ! command -v python3 >/dev/null 2>&1; then

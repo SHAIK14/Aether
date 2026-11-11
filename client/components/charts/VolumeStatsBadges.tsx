@@ -16,9 +16,9 @@ const CORNER_CLASS: Record<Corner, string> = {
 };
 
 const SIZE_TEXT: Record<TableSize, string> = {
-  tiny: "text-[9px]",
-  small: "text-[10px]",
-  normal: "text-[11px]",
+  tiny: "text-xs",
+  small: "text-xs",
+  normal: "text-xs",
 };
 
 function fmtTurnover(crores: number | null, units: "Crores" | "Millions"): string {

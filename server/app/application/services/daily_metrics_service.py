@@ -9,7 +9,7 @@ from typing import Callable
 from uuid import UUID, uuid4
 
 import pandas as pd
-from sqlalchemy import select, text
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +28,7 @@ RS_WINDOWS = (63, 126, 189, 252)
 RS_WEIGHTS = (0.40, 0.20, 0.20, 0.20)
 MIN_BARS_FOR_RS = 63
 LOOKBACK_CALENDAR_DAYS = 420  # ~14 months calendar to cover 252 sessions
+METRICS_RETENTION_SESSIONS = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,12 +78,13 @@ class DailyMetricsComputeService:
             upserted = 0
             for i in range(0, len(rows), self._chunk):
                 chunk = rows[i : i + self._chunk]
-                await self._upsert(chunk)
+                upserted += await self._upsert(chunk)
                 await self._session.commit()
-                upserted += len(chunk)
                 if (i // self._chunk) % 10 == 0:
-                    self._progress(f"  upserted {upserted:,}/{len(rows):,}")
+                    processed = min(i + len(chunk), len(rows))
+                    self._progress(f"  processed {processed:,}/{len(rows):,}")
 
+            await self._prune_history()
             await self._sync_runs.complete_success(run.id, upserted)
             await self._session.commit()
             return DailyMetricsComputeResult(
@@ -143,41 +145,64 @@ class DailyMetricsComputeService:
         result = await self._session.execute(stmt)
         return {row.symbol_id: row.industry for row in result.all()}
 
-    async def _upsert(self, rows: list[dict]) -> None:
+    async def _upsert(self, rows: list[dict]) -> int:
         if not rows:
-            return
+            return 0
         stmt = insert(DailyMetricsModel).values(rows)
+        columns = (
+            "rs_rating",
+            "rs_raw",
+            "ema_20",
+            "ema_50",
+            "sma_50",
+            "sma_150",
+            "updown_vol_ratio_50",
+            "atr14",
+            "no_demand",
+            "no_supply",
+            "pocket_pivot",
+            "buyable_gap_up",
+            "bb_width_pct",
+            "bb_squeeze",
+            "sma_200",
+            "sma150_rising",
+            "vcp_contractions",
+            "vcp_ready",
+            "stage2_breakout_recent",
+            "stage2_days_since",
+            "peer_rank",
+            "peer_count",
+            "close",
+            "acc_dis",
+            "acc_dis_ratio",
+        )
+        changed = or_(
+            *(getattr(DailyMetricsModel, name).is_distinct_from(getattr(stmt.excluded, name)) for name in columns)
+        )
         stmt = stmt.on_conflict_do_update(
             constraint="uq_daily_metrics_asof_symbol",
-            set_={
-                "rs_rating": stmt.excluded.rs_rating,
-                "rs_raw": stmt.excluded.rs_raw,
-                "ema_20": stmt.excluded.ema_20,
-                "ema_50": stmt.excluded.ema_50,
-                "sma_50": stmt.excluded.sma_50,
-                "sma_150": stmt.excluded.sma_150,
-                "updown_vol_ratio_50": stmt.excluded.updown_vol_ratio_50,
-                "atr14": stmt.excluded.atr14,
-                "no_demand": stmt.excluded.no_demand,
-                "no_supply": stmt.excluded.no_supply,
-                "pocket_pivot": stmt.excluded.pocket_pivot,
-                "buyable_gap_up": stmt.excluded.buyable_gap_up,
-                "bb_width_pct": stmt.excluded.bb_width_pct,
-                "bb_squeeze": stmt.excluded.bb_squeeze,
-                "sma_200": stmt.excluded.sma_200,
-                "sma150_rising": stmt.excluded.sma150_rising,
-                "vcp_contractions": stmt.excluded.vcp_contractions,
-                "vcp_ready": stmt.excluded.vcp_ready,
-                "stage2_breakout_recent": stmt.excluded.stage2_breakout_recent,
-                "stage2_days_since": stmt.excluded.stage2_days_since,
-                "peer_rank": stmt.excluded.peer_rank,
-                "peer_count": stmt.excluded.peer_count,
-                "close": stmt.excluded.close,
-                "acc_dis": stmt.excluded.acc_dis,
-                "acc_dis_ratio": stmt.excluded.acc_dis_ratio,
-            },
+            set_={name: getattr(stmt.excluded, name) for name in columns},
+            where=changed,
         )
-        await self._session.execute(stmt)
+        result = await self._session.execute(stmt)
+        return result.rowcount or 0
+
+    async def _prune_history(self) -> int:
+        cutoff = (
+            await self._session.execute(
+                select(DailyMetricsModel.asof_date)
+                .distinct()
+                .order_by(DailyMetricsModel.asof_date.desc())
+                .offset(METRICS_RETENTION_SESSIONS - 1)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if cutoff is None:
+            return 0
+        result = await self._session.execute(
+            delete(DailyMetricsModel).where(DailyMetricsModel.asof_date < cutoff)
+        )
+        return result.rowcount or 0
 
 
 def _compute_metric_rows(

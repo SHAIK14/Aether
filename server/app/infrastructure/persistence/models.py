@@ -10,6 +10,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    PrimaryKeyConstraint,
     String,
     Text,
     UniqueConstraint,
@@ -81,12 +82,11 @@ class SymbolMetaModel(Base):
 class DailyPriceModel(Base):
     __tablename__ = "daily_prices"
     __table_args__ = (
-        UniqueConstraint("trading_date", "symbol_id", name="uq_daily_prices_date_symbol"),
+        PrimaryKeyConstraint("trading_date", "symbol_id", name="uq_daily_prices_date_symbol"),
         Index("ix_daily_prices_date_change", "trading_date", "change_pct"),
         Index("ix_daily_prices_symbol_date", "symbol_id", "trading_date"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     trading_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     symbol_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("symbols.id", ondelete="CASCADE"), nullable=False

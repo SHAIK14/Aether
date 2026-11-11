@@ -797,6 +797,8 @@ class ScanHitSchema(BaseModel):
     roce: Decimal | None = None
     de: Decimal | None = None
     delivery_pct: Decimal | None = None
+    deliv_avg_pct: Decimal | None = None
+    deliv_ratio: Decimal | None = None
     mcap_divergence_pct: Decimal | None = None
     acc_dis: str | None = None
     is_fno: bool | None = None

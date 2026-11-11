@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert
@@ -103,16 +103,18 @@ class CorpActionsService:
             await self._session.commit()
             raise
 
-    async def apply_factors(self) -> tuple[int, int]:
+    async def apply_factors(self, symbol_ids: set[UUID] | None = None) -> tuple[int, int]:
         """Stamp adj_factor via set-based SQL (affected symbols only)."""
-        rows = (
-            await self._session.execute(
-                select(CorpActionModel).where(
-                    CorpActionModel.symbol_id.is_not(None),
-                    CorpActionModel.kind.in_(("bonus", "split", "rights", "demerger")),
-                )
-            )
-        ).scalars().all()
+        if symbol_ids is not None and not symbol_ids:
+            return 0, 0
+
+        action_stmt = select(CorpActionModel).where(
+            CorpActionModel.symbol_id.is_not(None),
+            CorpActionModel.kind.in_(("bonus", "split", "rights", "demerger")),
+        )
+        if symbol_ids is not None:
+            action_stmt = action_stmt.where(CorpActionModel.symbol_id.in_(symbol_ids))
+        rows = (await self._session.execute(action_stmt)).scalars().all()
 
         events: list[dict] = []
         for r in rows:
@@ -125,10 +127,15 @@ class CorpActionsService:
         # amount into a ratio -- bonus/split/rights/demerger are pure ratios
         # and don't. One set-based LATERAL join gets every dividend's prev
         # close in a single query instead of ~14k round trips.
+        scope_clause = ""
+        params: dict[str, object] = {}
+        if symbol_ids is not None:
+            scope_clause = "AND ca.symbol_id = ANY(:scope_sids)"
+            params["scope_sids"] = sorted(symbol_ids, key=str)
         div_rows = (
             await self._session.execute(
                 text(
-                    """
+                    f"""
                     SELECT ca.symbol_id, ca.ex_date, ca.cash_amount, dp.close AS prev_close
                     FROM corp_actions ca
                     JOIN LATERAL (
@@ -140,8 +147,10 @@ class CorpActionsService:
                     WHERE ca.kind = 'dividend'
                       AND ca.symbol_id IS NOT NULL
                       AND ca.cash_amount IS NOT NULL
+                      {scope_clause}
                     """
-                )
+                ),
+                params,
             )
         ).all()
         for sid, ex_date, cash_amount, prev_close in div_rows:
@@ -162,13 +171,6 @@ class CorpActionsService:
             return 0, 0
 
         sids = sorted({e["sid"] for e in events}, key=str)
-        # Reset only names that have actions — not the whole warehouse.
-        await self._session.execute(
-            text("UPDATE daily_prices SET adj_factor = 1 WHERE symbol_id = ANY(:sids)"),
-            {"sids": sids},
-        )
-        await self._session.commit()
-
         await self._session.execute(
             text(
                 """
@@ -198,16 +200,22 @@ class CorpActionsService:
                     UPDATE daily_prices dp
                     SET adj_factor = sub.prod
                     FROM (
-                        SELECT dp2.id AS id,
-                               EXP(SUM(LN(e.factor)))::numeric AS prod
+                        SELECT dp2.symbol_id,
+                               dp2.trading_date,
+                               COALESCE(
+                                   ROUND(EXP(SUM(LN(e.factor)))::numeric, 10),
+                                   1::numeric
+                               ) AS prod
                         FROM daily_prices dp2
-                        JOIN _adj_evt e
+                        LEFT JOIN _adj_evt e
                           ON e.symbol_id = dp2.symbol_id
                          AND e.ex_date > dp2.trading_date
                         WHERE dp2.symbol_id = ANY(:sids)
-                        GROUP BY dp2.id
+                        GROUP BY dp2.symbol_id, dp2.trading_date
                     ) sub
-                    WHERE dp.id = sub.id
+                    WHERE dp.symbol_id = sub.symbol_id
+                      AND dp.trading_date = sub.trading_date
+                      AND dp.adj_factor IS DISTINCT FROM sub.prod
                     """
                 ),
                 {"sids": batch},

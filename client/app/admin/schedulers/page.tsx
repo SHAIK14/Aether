@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { AppShell } from "@/components/shell/AppShell";
+import { Badge, Feedback, Surface } from "@/components/ui/primitives";
 import { api, type SyncJobDetail } from "@/lib/api";
 
 /** Clerk-gated (middleware.ts protects /admin/*) + admin-allowlist-gated on
@@ -39,10 +40,10 @@ function durationLabel(startedAt: string | null, finishedAt: string | null): str
   return `${hours}h ${minutes % 60}m`;
 }
 
-function statusStyle(status: string, startedAt: string | null): { label: string; color: string; bg: string } {
-  if (status === "success") return { label: "OK", color: "var(--up)", bg: "color-mix(in srgb, var(--up) 15%, transparent)" };
-  if (status === "failed") return { label: "FAILED", color: "var(--down)", bg: "color-mix(in srgb, var(--down) 15%, transparent)" };
-  if (status === "never") return { label: "NEVER RUN", color: "var(--text-muted)", bg: "transparent" };
+function statusStyle(status: string, startedAt: string | null): { label: string; tone: "neutral" | "accent" | "up" | "down" | "warning" } {
+  if (status === "success") return { label: "OK", tone: "up" };
+  if (status === "failed") return { label: "FAILED", tone: "down" };
+  if (status === "never") return { label: "NEVER RUN", tone: "neutral" };
   if (status === "running") {
     // A "running" job whose start is more than a few hours old almost
     // certainly isn't actually running -- the process that owned it was
@@ -50,10 +51,10 @@ function statusStyle(status: string, startedAt: string | null): { label: string;
     // rather than showing a calm "running" forever.
     const stale = startedAt ? Date.now() - new Date(startedAt).getTime() > 3 * 60 * 60 * 1000 : false;
     return stale
-      ? { label: "STUCK?", color: "#e08a1a", bg: "rgba(224,138,26,0.15)" }
-      : { label: "RUNNING", color: "#2f6fed", bg: "rgba(47,111,237,0.15)" };
+      ? { label: "STUCK?", tone: "warning" }
+      : { label: "RUNNING", tone: "accent" as const };
   }
-  return { label: status.toUpperCase(), color: "var(--text-muted)", bg: "transparent" };
+  return { label: status.toUpperCase(), tone: "neutral" };
 }
 
 export default function SchedulerMonitorPage() {
@@ -107,33 +108,30 @@ export default function SchedulerMonitorPage() {
             API keys →
           </a>
           {schedulerEnabled != null && (
-            <span
-              className="rounded-md border border-border px-2 py-1 font-data font-semibold"
-              style={{ color: schedulerEnabled ? "var(--up)" : "var(--down)" }}
-            >
+            <Badge tone={schedulerEnabled ? "up" : "down"}>
               scheduler {schedulerEnabled ? "on" : "off"}
-            </span>
+            </Badge>
           )}
           {failedCount > 0 && (
-            <span className="rounded-md px-2 py-1 font-data font-semibold" style={{ color: "var(--down)", background: "rgba(201,20,58,0.12)" }}>
+            <Badge tone="down">
               {failedCount} failed
-            </span>
+            </Badge>
           )}
           {stuckCount > 0 && (
-            <span className="rounded-md px-2 py-1 font-data font-semibold" style={{ color: "#e08a1a", background: "rgba(224,138,26,0.12)" }}>
+            <Badge tone="warning">
               {stuckCount} stuck
-            </span>
+            </Badge>
           )}
         </div>
       </div>
 
-      {error && <p className="text-sm text-down">{error}</p>}
+      {error && <Feedback tone="error">{error}</Feedback>}
 
-      <div className="overflow-hidden rounded-xl border border-border">
+      <Surface className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full font-data text-[12px]">
             <thead>
-              <tr className="border-b border-border bg-surface text-[10px] uppercase text-muted">
+              <tr className="border-b border-border bg-surface text-xs text-muted">
                 <th className="px-3 py-2 text-left font-normal">Job</th>
                 <th className="px-3 py-2 text-left font-normal">Status</th>
                 <th className="px-3 py-2 text-left font-normal">Started</th>
@@ -150,18 +148,18 @@ export default function SchedulerMonitorPage() {
                   <tr key={j.job_type} className="border-b border-border last:border-0">
                     <td className="px-3 py-2">
                       <div className="font-semibold text-primary">{j.label}</div>
-                      <div className="text-[10px] text-muted">{j.job_type}</div>
+                      <div className="text-xs text-muted">{j.job_type}</div>
                     </td>
                     <td className="px-3 py-2">
-                      <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold" style={{ color: st.color, background: st.bg }}>
+                      <Badge tone={st.tone}>
                         {st.label}
-                      </span>
+                      </Badge>
                     </td>
                     <td className="px-3 py-2 text-secondary">{fmtIst(j.started_at)}</td>
                     <td className="px-3 py-2 text-secondary">{fmtIst(j.finished_at)}</td>
                     <td className="px-3 py-2 text-right text-secondary">{durationLabel(j.started_at, j.finished_at)}</td>
                     <td className="px-3 py-2 text-right text-secondary">{j.records_processed.toLocaleString("en-IN")}</td>
-                    <td className="max-w-[280px] px-3 py-2 text-[11px] text-down">
+                    <td className="max-w-[280px] px-3 py-2 text-xs text-down">
                       {j.error_message ? <span title={j.error_message}>{j.error_message.slice(0, 90)}</span> : <span className="text-muted">—</span>}
                     </td>
                   </tr>
@@ -177,7 +175,7 @@ export default function SchedulerMonitorPage() {
             </tbody>
           </table>
         </div>
-      </div>
+      </Surface>
     </AppShell>
   );
 }

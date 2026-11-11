@@ -52,41 +52,23 @@ function scoreLabel(lens: StructureLens, maPeriod: MaPeriod): string {
   return `>SMA${maPeriod}`;
 }
 
-/** Discrete 0–100 LED meter — ink only (no blue/teal fight with lime slab). */
-function ScoreMeter({
-  pct,
-  active,
-  cells = 20,
-}: {
-  pct: number;
-  active?: boolean;
-  cells?: number;
-}) {
+/** 0–100 share bar: one continuous fill in the primary series colour on a
+ * neutral track (the old 20-block white "LED" read as a loading skeleton). */
+function ScoreMeter({ pct }: { pct: number; active?: boolean; cells?: number }) {
   const clamped = Math.min(100, Math.max(0, pct));
-  const filled = Math.round((clamped / 100) * cells);
-  const on = !!active;
   return (
     <div
-      className="flex h-2.5 w-full items-stretch gap-px"
+      className="h-1.5 w-full overflow-hidden rounded-full bg-track"
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(clamped)}
       title={`${clamped.toFixed(1)}%`}
-      aria-label={`${clamped.toFixed(0)} percent`}
     >
-      {Array.from({ length: cells }, (_, i) => {
-        const lit = i < filled;
-        return (
-          <span
-            key={i}
-            className="min-w-0 flex-1 rounded-[1px] transition-colors duration-200"
-            style={{
-              background: lit
-                ? "currentColor"
-                : on
-                  ? "color-mix(in srgb, currentColor 16%, transparent)"
-                  : "var(--track)",
-            }}
-          />
-        );
-      })}
+      <div
+        className="h-full rounded-full transition-[width] duration-300"
+        style={{ width: `${Math.max(clamped > 0 ? 2 : 0, clamped)}%`, background: "var(--series-focus)" }}
+      />
     </div>
   );
 }
@@ -115,10 +97,6 @@ export default function AnalyticsPage() {
 
   const metric = scoreLabel(lens, maPeriod);
 
-  const maxScore = useMemo(
-    () => Math.max(1, ...sectors.map((s) => parseFloat(s.score_pct) || 0)),
-    [sectors]
-  );
 
   const lensParams = useMemo(
     () => ({
@@ -295,8 +273,9 @@ export default function AnalyticsPage() {
 
   return (
     <AppShell dense>
+      <h1 className="sr-only">Sector structure</h1>
       <div className="flex flex-col gap-3">
-        <div className="rounded-xl border border-border bg-surface p-1">
+        <div className="ui-surface p-1">
           <div className="grid gap-1 sm:grid-cols-3">
             {LENSES.map((l) => {
               const on = lens === l.id;
@@ -306,13 +285,13 @@ export default function AnalyticsPage() {
                   type="button"
                   onClick={() => setLens(l.id)}
                   title={l.blurb}
-                  className={`rounded-lg px-3 py-2.5 text-left transition-colors ${
+                    className={`rounded-[10px] px-3 py-2.5 text-left transition-colors ${
                     on ? "is-selected-slab" : "text-primary"
                   }`}
                 >
                   <div className="text-sm font-semibold">{l.label}</div>
                   <div
-                    className="mt-0.5 text-[11px] leading-snug"
+                    className="mt-0.5 text-xs leading-snug"
                     style={{ opacity: on ? 0.72 : 1, color: on ? "inherit" : "var(--text-secondary)" }}
                   >
                     {l.question}
@@ -323,17 +302,17 @@ export default function AnalyticsPage() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-border bg-surface px-3 py-2.5">
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 text-[12px]">
+        <div className="ui-surface px-3 py-2.5">
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 text-xs">
             {lens === "near52w" && (
               <label className="flex flex-col gap-1">
-                <span className="text-[10px] font-medium uppercase tracking-wide text-muted">
+                <span className="text-xs font-semibold text-muted">
                   Within 52W high
                 </span>
                 <select
                   value={threshold}
                   onChange={(e) => setThreshold(Number(e.target.value))}
-                  className="rounded-md border border-border bg-page px-2 py-1.5 font-data text-[12px]"
+                  className="ui-field !w-auto font-data"
                 >
                   {[3, 5, 8, 10, 15].map((n) => (
                     <option key={n} value={n}>
@@ -345,13 +324,13 @@ export default function AnalyticsPage() {
             )}
             {lens === "rs" && (
               <label className="flex flex-col gap-1">
-                <span className="text-[10px] font-medium uppercase tracking-wide text-muted">
+                <span className="text-xs font-semibold text-muted">
                   RS cutoff
                 </span>
                 <select
                   value={rsMin}
                   onChange={(e) => setRsMin(Number(e.target.value))}
-                  className="rounded-md border border-border bg-page px-2 py-1.5 font-data text-[12px]"
+                  className="ui-field !w-auto font-data"
                 >
                   {[50, 60, 70, 80, 90].map((n) => (
                     <option key={n} value={n}>
@@ -363,16 +342,16 @@ export default function AnalyticsPage() {
             )}
             {lens === "ma" && (
               <label className="flex flex-col gap-1">
-                <span className="text-[10px] font-medium uppercase tracking-wide text-muted">
+                <span className="text-xs font-semibold text-muted">
                   Moving average
                 </span>
-                <div className="flex rounded-md border border-border p-0.5">
+                <div className="ui-segmented">
                   {([50, 200] as MaPeriod[]).map((n) => (
                     <button
                       key={n}
                       type="button"
                       onClick={() => setMaPeriod(n)}
-                      className={`rounded px-2.5 py-1 font-data text-[12px] font-semibold ${
+                      className={`font-data ${
                         maPeriod === n ? "is-selected-slab" : ""
                       }`}
                       style={maPeriod === n ? undefined : { color: "var(--text-secondary)" }}
@@ -384,14 +363,14 @@ export default function AnalyticsPage() {
               </label>
             )}
             <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-medium uppercase tracking-wide text-muted">
+              <span className="text-xs font-semibold text-muted">
                 Stock list
               </span>
-              <div className="flex rounded-md border border-border p-0.5">
+              <div className="ui-segmented">
                 <button
                   type="button"
                   onClick={() => void reloadStocks(true)}
-                  className={`rounded px-2.5 py-1 text-[12px] font-semibold ${
+                  className={`${
                     hitsOnly ? "is-selected-slab" : "text-secondary"
                   }`}
                 >
@@ -400,7 +379,7 @@ export default function AnalyticsPage() {
                 <button
                   type="button"
                   onClick={() => void reloadStocks(false)}
-                  className={`rounded px-2.5 py-1 text-[12px] font-semibold ${
+                  className={`${
                     !hitsOnly ? "is-selected-slab" : "text-secondary"
                   }`}
                 >
@@ -412,7 +391,7 @@ export default function AnalyticsPage() {
         </div>
 
         {error && (
-          <div className="rounded-md border border-down/30 bg-down/5 px-4 py-2 text-sm text-down">
+          <div className="ui-feedback text-down" data-tone="error">
             {error}
           </div>
         )}
@@ -421,18 +400,17 @@ export default function AnalyticsPage() {
           <DeskLoaderBlock label="Loading sectors" />
         ) : (
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
-            <section className="flex max-h-[calc(100vh-260px)] flex-col overflow-hidden rounded-xl border border-border bg-surface">
+            <section className="ui-surface flex max-h-[calc(100vh-260px)] flex-col overflow-hidden">
               <div className="shrink-0 flex items-baseline justify-between border-b border-border px-4 py-2.5">
                 <h2 className="text-sm font-semibold text-primary">Sectors · {metric}</h2>
                 {tradingDate && (
-                  <span className="font-data text-[11px] text-muted">As of {fmtDateShort(tradingDate)}</span>
+                  <span className="font-data text-xs text-muted">As of {fmtDateShort(tradingDate)}</span>
                 )}
               </div>
               <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
                 {sectors.map((s) => {
                   const pct = parseFloat(s.score_pct) || 0;
                   const active = selectedSector === s.sector;
-                  const vsLead = maxScore > 0 ? (pct / maxScore) * 100 : 0;
                   return (
                     <button
                       key={s.sector}
@@ -447,30 +425,11 @@ export default function AnalyticsPage() {
                         <span className="font-data font-semibold">{pct.toFixed(0)}%</span>
                       </div>
                       <ScoreMeter pct={pct} active={active} />
-                      <div
-                        className="mt-1 h-0.5 overflow-hidden rounded-full"
-                        style={{
-                          background: active
-                            ? "color-mix(in srgb, currentColor 16%, transparent)"
-                            : "var(--track)",
-                        }}
-                      >
-                        <div
-                          className="h-full rounded-full transition-[width] duration-300"
-                          style={{
-                            width: `${Math.max(2, vsLead)}%`,
-                            background: active ? "currentColor" : "var(--text-muted)",
-                          }}
-                        />
-                      </div>
-                      <div
-                        className="mt-1 flex justify-between font-data text-[11px]"
-                        style={{ opacity: active ? 0.7 : 1, color: active ? "inherit" : "var(--text-secondary)" }}
-                      >
+                      <div className="mt-1.5 flex justify-between font-data text-xs text-secondary">
                         <span>
                           {s.hit_count}/{s.total} · {s.industry_count} industries
                         </span>
-                        {s.median_rs != null && <span>med RS {s.median_rs}</span>}
+                        {s.median_rs != null && <span>Median RS {s.median_rs}</span>}
                       </div>
                     </button>
                   );
@@ -479,7 +438,7 @@ export default function AnalyticsPage() {
             </section>
 
             <div className="flex max-h-[calc(100vh-260px)] flex-col gap-3 overflow-hidden">
-              <section className="shrink-0 rounded-xl border border-border bg-surface px-4 py-3">
+              <section className="ui-surface shrink-0 px-4 py-3">
                 <h2 className="text-sm font-semibold text-primary">
                   {selectedSector ?? "—"}
                 </h2>
@@ -494,11 +453,11 @@ export default function AnalyticsPage() {
                 )}
               </section>
 
-              <section className="flex min-h-0 flex-[0.9] flex-col overflow-hidden rounded-xl border border-border bg-surface">
+              <section className="flex min-h-0 flex-[0.9] flex-col overflow-hidden ui-surface">
                 <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2.5">
                   <div>
                     <h2 className="text-sm font-semibold text-primary">Industries</h2>
-                    <p className="text-[11px] text-secondary">
+                    <p className="text-xs text-secondary">
                       {metric} = heat inside industry · Contrib = share of sector hits
                     </p>
                   </div>
@@ -554,7 +513,7 @@ export default function AnalyticsPage() {
                 </div>
               </section>
 
-              <section className="flex min-h-0 flex-[1.2] flex-col overflow-hidden rounded-xl border border-border bg-surface">
+              <section className="flex min-h-0 flex-[1.2] flex-col overflow-hidden ui-surface">
                 <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2.5">
                   <div>
                     <h2 className="text-sm font-semibold text-primary">
@@ -565,7 +524,7 @@ export default function AnalyticsPage() {
                           ? ` · ${selectedSector}`
                           : ""}
                     </h2>
-                    <p className="text-[11px] text-secondary">
+                    <p className="text-xs text-secondary">
                       Sorted by RS · {hitsOnly ? "hits only" : "all names"}
                     </p>
                   </div>
@@ -607,7 +566,7 @@ export default function AnalyticsPage() {
                                 <div className="font-data font-bold text-primary">
                                   <StockLink symbol={s.symbol} />
                                 </div>
-                                <div className="text-[10px] text-secondary">{s.industry}</div>
+                                <div className="text-xs text-secondary">{s.industry}</div>
                               </td>
                               <td className="num font-data font-semibold text-primary">
                                 {s.rs_rating ?? "—"}

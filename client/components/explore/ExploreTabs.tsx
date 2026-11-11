@@ -14,22 +14,22 @@ const TABS = [
 export function ExploreTabs() {
   const pathname = usePathname();
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-border pb-3">
+    <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-border pb-3">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-primary md:text-2xl">Explore</h1>
-        <p className="text-[12px] text-muted">Universe · taxonomy · one-name jump</p>
+        <p className="text-xs text-muted">Universe · taxonomy · one-name jump</p>
       </div>
-      <div className="ml-auto flex overflow-hidden rounded-lg border border-border bg-surface">
+      <div className="ui-segmented ml-auto">
         {TABS.map((t) => {
           const on = t.match(pathname);
           return (
             <Link
               key={t.href}
               href={t.href}
-              className={`px-3 py-1.5 text-[12px] font-semibold md:px-3.5 md:text-[13px] ${
+              className={`flex items-center px-3 text-xs font-semibold md:px-3.5 ${
                 on ? "is-nav-active" : ""
               }`}
-              style={on ? undefined : { color: "var(--text-secondary)" }}
+              aria-current={on ? "page" : undefined}
             >
               {t.label}
             </Link>

@@ -28,7 +28,7 @@ export function DeskLoader({
         <i />
         <i />
       </div>
-      <p className="font-data text-[11px] font-semibold uppercase tracking-[0.18em] text-muted" aria-hidden>
+      <p className="font-data text-xs font-semibold tracking-[0.08em] text-muted" aria-hidden>
         {label}
       </p>
       <span className="sr-only" role="status" aria-live="polite">{label}</span>

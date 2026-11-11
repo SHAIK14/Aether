@@ -20,15 +20,6 @@ export function fmtPrice(value: string | number | null | undefined): string {
   return n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-IN", {
-    weekday: "short",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
-
 export function fmtDateShort(iso: string): string {
   return new Date(iso).toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -44,14 +35,4 @@ export function changeClass(pct: string | number | null | undefined): string {
   if (n > 0.05) return "text-up font-medium";
   if (n < -0.05) return "text-down font-medium";
   return "text-secondary";
-}
-
-/** Alias used by older components */
-export const changeColor = changeClass;
-
-export function changeBg(pct: string | number): string {
-  const n = typeof pct === "string" ? parseFloat(pct) : pct;
-  if (n > 0.05) return "bg-[var(--up-bg)]";
-  if (n < -0.05) return "bg-[var(--down-bg)]";
-  return "";
 }

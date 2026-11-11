@@ -45,14 +45,11 @@ export default function ScanPage() {
   const [saved, setSaved] = useState<SavedScan[]>([]);
   const [defaultId, setDefaultId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [name, setName] = useState("Untitled");
+  const [name, setName] = useState("All stocks");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [rows, setRows] = useState<ScanHit[]>([]);
   const [hits, setHits] = useState(0);
-  const [shown, setShown] = useState(0);
   const [universe, setUniverse] = useState(0);
-  const [asof, setAsof] = useState<string | null>(null);
-  const [windows, setWindows] = useState<Record<string, string | null>>({});
   const [sectors, setSectors] = useState<ScanSlice[]>([]);
   const [industries, setIndustries] = useState<ScanSlice[]>([]);
   // "NEW entrants" lens: 0 = off, else trading sessions back (1 = 1D, 5 = 1W).
@@ -114,9 +111,9 @@ export default function ScanPage() {
         : g0;
     setGroups(hydrate(g));
     setFocus(g[0]?.id ?? "");
-    setName(wantInd || wantSec || scan?.name || "Untitled");
+    setName(wantInd || wantSec || scan?.name || "All stocks");
     setActiveId(wantInd || wantSec ? null : scan?.id ?? null);
-    setSnap(fp(wantInd || wantSec || scan?.name || "Untitled", g));
+    setSnap(fp(wantInd || wantSec || scan?.name || "All stocks", g));
     refreshList();
     setColPrefsState(loadColPrefs());
     setHydrated(true);
@@ -156,10 +153,7 @@ export default function ScanPage() {
       // "NEW" lens on -> the table IS the list of fresh entrants; off -> full screen.
       setRows(newBack ? res.entered ?? [] : res.rows);
       setHits(res.hit_count);
-      setShown(res.shown);
       setUniverse(res.universe);
-      setAsof(res.asof);
-      setWindows(res.windows ?? {});
       setSectors(res.sectors ?? []);
       setIndustries(res.industries ?? []);
       setCompareAsof(res.compare_asof ?? null);
@@ -168,7 +162,6 @@ export default function ScanPage() {
       setError("Scan failed. Is the API up?");
       setRows([]);
       setHits(0);
-      setShown(0);
       setSectors([]);
       setIndustries([]);
     } finally {
@@ -272,9 +265,9 @@ export default function ScanPage() {
     const { scan, groups: g } = loadDefaultGroups();
     setGroups(hydrate(g));
     setFocus(g[0]?.id ?? "");
-    setName(scan?.name ?? "Untitled");
+    setName(scan?.name ?? "All stocks");
     setActiveId(scan?.id ?? null);
-    setSnap(fp(scan?.name ?? "Untitled", g));
+    setSnap(fp(scan?.name ?? "All stocks", g));
     refreshList();
     show("Deleted");
   };
@@ -314,6 +307,10 @@ export default function ScanPage() {
           return num(r.rvol);
         case "deliv":
           return num(r.delivery_pct);
+        case "delivAvg":
+          return num(r.deliv_avg_pct);
+        case "delivRatio":
+          return num(r.deliv_ratio);
         case "acc":
           return r.acc_dis ?? null;
         case "vol":
@@ -383,7 +380,8 @@ export default function ScanPage() {
   const toggleRow = useCallback((sym: string) => {
     setSelected((s) => {
       const n = new Set(s);
-      n.has(sym) ? n.delete(sym) : n.add(sym);
+      if (n.has(sym)) n.delete(sym);
+      else n.add(sym);
       return n;
     });
   }, []);
@@ -510,21 +508,21 @@ export default function ScanPage() {
               const g = [emptyGroup()];
               setGroups(g);
               setFocus(g[0].id);
-              setName("Untitled");
+              setName("All stocks");
               setActiveId(null);
-              setSnap(fp("Untitled", g));
+              setSnap(fp("All stocks", g));
             }}
             onDelete={removeSaved}
           />
         }
       />
-      <div className="flex h-[calc(100vh-var(--header-h))] min-h-0 flex-col overflow-hidden bg-surface">
+      <div className="flex h-[calc(100vh-var(--header-h))] min-h-0 flex-col overflow-hidden bg-page">
         {/* ── one strip, one surface ── */}
-        <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2">
+        <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-page px-3 py-2">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="min-w-[6rem] max-w-[13rem] shrink truncate bg-transparent text-[15px] font-semibold tracking-tight outline-none"
+            className="min-h-8 min-w-[6rem] max-w-[13rem] shrink truncate rounded-lg border border-transparent bg-transparent px-2 text-[15px] font-semibold tracking-tight outline-none transition-colors hover:border-border focus:border-accent focus:bg-surface"
             aria-label="Scan name"
           />
           <span className="shrink-0 font-data text-[13px]">
@@ -533,7 +531,8 @@ export default function ScanPage() {
           </span>
           {newBack > 0 && (
             <span
-              className="flex shrink-0 items-center gap-1.5 rounded-full border border-up/30 bg-up/10 px-2 py-0.5 font-data text-[11px] font-semibold text-up motion-safe:animate-[fadeIn_140ms_ease-out]"
+              className="ui-badge shrink-0 font-data motion-safe:animate-[fadeIn_140ms_ease-out]"
+              data-tone="up"
               title={compareAsof ? `Compared against the ${compareAsof} close` : undefined}
             >
               <span className="h-1.5 w-1.5 rounded-full bg-up" />
@@ -550,7 +549,7 @@ export default function ScanPage() {
             <button
               type="button"
               onClick={() => setSheetOpen(true)}
-              className="hidden min-w-0 flex-1 truncate text-left text-[11px] text-muted hover:text-secondary md:block"
+              className="min-w-0 flex-1 truncate text-left text-xs text-muted hover:text-secondary max-sm:order-last max-sm:basis-full"
               title="Edit filters"
             >
               {filterSummary}
@@ -561,8 +560,8 @@ export default function ScanPage() {
             className="flex shrink-0 items-center gap-1.5"
             title="Filter the table to only the stocks that newly entered this screen since 1 day / 1 week ago"
           >
-            <span className="font-data text-[10px] uppercase tracking-wider text-muted">New</span>
-            <div className="flex overflow-hidden rounded-md border border-border">
+            <span className="text-xs font-medium text-secondary">Newly entered</span>
+            <div className="ui-segmented">
               {([
                 [0, "Off"],
                 [1, "1D"],
@@ -572,7 +571,7 @@ export default function ScanPage() {
                   key={n}
                   type="button"
                   onClick={() => setNewBack(n)}
-                  className={`px-2 py-1.5 font-data text-[11px] font-semibold ${
+                  className={`font-data ${
                     newBack === n ? "is-selected-slab" : "text-secondary hover:text-primary"
                   }`}
                 >
@@ -584,11 +583,12 @@ export default function ScanPage() {
           <button
             type="button"
             onClick={() => setSheetOpen(true)}
-            className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-semibold transition-colors ${
+            className={`ui-button shrink-0 ${
               clauseCount(groups) > 0 || index
-                ? "border-primary text-primary"
-                : "border-border text-secondary hover:border-primary hover:text-primary"
+                ? ""
+                : ""
             }`}
+            data-variant={clauseCount(groups) > 0 || index ? "primary" : "secondary"}
             title="Edit filters (⌘K)"
           >
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -596,7 +596,7 @@ export default function ScanPage() {
             </svg>
             Filters
             {clauseCount(groups) > 0 && (
-              <span className="rounded-full bg-hover px-1.5 py-0.5 font-data text-[10px] text-secondary">{clauseCount(groups)}</span>
+              <span className="rounded-full bg-hover px-1.5 py-0.5 font-data text-xs text-secondary">{clauseCount(groups)}</span>
             )}
           </button>
           {viewMode === "table" && <ColumnPicker prefs={colPrefs} onChange={setColPrefs} />}
@@ -625,7 +625,7 @@ export default function ScanPage() {
             onClearSelection={() => setSelected(new Set())}
             dense
           />
-          <div className="flex shrink-0 overflow-hidden rounded-md border border-border">
+          <div className="ui-segmented shrink-0">
             <button
               type="button"
               aria-label="Table view"
@@ -645,7 +645,7 @@ export default function ScanPage() {
           </div>
         </header>
 
-        {error && <p className="shrink-0 px-3 py-2 text-sm text-down">{error}</p>}
+        {error && <p className="ui-feedback m-2 shrink-0 text-down" data-tone="error">{error}</p>}
 
         <div className="relative min-h-0 flex-1 overflow-hidden" aria-busy={loading}>
           {loading && (
@@ -654,7 +654,7 @@ export default function ScanPage() {
                 <div className="h-full w-1/4 rounded-r bg-active-mark motion-safe:animate-[indeterminate_1.05s_ease-in-out_infinite]" />
               </div>
               {rows.length > 0 && (
-                <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full border border-border bg-surface px-3 py-1 font-data text-[11px] font-semibold text-secondary shadow-sm motion-safe:animate-[fadeIn_140ms_ease-out]">
+                <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full border border-border bg-surface px-3 py-1 font-data text-xs font-semibold text-secondary shadow-[var(--shadow-card)] motion-safe:animate-[fadeIn_140ms_ease-out]">
                   {newBack > 0 ? `Finding new entrants…` : "Scanning…"}
                 </div>
               )}
@@ -719,7 +719,7 @@ export default function ScanPage() {
                                 className="inline-flex items-center gap-1 hover:text-primary"
                               >
                                 Symbol
-                                <span className="font-data text-[10px] text-muted">
+                                <span className="font-data text-xs text-muted">
                                   {sort.key === "symbol" ? (sort.dir === "desc" ? "↓" : "↑") : ""}
                                 </span>
                               </button>
@@ -783,7 +783,7 @@ export default function ScanPage() {
                           <tr key={r.symbol} className={selected.has(r.symbol) ? "selected" : undefined}>
                             <td data-pin="true">
                               <span className="flex items-center gap-2">
-                                <span className="w-6 shrink-0 text-right font-data text-[11px] text-muted">
+                                <span className="w-6 shrink-0 text-right font-data text-xs text-muted">
                                   {pageClamped * pageSize + i + 1}
                                 </span>
                                 <input
@@ -805,13 +805,13 @@ export default function ScanPage() {
                       </tbody>
                       <tfoot>
                         <tr style={{ cursor: "default" }}>
-                          <td data-pin="true" className="font-data text-[11px] font-semibold text-secondary">
+                          <td data-pin="true" className="font-data text-xs font-semibold text-secondary">
                             {view.length.toLocaleString("en-IN")} hits
                           </td>
                           {dataCols.map((c) => (
                             <td
                               key={c.key}
-                              className={`${c.num ? "num " : ""}font-data text-[11px] font-semibold text-secondary`}
+                              className={`${c.num ? "num " : ""}font-data text-xs font-semibold text-secondary`}
                             >
                               {aggregate(c, view)}
                             </td>
@@ -834,7 +834,7 @@ export default function ScanPage() {
                   >
                     ‹ Prev
                   </button>
-                  <span className="font-data text-[11px] text-muted">
+                  <span className="font-data text-xs text-muted">
                     {view.length === 0 ? 0 : pageClamped * pageSize + 1}-{Math.min((pageClamped + 1) * pageSize, view.length)} of{" "}
                     {view.length}
                   </span>
@@ -848,7 +848,7 @@ export default function ScanPage() {
                   </button>
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] text-muted">Rows</span>
+                  <span className="text-xs text-muted">Rows</span>
                   <div className="flex overflow-hidden rounded-md border border-border">
                     {[25, 50, 100, 200].map((n) => (
                       <button
@@ -858,7 +858,7 @@ export default function ScanPage() {
                           setPageSize(n);
                           setPage(0);
                         }}
-                        className={`px-2 py-1 font-data text-[11px] font-semibold ${
+                        className={`px-2 py-1 font-data text-xs font-semibold ${
                           pageSize === n ? "is-selected-slab" : "text-secondary"
                         }`}
                       >
@@ -919,7 +919,7 @@ function Th({
     >
       <button type="button" onClick={() => onSort(k)} className="group inline-flex items-center gap-1 hover:text-primary">
         {children}
-        <span className="font-data text-[10px] text-muted">
+        <span className="font-data text-xs text-muted">
           {on ? (
             sort.dir === "desc" ? "↓" : "↑"
           ) : (

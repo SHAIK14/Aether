@@ -68,7 +68,7 @@ export function ScanOverview({
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold transition-colors ${
           open ? "border-primary text-primary" : "border-border text-secondary hover:border-primary hover:text-primary"
         }`}
         title="Hit mix — the full result set, not just this page"
@@ -92,10 +92,10 @@ export function ScanOverview({
           >
             <div className="flex items-end justify-between gap-3">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Hits</p>
+                <p className="text-xs font-semibold text-muted">Hits</p>
                 <p className="font-data text-[18px] font-semibold text-primary">
                   <TickNum value={hits.toLocaleString("en-IN")} />
-                  <span className="ml-1 text-[11px] font-normal text-muted">
+                  <span className="ml-1 text-xs font-normal text-muted">
                     / {universe ? universe.toLocaleString("en-IN") : "—"}
                   </span>
                 </p>
@@ -136,7 +136,7 @@ function ShareRing({ share }: { share: number }) {
         strokeLinecap="round"
         transform="rotate(-90 24 24)"
       />
-      <text x="24" y="27" textAnchor="middle" fill="var(--text-primary)" fontSize="9" fontFamily="var(--font-ibm-plex-mono)">
+      <text x="24" y="27" textAnchor="middle" fill="var(--text-primary)" fontSize="11" fontFamily="var(--font-data)">
         {`${Math.round(t * 100)}%`}
       </text>
     </svg>
@@ -148,13 +148,13 @@ function BarCol({ title, rows, sub }: { title: string; rows: ScanSlice[]; sub?: 
   const top = rows.slice(0, 8);
   return (
     <div>
-      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{title}</p>
+      <p className="mb-1.5 text-xs font-semibold text-muted">{title}</p>
       <ul className="space-y-1">
         {top.map((r) => {
           const full = sub && r.sector ? `${r.sector} · ${r.name}` : r.name;
           return (
             <li key={`${r.sector ?? ""}:${r.name}`} className="grid grid-cols-[minmax(0,1fr)_84px] items-center gap-2" title={full}>
-              <span className="truncate text-[11px] text-primary">{r.name}</span>
+              <span className="truncate text-xs text-primary">{r.name}</span>
               <span className="relative h-2 rounded-full bg-track">
                 <span
                   className="absolute inset-y-0 left-0 rounded-full bg-primary opacity-70"

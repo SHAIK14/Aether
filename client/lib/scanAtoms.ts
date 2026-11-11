@@ -101,6 +101,8 @@ export const WIDGETS: Widget[] = [
   { kind: "min", cat: "Price & volume", clause: "tv20_min", label: "20d turnover ≥", hint: "Avg close×vol / 1e7", suggest: 5, unit: "Cr", sort: "tv" },
   { kind: "min", cat: "Price & volume", clause: "vol_min", label: "Volume ≥", hint: "Shares today", suggest: 100000, sort: "vol" },
   { kind: "min", cat: "Price & volume", clause: "delivery_pct_min", label: "Delivery % ≥", hint: "NSE DELIV_PER", suggest: 40, unit: "%", sort: "deliv" },
+  { kind: "min", cat: "Price & volume", clause: "deliv_avg_min", label: "Avg delivery % ≥", hint: "~1-month average deliverable %. NSE market average sits ~45–50%.", suggest: 50, unit: "%" },
+  { kind: "min", cat: "Price & volume", clause: "deliv_ratio_min", label: "Delivery vs own norm ≥", hint: "~1-month avg delivery ÷ ~3-month avg — 1.3 = delivery running 30% above this stock's usual", suggest: 1.3, unit: "×" },
   { kind: "min", cat: "Technicals", clause: "acc_dis_min", label: "Acc/Dis ≥", hint: "Our A–E (65d up-vol share)", suggest: "C", unit: "" },
   { kind: "flag", cat: "Price & volume", clause: "is_fno", label: "F&O stock", hint: "In NSE F&O UDiFF underlyings" },
   { kind: "min", cat: "Price & volume", clause: "pcr_max", label: "PCR ≤", hint: "Put OI / Call OI — call-heavy below 0.7", suggest: 0.7 },

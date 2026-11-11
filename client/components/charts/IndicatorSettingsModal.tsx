@@ -86,7 +86,7 @@ function Sel<T extends string>({ value, options, onChange }: { value: T; options
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <p className="mb-1 mt-3 text-[10px] font-semibold uppercase tracking-wide text-muted first:mt-0">{children}</p>;
+  return <p className="mb-1 mt-3 text-xs font-semibold text-muted first:mt-0">{children}</p>;
 }
 
 function PocketPivotVolumeInputs({ c, set }: { c: PocketPivotVolumeConfig; set: (patch: Partial<PocketPivotVolumeConfig>) => void }) {
@@ -107,7 +107,7 @@ function PocketPivotVolumeInputs({ c, set }: { c: PocketPivotVolumeConfig; set: 
       <Row label="Volume Average Lookback"><Num value={c.bullSnortVolMaLength} min={5} max={200} onChange={(v) => set({ bullSnortVolMaLength: v })} /></Row>
       <Row label="Volume multiple"><Num value={c.snortVolumeMultiple} min={1} max={10} step={0.5} onChange={(v) => set({ snortVolumeMultiple: v })} /></Row>
       <Row label="Closing range top %"><Num value={c.closingRangePct} min={5} max={100} onChange={(v) => set({ closingRangePct: v })} /></Row>
-      <p className="mt-1 text-[11px] text-muted">
+      <p className="mt-1 text-xs text-muted">
         Oliver Kell's Bull Snort: an up-day candle on ≥{c.snortVolumeMultiple}× its {c.bullSnortVolMaLength}-session
         average volume, closing in the top {c.closingRangePct}% of its own range.
       </p>
@@ -178,7 +178,7 @@ function AlphaInputs({ c, set }: { c: AlphaConfig; set: (patch: Partial<AlphaCon
       <Row label="Short-term peak window"><Num value={c.shortPeakWindow} min={5} max={252} onChange={(v) => set({ shortPeakWindow: v })} /></Row>
       <Row label="Long-term peak window"><Num value={c.longPeakWindow} min={21} max={252} onChange={(v) => set({ longPeakWindow: v })} /></Row>
       <Row label="Threshold line window"><Num value={c.thresholdWindow} min={21} max={252} onChange={(v) => set({ thresholdWindow: v })} /></Row>
-      <p className="mt-2 text-[11px] text-muted">
+      <p className="mt-2 text-xs text-muted">
         Simplified relative-return line vs the chosen benchmark (rolling {c.period}-session return difference) — not
         risk-adjusted CAPM alpha. Real beta (shown as a β badge on the chart) is computed; the risk-free rate CAPM
         also needs isn't ingested in this app yet.
@@ -216,7 +216,7 @@ function EpsTableInputs({ c, set }: { c: EpsTableConfig; set: (patch: Partial<Ep
       <SectionLabel>User inputs</SectionLabel>
       <Row label="Quarters to display"><Num value={c.quarters} min={1} max={12} onChange={(v) => set({ quarters: v })} /></Row>
       <Row label="Compare"><Sel value={c.compare} options={["QoQ", "YoY", "Both"] as const} onChange={(v) => set({ compare: v })} /></Row>
-      <p className="mt-2 text-[11px] text-muted">
+      <p className="mt-2 text-xs text-muted">
         Free float % (100 − promoter holding, from NSE's Shareholding Pattern filings) shows in the header next to mcap/RS.
       </p>
     </div>
@@ -240,7 +240,7 @@ function RsiInputs({ c, set }: { c: RsiConfig; set: (patch: Partial<RsiConfig>) 
       <Row label="Length"><Num value={c.length} min={2} max={100} onChange={(v) => set({ length: v })} /></Row>
       <Row label="Overbought level"><Num value={c.overboughtLevel} min={50} max={100} onChange={(v) => set({ overboughtLevel: v })} /></Row>
       <Row label="Oversold level"><Num value={c.oversoldLevel} min={0} max={50} onChange={(v) => set({ oversoldLevel: v })} /></Row>
-      <p className="mt-2 text-[11px] text-muted">Wilder's smoothing (the original RSI method), not a plain moving average of gains/losses.</p>
+      <p className="mt-2 text-xs text-muted">Wilder's smoothing (the original RSI method), not a plain moving average of gains/losses.</p>
     </div>
   );
 }
@@ -272,7 +272,7 @@ function MacdInputs({ c, set }: { c: MacdConfig; set: (patch: Partial<MacdConfig
       <Row label="Fast length"><Num value={c.fastLength} min={2} max={100} onChange={(v) => set({ fastLength: v })} /></Row>
       <Row label="Slow length"><Num value={c.slowLength} min={2} max={200} onChange={(v) => set({ slowLength: v })} /></Row>
       <Row label="Signal length"><Num value={c.signalLength} min={2} max={100} onChange={(v) => set({ signalLength: v })} /></Row>
-      <p className="mt-2 text-[11px] text-muted">Standard 3-EMA construction: MACD = EMA(fast) − EMA(slow); signal = EMA(MACD, signal length).</p>
+      <p className="mt-2 text-xs text-muted">Standard 3-EMA construction: MACD = EMA(fast) − EMA(slow); signal = EMA(MACD, signal length).</p>
     </div>
   );
 }
@@ -305,7 +305,7 @@ function BollingerInputs({ c, set }: { c: BollingerConfig; set: (patch: Partial<
       <SectionLabel>User inputs</SectionLabel>
       <Row label="Length"><Num value={c.length} min={2} max={200} onChange={(v) => set({ length: v })} /></Row>
       <Row label="StdDev multiplier"><Num value={c.stdDevMultiplier} min={0.5} max={5} step={0.5} onChange={(v) => set({ stdDevMultiplier: v })} /></Row>
-      <p className="mt-2 text-[11px] text-muted">Mid = SMA(length). Bands = Mid ± (multiplier × population stddev over the same window).</p>
+      <p className="mt-2 text-xs text-muted">Mid = SMA(length). Bands = Mid ± (multiplier × population stddev over the same window).</p>
     </div>
   );
 }
@@ -407,7 +407,7 @@ export function IndicatorSettingsModal({
   }
 
   return (
-    <div className="fixed inset-0 z-999 flex items-center justify-center bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 z-999 flex items-center justify-center bg-[var(--overlay)]" onClick={onClose}>
       <div
         className="max-h-[85vh] w-[420px] overflow-hidden rounded-xl border border-border bg-surface shadow-2xl"
         onClick={(e) => e.stopPropagation()}

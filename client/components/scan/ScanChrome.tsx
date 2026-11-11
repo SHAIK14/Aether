@@ -29,9 +29,9 @@ export function ScanChrome({
   return (
     <div className="flex items-center gap-1">
       {flash ? (
-        <span className="font-data mr-1 text-[11px] text-secondary">{flash}</span>
+        <span className="font-data mr-1 text-xs text-secondary">{flash}</span>
       ) : dirty ? (
-        <span className="font-data mr-1 text-[10px] text-muted">unsaved</span>
+        <span className="font-data mr-1 text-xs text-muted">unsaved</span>
       ) : null}
       <IconBtn title={dirty ? "Save (unsaved changes)" : "Save"} onClick={onSave}>
         <IconSave />
@@ -70,6 +70,7 @@ function IconBtn({
     <button
       type="button"
       title={title}
+      aria-label={title}
       onClick={onClick}
       className={`${btn} relative ${danger ? "hover:border-down hover:text-down" : ""}`}
     >

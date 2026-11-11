@@ -49,7 +49,7 @@ export default function ExploreLedgerPage() {
           Full sector & industry list
           <span className="ml-2">· {mappedTotal.toLocaleString("en-IN")} NSE symbols</span>
         </p>
-        <div className="flex rounded-lg border border-border bg-surface p-0.5 shadow-sm">
+        <div className="ui-segmented">
           {(["sectors", "industries"] as const).map((t) => (
             <button
               key={t}
@@ -74,7 +74,7 @@ export default function ExploreLedgerPage() {
       {loading ? (
         <DeskLoaderBlock label="Loading ledger" className="min-h-[24rem]" />
       ) : data && tab === "sectors" ? (
-        <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
+        <div className="ui-surface overflow-hidden">
           <table className="data-table">
             <thead>
               <tr>
@@ -125,7 +125,7 @@ export default function ExploreLedgerPage() {
               </button>
             ))}
           </div>
-          <div className="overflow-hidden rounded-lg border border-border bg-surface shadow-sm">
+          <div className="ui-surface overflow-hidden">
             <table className="data-table">
               <thead>
                 <tr>

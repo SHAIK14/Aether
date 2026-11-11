@@ -112,7 +112,7 @@ function FilterRow({
           type="button"
           aria-label={`${widget.label} — what this filter means`}
           title={widget.hint}
-          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border-strong font-data text-[11px] leading-none text-secondary hover:border-primary hover:text-primary"
+          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border-strong font-data text-xs leading-none text-secondary hover:border-primary hover:text-primary"
         >
           i
         </button>
@@ -138,7 +138,7 @@ function FilterRow({
                 else onUpsert(encodeBand(widget.field, String(widget.lo), hi));
               }}
             />
-            <span className="text-[11px] text-muted">to</span>
+            <span className="text-xs text-muted">to</span>
             <NumBox
               label={`${widget.label} maximum`}
               value={p[2] != null && Number(p[2]) < widget.hi ? Number(p[2]) : ""}
@@ -154,7 +154,7 @@ function FilterRow({
                 else onUpsert(encodeBand(widget.field, lo, String(widget.hi)));
               }}
             />
-            {widget.unit && <span className="w-5 text-[11px] text-muted">{widget.unit}</span>}
+            {widget.unit && <span className="w-5 text-xs text-muted">{widget.unit}</span>}
           </>
         )}
 
@@ -168,7 +168,7 @@ function FilterRow({
               onCommit={(n) => onUpsert(n)}
               onClear={onRemove}
             />
-            {widget.unit && <span className="w-5 text-[11px] text-muted">{widget.unit}</span>}
+            {widget.unit && <span className="w-5 text-xs text-muted">{widget.unit}</span>}
           </>
         )}
 
@@ -179,9 +179,9 @@ function FilterRow({
             aria-checked={active}
             aria-label={widget.label}
             onClick={() => (active ? onRemove() : onUpsert(widget.clause === "no_circuit" ? 5 : true))}
-            className={`flex h-[18px] w-8 items-center rounded-full p-0.5 transition-colors ${active ? "bg-primary" : "bg-track"}`}
+            className={`flex h-6 w-11 items-center rounded-full p-1 transition-colors ${active ? "bg-accent" : "bg-track"}`}
           >
-            <span className={`h-3.5 w-3.5 rounded-full bg-surface shadow-sm transition-transform ${active ? "translate-x-[14px]" : ""}`} />
+            <span className={`h-4 w-4 rounded-full bg-surface shadow-sm transition-transform ${active ? "translate-x-[20px]" : ""}`} />
           </button>
         )}
 
@@ -196,7 +196,7 @@ function FilterRow({
               onCommit={(n) => onUpsert(encodeRet(p[0] ?? "1w", p[1] ?? "ge", String(n), p[3] ?? ""))}
               onClear={onRemove}
             />
-            <span className="w-5 text-[11px] text-muted">%</span>
+            <span className="w-5 text-xs text-muted">%</span>
           </>
         )}
 
@@ -212,7 +212,7 @@ function FilterRow({
               <button type="button" onClick={onRemove} aria-label="Remove moving-average rule" className="text-[14px] leading-none text-muted hover:text-down">×</button>
             </>
           ) : (
-            <button type="button" onClick={() => onUpsert(encodeMa("sma", "50", "above"))} className="rounded-md border border-border px-2.5 py-1 font-data text-[11px] font-semibold text-secondary hover:border-primary hover:text-primary">
+            <button type="button" onClick={() => onUpsert(encodeMa("sma", "50", "above"))} className="rounded-md border border-border px-2.5 py-1 font-data text-xs font-semibold text-secondary hover:border-primary hover:text-primary">
               Add rule
             </button>
           ))}
@@ -222,7 +222,7 @@ function FilterRow({
             <Select label="Growth metric" className="w-[68px]" value={p[0] ?? "sales"} onChange={(v) => onUpsert(encodeGrowth(v, p[1] ?? "yoy", p[2] ?? "ge", p[3] ?? "15"))} options={OPT([["sales", "Sales"], ["pat", "PAT"], ["eps", "EPS"], ["opm", "OPM"]])} />
             <Select label="Growth period" className="w-[60px]" value={p[1] ?? "yoy"} onChange={(v) => onUpsert(encodeGrowth(p[0] ?? "sales", v, p[2] ?? "ge", p[3] ?? "15"))} options={OPT([["yoy", "YoY"], ["qoq", "QoQ"]])} />
             <NumBox label={`${widget.label} percent`} value={active && p[3] ? Number(p[3]) : ""} placeholder="15" onCommit={(n) => onUpsert(encodeGrowth(p[0] ?? "sales", p[1] ?? "yoy", p[2] ?? "ge", String(n)))} onClear={onRemove} />
-            <span className="w-5 text-[11px] text-muted">%</span>
+            <span className="w-5 text-xs text-muted">%</span>
           </>
         )}
 
@@ -230,7 +230,7 @@ function FilterRow({
           <>
             <Select label="Streak metric" className="w-[92px]" value={p[0] ?? "sales"} onChange={(v) => onUpsert(encodeStreak(v, p[1] ?? "3"))} options={OPT([["sales", "Sales ↑"], ["pat", "PAT ↑"], ["eps", "EPS ↑"], ["opm", "OPM ↑"], ["pat_pos", "PAT +ve"]])} />
             <NumBox label={`${widget.label} quarters`} value={active && p[1] ? Number(p[1]) : ""} placeholder="3" onCommit={(n) => onUpsert(encodeStreak(p[0] ?? "sales", String(n)))} onClear={onRemove} />
-            <span className="w-5 text-[11px] text-muted">Q</span>
+            <span className="w-5 text-xs text-muted">Q</span>
           </>
         )}
 
@@ -295,6 +295,7 @@ function ScreenPicker({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
         className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-primary transition-colors hover:border-border-strong"
       >
         <span className="truncate">{name || "Custom — unsaved"}</span>
@@ -307,7 +308,7 @@ function ScreenPicker({
             if (!rows.length) return null;
             return (
               <div key={folder} className="px-1 py-0.5">
-                <p className="px-2.5 py-1 font-data text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{folder}</p>
+                <p className="px-2.5 py-1 font-data text-xs font-semibold text-muted">{folder}</p>
                 {rows.map((p) => (
                   <button
                     key={p.id}
@@ -319,7 +320,7 @@ function ScreenPicker({
                     className={`block w-full rounded-md px-2.5 py-2 text-left transition-colors hover:bg-hover ${activeId === p.id ? "bg-hover" : ""}`}
                   >
                     <span className="block text-[12px] font-semibold text-primary">{p.name}</span>
-                    <span title={p.note} className="mt-0.5 block text-[11px] leading-snug text-secondary line-clamp-2">{p.note}</span>
+                    <span title={p.note} className="mt-0.5 block text-xs leading-snug text-secondary line-clamp-2">{p.note}</span>
                   </button>
                 ))}
               </div>
@@ -327,7 +328,7 @@ function ScreenPicker({
           })}
           {saved.length > 0 && (
             <div className="mt-1 border-t border-border px-1 pt-1">
-              <p className="px-2.5 py-1 font-data text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Saved</p>
+              <p className="px-2.5 py-1 font-data text-xs font-semibold text-muted">Saved</p>
               {saved.map((s) => (
                 <button
                   key={s.id}
@@ -339,7 +340,7 @@ function ScreenPicker({
                   className={`flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-[12px] font-medium text-primary transition-colors hover:bg-hover ${activeId === s.id ? "bg-hover" : ""}`}
                 >
                   {s.name}
-                  {s.id === defaultId && <span className="ml-auto font-data text-[11px] text-muted">default</span>}
+                  {s.id === defaultId && <span className="ml-auto font-data text-xs text-muted">default</span>}
                 </button>
               ))}
             </div>
@@ -460,7 +461,7 @@ export function ScreenSheet({
       <div
         onClick={onClose}
         aria-hidden
-        className={`absolute inset-0 bg-black/30 motion-safe:transition-opacity motion-safe:duration-200 ${open ? "opacity-100" : "opacity-0"}`}
+        className={`absolute inset-0 bg-primary/30 motion-safe:transition-opacity motion-safe:duration-200 ${open ? "opacity-100" : "opacity-0"}`}
       />
       <aside
         ref={panelRef}
@@ -481,7 +482,7 @@ export function ScreenSheet({
             <button
               type="button"
               onClick={() => setCollapsed(collapsed.size ? new Set() : new Set(SECTIONS.map((s) => s.cat)))}
-              className="font-data text-[11px] font-medium text-secondary hover:text-primary"
+              className="font-data text-xs font-medium text-secondary hover:text-primary"
             >
               {collapsed.size ? "Expand all" : "Collapse all"}
             </button>
@@ -491,20 +492,20 @@ export function ScreenSheet({
             <span className="text-[22px] font-semibold tabular-nums text-primary">{loading ? "…" : hits.toLocaleString("en-IN")}</span>
             <span className="text-[12px] text-secondary">of {universe ? universe.toLocaleString("en-IN") : "—"} matches</span>
             {active.length > 0 && (
-              <button type="button" onClick={onReset} className="ml-auto text-[11px] font-medium text-secondary underline decoration-border underline-offset-2 hover:text-primary">
+              <button type="button" onClick={onReset} className="ml-auto text-xs font-medium text-secondary underline decoration-border underline-offset-2 hover:text-primary">
                 Reset
               </button>
             )}
           </div>
           <p className="mt-1.5 line-clamp-2 text-[12px] leading-snug text-secondary">{sentence}</p>
-          {advanced && <p className="mt-1 font-data text-[11px] text-muted">advanced AND/ANY groups active — filters still edit here</p>}
+          {advanced && <p className="mt-1 font-data text-xs text-muted">advanced AND/ANY groups active — filters still edit here</p>}
         </div>
 
         {/* body */}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {/* Universe — a filter, so it lives with the filters */}
           <div className="flex items-center gap-3 border-b border-border px-6 py-3">
-            <span className="font-data text-[11px] font-bold uppercase tracking-[0.14em] text-primary">Universe</span>
+            <span className="font-data text-xs font-bold text-primary">Universe</span>
             <div className="w-[220px]">
               <Select
                 label="Universe"
@@ -525,21 +526,23 @@ export function ScreenSheet({
               <section key={cat} className={i === 0 ? "" : "border-t-8 border-page"}>
                 <button
                   type="button"
+                  aria-expanded={!isCollapsed}
                   onClick={() =>
                     setCollapsed((s) => {
                       const n = new Set(s);
-                      n.has(cat) ? n.delete(cat) : n.add(cat);
+                      if (n.has(cat)) n.delete(cat);
+                      else n.add(cat);
                       return n;
                     })
                   }
                   className="flex w-full items-center gap-2.5 border-b border-border bg-page/60 px-6 py-2.5 text-left"
                 >
                   <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 text-muted transition-transform ${isCollapsed ? "" : "rotate-90"}`} aria-hidden><path d="M4 2 8 6 4 10" /></svg>
-                  <span className="font-data text-[11px] font-bold uppercase tracking-[0.14em] text-primary">{label}</span>
+                  <span className="font-data text-xs font-bold text-primary">{label}</span>
                   {activeCount > 0 && (
-                    <span className="rounded-full bg-primary px-1.5 py-0.5 font-data text-[11px] font-semibold text-page">{activeCount}</span>
+                    <span className="rounded-full bg-primary px-1.5 py-0.5 font-data text-xs font-semibold text-page">{activeCount}</span>
                   )}
-                  <span className="ml-auto hidden truncate text-[11px] text-muted lg:block">{hint}</span>
+                  <span className="ml-auto hidden truncate text-xs text-muted lg:block">{hint}</span>
                 </button>
                 {!isCollapsed && (
                   <div className="grid grid-cols-1 gap-x-10 px-4 py-2 lg:grid-cols-2">
@@ -562,13 +565,14 @@ export function ScreenSheet({
         {/* footer */}
         <div className="flex shrink-0 items-center gap-3 border-t border-border px-6 py-2.5">
           {chrome}
-          <span className="font-data text-[11px] text-secondary">
+          <span className="font-data text-xs text-secondary">
             {active.length} filter{active.length === 1 ? "" : "s"}
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="ml-auto rounded-md border border-border-strong px-5 py-1.5 text-[12px] font-semibold text-primary transition-colors hover:bg-hover"
+            className="ui-button ml-auto px-5"
+            data-variant="primary"
           >
             Done
           </button>

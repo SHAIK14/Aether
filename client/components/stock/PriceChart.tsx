@@ -18,6 +18,7 @@ import {
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
   type SeriesMarker,
+  type SeriesType,
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
@@ -33,7 +34,7 @@ import { loadChartSettings, saveChartSettings, CHART_SETTINGS_EVENT, type ChartS
 import { snapToBar, toPriceScaleMode } from "@/components/charts/chartScale";
 import { formatCorpAction, nearestBarDate } from "@/components/charts/corpActionLabel";
 import { computeIndicator } from "@/components/charts/indicatorMath";
-import { classifyVolume, computePocketPivots, VOLUME_CATEGORY_COLORS } from "@/components/charts/volumeClassification";
+import { classifyVolume, computePocketPivots } from "@/components/charts/volumeClassification";
 import { computeVolumeStats, findBullSnorts, type VolumeStats } from "@/components/charts/volumeStats";
 import { VolumeStatsBadges } from "@/components/charts/VolumeStatsBadges";
 import { EpsRevenueTable } from "@/components/charts/EpsRevenueTable";
@@ -50,7 +51,6 @@ import {
   paneKeyFor,
   type AlphaConfig,
   type BollingerConfig,
-  type EpsTableConfig,
   type IndicatorInstance,
   type MacdConfig,
   type PocketPivotVolumeConfig,
@@ -59,6 +59,7 @@ import {
 import { DrawingsPrimitive } from "@/components/charts/drawingPrimitive";
 import { loadDrawings, newDrawingId, saveDrawings, type Drawing, type DrawingPoint } from "@/components/charts/drawings";
 import { DrawToolbar, type DrawMode } from "@/components/charts/DrawToolbar";
+import { chartPalette, MARKER_CSS } from "@/components/charts/chartTheme";
 import { IconArea, IconBar, IconCandles, IconLine, IconSettings } from "@/components/charts/LayoutIcons";
 
 const RANGES = [
@@ -70,11 +71,6 @@ const RANGES = [
 
 function toTime(d: string): UTCTimestamp {
   return (Date.parse(`${d}T00:00:00Z`) / 1000) as UTCTimestamp;
-}
-
-function cssVar(name: string): string {
-  if (typeof window === "undefined") return "";
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
 function fmt(n: number): string {
@@ -94,7 +90,7 @@ function priceLikePaneHeight(chart: IChartApi | null): number | null {
  * -- lightweight-charts throws ("Value is undefined") if removeSeries runs
  * on a series whose chart is already disposed. Harmless either way (the
  * series is gone regardless), so swallow it rather than crash the tree. */
-function safeRemoveSeries(chart: IChartApi, series: ISeriesApi<any> | null | undefined): void {
+function safeRemoveSeries(chart: IChartApi, series: ISeriesApi<SeriesType> | null | undefined): void {
   if (!series) return;
   try {
     chart.removeSeries(series);
@@ -138,7 +134,6 @@ export function PriceChart({ symbol }: { symbol: string }) {
   const pendingPointRef = useRef<DrawingPoint | null>(null);
   const drawingsPrimitiveRef = useRef<DrawingsPrimitive | null>(null);
   const [priceHeight, setPriceHeight] = useState<number | null>(null);
-  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const selectedDrawingIdRef = useRef<string | null>(null);
   const dragRef = useRef<{
     id: string;
@@ -166,7 +161,6 @@ export function PriceChart({ symbol }: { symbol: string }) {
     if (drawMode !== "none") {
       selectedDrawingIdRef.current = null;
       drawingsPrimitiveRef.current?.setSelected(null);
-      setSelectedDrawingId(null);
     }
   }, [drawMode]);
 
@@ -199,7 +193,6 @@ export function PriceChart({ symbol }: { symbol: string }) {
     setDrawings(loaded);
     pendingPointRef.current = null;
     selectedDrawingIdRef.current = null;
-    setSelectedDrawingId(null);
     drawingsPrimitiveRef.current?.setDrawings(loaded);
     drawingsPrimitiveRef.current?.setSelected(null);
   }, [symbol]);
@@ -233,13 +226,11 @@ export function PriceChart({ symbol }: { symbol: string }) {
     drawingsPrimitiveRef.current?.setDrawings(next);
     setDrawings(next);
     selectedDrawingIdRef.current = null;
-    setSelectedDrawingId(null);
     drawingsPrimitiveRef.current?.setSelected(null);
   }
 
   function selectDrawing(id: string | null) {
     selectedDrawingIdRef.current = id;
-    setSelectedDrawingId(id);
     drawingsPrimitiveRef.current?.setSelected(id);
   }
 
@@ -365,7 +356,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
       .then((r) => {
         if (cancelled) return;
         if (!compareSeriesRef.current) {
-          const focus = cssVar("--series-focus") || "#1a5cff";
+          const focus = chartPalette().focus;
           compareSeriesRef.current = chart.addSeries(
             LineSeries,
             { color: focus, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, priceScaleId: "compare" },
@@ -385,15 +376,15 @@ export function PriceChart({ symbol }: { symbol: string }) {
     const el = containerRef.current;
     if (!el) return;
 
-    const up = settings.upColor || cssVar("--up") || "#0f8a4b";
-    const down = settings.downColor || cssVar("--down") || "#c9143a";
+    const up = settings.upColor || chartPalette().up;
+    const down = settings.downColor || chartPalette().down;
     const borderUp = settings.borderUpColor || up;
     const borderDown = settings.borderDownColor || down;
     const wickUp = settings.wickUpColor || up;
     const wickDown = settings.wickDownColor || down;
-    const bench = cssVar("--series-bench") || "#5c6570";
-    const border = cssVar("--border") || "rgba(128,128,128,0.2)";
-    const text = cssVar("--text-secondary") || "#888";
+    const bench = chartPalette().bench;
+    const border = chartPalette().border;
+    const text = chartPalette().text;
 
     const chart = createChart(el, {
       layout: {
@@ -975,10 +966,10 @@ export function PriceChart({ symbol }: { symbol: string }) {
     const chart = chartRef.current;
     if (!chart) return;
 
-    const up = settings.upColor || cssVar("--up") || "#0f8a4b";
-    const down = settings.downColor || cssVar("--down") || "#c9143a";
-    const border = cssVar("--border") || "rgba(128,128,128,0.2)";
-    const text = cssVar("--text-secondary") || "#888";
+    const up = settings.upColor || chartPalette().up;
+    const down = settings.downColor || chartPalette().down;
+    const border = chartPalette().border;
+    const text = chartPalette().text;
     const volUp = settings.volumeUpColor || up;
     const volDown = settings.volumeDownColor || down;
 
@@ -1089,8 +1080,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
       priceSeries.setData(points.map((p) => ({ time: toTime(p.trading_date), value: parseFloat(p.close) })) as never);
     }
 
-    const up = settings.upColor || cssVar("--up") || "#0f8a4b";
-    const down = settings.downColor || cssVar("--down") || "#c9143a";
+    const up = settings.upColor || chartPalette().up;
+    const down = settings.downColor || chartPalette().down;
     const volUp = settings.volumeUpColor || up;
     const volDown = settings.volumeDownColor || down;
 
@@ -1113,7 +1104,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
       week52LowRef.current = null;
     }
     if (settings.week52Lines) {
-      const bench = cssVar("--series-bench") || "#5c6570";
+      const bench = chartPalette().bench;
       if (week52.high != null) {
         week52HighRef.current = priceSeries.createPriceLine({
           price: week52.high,
@@ -1165,7 +1156,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
         rgv: ppvConfig.colorHighUp,
         rrv: ppvConfig.colorHighDown,
         dry: ppvConfig.colorDry,
-        noise: VOLUME_CATEGORY_COLORS.noise,
+        noise: chartPalette().quietVolume,
       };
       volumeRef.current?.setData(
         points.map((p, i) => {
@@ -1189,6 +1180,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
       );
     }
 
+    const pal = chartPalette();
     const markers: SeriesMarker<Time>[] = points
       .filter(
         (p) =>
@@ -1201,22 +1193,22 @@ export function PriceChart({ symbol }: { symbol: string }) {
           return { time: toTime(p.trading_date), position: "belowBar", color: up, shape: "arrowUp", text: "S2" };
         }
         if (p.buyable_gap_up && settings.markerGapUp) {
-          return { time: toTime(p.trading_date), position: "belowBar", color: "#e08a1a", shape: "circle", text: "GU" };
+          return { time: toTime(p.trading_date), position: "belowBar", color: pal.markerGapUp, shape: "circle", text: "GU" };
         }
-        return { time: toTime(p.trading_date), position: "belowBar", color: "#7a5cff", shape: "circle", text: "PP" };
+        return { time: toTime(p.trading_date), position: "belowBar", color: pal.markerPocketPivot, shape: "circle", text: "PP" };
       });
 
     const tradingDates = points.map((p) => p.trading_date);
     if (settings.markerEarnings) {
       for (const e of earnings) {
         const bar = nearestBarDate(tradingDates, e.trading_date);
-        if (bar) markers.push({ time: toTime(bar), position: "aboveBar", color: "#2f6fed", shape: "circle", text: "E" });
+        if (bar) markers.push({ time: toTime(bar), position: "aboveBar", color: pal.markerEarnings, shape: "circle", text: "E" });
       }
     }
     if (settings.markerCorpAction) {
       for (const c of corpActions) {
         const bar = nearestBarDate(tradingDates, c.trading_date);
-        if (bar) markers.push({ time: toTime(bar), position: "aboveBar", color: "#8a8f98", shape: "square", text: formatCorpAction(c) });
+        if (bar) markers.push({ time: toTime(bar), position: "aboveBar", color: pal.markerCorpAction, shape: "square", text: formatCorpAction(c) });
       }
     }
     if (ppvConfig?.showBullSnort) {
@@ -1279,12 +1271,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
 
     chart.timeScale().fitContent();
     setPriceHeight(priceLikePaneHeight(chart));
-  }, [points, week52, earnings, corpActions, hve, hvy, hvq, settings, ppvConfig]);
+  }, [points, week52, earnings, corpActions, hve, hvy, hvq, settings, ppvConfig, mode]);
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-3">
+    <section className="ui-surface p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-secondary">Price</h2>
+        <h2 className="text-xs font-semibold text-secondary">Price</h2>
         <div className="flex flex-wrap items-center gap-1.5">
         <div className="flex overflow-hidden rounded-md border border-border">
           {RANGES.map((r) => (
@@ -1292,7 +1284,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
               key={r.sessions}
               type="button"
               onClick={() => setSessions(r.sessions)}
-              className={`px-2 py-1 font-data text-[11px] font-semibold ${sessions === r.sessions ? "is-selected-slab" : ""}`}
+              className={`px-2 py-1 font-data text-xs font-semibold ${sessions === r.sessions ? "is-selected-slab" : ""}`}
               style={sessions === r.sessions ? undefined : { color: "var(--text-secondary)" }}
             >
               {r.label}
@@ -1361,7 +1353,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
             value={compareInput}
             onChange={(e) => setCompareInput(e.target.value)}
             placeholder="Compare symbol…"
-            className="w-28 rounded-md border border-border bg-page px-1.5 py-1 font-data text-[11px] text-primary placeholder:text-muted"
+            className="w-28 rounded-md border border-border bg-page px-1.5 py-1 font-data text-xs text-primary placeholder:text-muted"
           />
           {compareSymbol ? (
             <button
@@ -1370,12 +1362,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
                 setCompareSymbol(null);
                 setCompareInput("");
               }}
-              className="rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-secondary hover:text-primary"
+              className="rounded-md border border-border px-2 py-1 text-xs font-semibold text-secondary hover:text-primary"
             >
               Clear
             </button>
           ) : (
-            <button type="submit" className="rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-secondary hover:text-primary">
+            <button type="submit" className="rounded-md border border-border px-2 py-1 text-xs font-semibold text-secondary hover:text-primary">
               Compare
             </button>
           )}
@@ -1386,7 +1378,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
         <div ref={containerRef} className="h-95 w-full" />
         <div
           ref={tooltipRef}
-          className="pointer-events-none absolute bottom-1 left-1 z-10 rounded bg-surface/90 px-1.5 py-0.5 font-data text-[11px]"
+          className="pointer-events-none absolute bottom-1 left-1 z-10 rounded bg-surface/90 px-1.5 py-0.5 font-data text-xs"
           style={{ display: "none" }}
         />
         <IndicatorLegend
@@ -1453,34 +1445,34 @@ export function PriceChart({ symbol }: { symbol: string }) {
           );
         })()}
 
-      {loading && points.length === 0 && <p className="mt-2 text-center text-[11px] text-muted">Loading chart…</p>}
+      {loading && points.length === 0 && <p className="mt-2 text-center text-xs text-muted">Loading chart…</p>}
       {!loading && points.length === 0 && (
-        <p className="mt-2 text-center text-[11px] text-muted">No price history for {symbol}.</p>
+        <p className="mt-2 text-center text-xs text-muted">No price history for {symbol}.</p>
       )}
 
-      <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[10px] text-muted">
+      <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted">
         {settings.indicators
           .filter((ind) => ind.visible)
           .map((ind) => (
-            <span key={ind.id} style={{ color: ind.color }}>
-              — {ind.type}{ind.length}
+            <span key={ind.id} className="text-secondary">
+              <span style={{ color: ind.color }} aria-hidden>—</span> {ind.type}{ind.length}
             </span>
           ))}
-        {settings.markerPocketPivot && <span style={{ color: "#7a5cff" }}>● PP = Pocket Pivot</span>}
-        {settings.markerGapUp && <span style={{ color: "#e08a1a" }}>● GU = Buyable Gap-Up</span>}
-        {settings.markerStage2 && <span style={{ color: "var(--up)" }}>▲ S2 = Stage 1→2 breakout</span>}
-        {settings.markerEarnings && <span style={{ color: "#2f6fed" }}>● E = Earnings</span>}
-        {settings.markerCorpAction && <span style={{ color: "#8a8f98" }}>■ Split/Bonus/Rights/Div</span>}
+        {settings.markerPocketPivot && <span className="text-secondary"><span style={{ color: MARKER_CSS.pocketPivot }} aria-hidden>●</span> PP = Pocket Pivot</span>}
+        {settings.markerGapUp && <span className="text-secondary"><span style={{ color: MARKER_CSS.gapUp }} aria-hidden>●</span> GU = Buyable Gap-Up</span>}
+        {settings.markerStage2 && <span className="text-secondary"><span style={{ color: "var(--up)" }} aria-hidden>▲</span> S2 = Stage 1→2 breakout</span>}
+        {settings.markerEarnings && <span className="text-secondary"><span style={{ color: MARKER_CSS.earnings }} aria-hidden>●</span> E = Earnings</span>}
+        {settings.markerCorpAction && <span className="text-secondary"><span style={{ color: MARKER_CSS.corpAction }} aria-hidden>■</span> Split/Bonus/Rights/Div</span>}
         {ppvConfig && (
           <>
-            <span style={{ color: ppvConfig.colorPocketPivot }}>■ PPV</span>
-            <span style={{ color: ppvConfig.colorHighUp }}>■ Up vol</span>
-            <span style={{ color: ppvConfig.colorHighDown }}>■ Down vol</span>
-            <span style={{ color: ppvConfig.colorDry }}>■ Dry</span>
-            <span style={{ color: ppvConfig.colorHve }}>● HVE</span>
-            <span style={{ color: ppvConfig.colorHvy }}>● HVY</span>
-            <span style={{ color: ppvConfig.colorHvq }}>● HVQ</span>
-            {ppvConfig.showBullSnort && <span style={{ color: ppvConfig.colorBullSnort }}>■ BS = Bull Snort</span>}
+            <span className="text-secondary"><span style={{ color: ppvConfig.colorPocketPivot }} aria-hidden>■</span> PPV</span>
+            <span className="text-secondary"><span style={{ color: ppvConfig.colorHighUp }} aria-hidden>■</span> Up vol</span>
+            <span className="text-secondary"><span style={{ color: ppvConfig.colorHighDown }} aria-hidden>■</span> Down vol</span>
+            <span className="text-secondary"><span style={{ color: ppvConfig.colorDry }} aria-hidden>■</span> Dry</span>
+            <span className="text-secondary"><span style={{ color: ppvConfig.colorHve }} aria-hidden>●</span> HVE</span>
+            <span className="text-secondary"><span style={{ color: ppvConfig.colorHvy }} aria-hidden>●</span> HVY</span>
+            <span className="text-secondary"><span style={{ color: ppvConfig.colorHvq }} aria-hidden>●</span> HVQ</span>
+            {ppvConfig.showBullSnort && <span className="text-secondary"><span style={{ color: ppvConfig.colorBullSnort }} aria-hidden>■</span> BS = Bull Snort</span>}
           </>
         )}
         {alphaConfig && (
@@ -1493,9 +1485,9 @@ export function PriceChart({ symbol }: { symbol: string }) {
             β {beta.toFixed(2)}
           </span>
         )}
-        {rsiConfig && <span style={{ color: rsiConfig.lineColor }}>— RSI {rsiConfig.length}</span>}
-        {macdConfig && <span style={{ color: macdConfig.macdColor }}>— MACD {macdConfig.fastLength} {macdConfig.slowLength} {macdConfig.signalLength}</span>}
-        {bollingerConfig && <span style={{ color: bollingerConfig.upperColor }}>— BB {bollingerConfig.length} {bollingerConfig.stdDevMultiplier}</span>}
+        {rsiConfig && <span className="text-secondary"><span style={{ color: rsiConfig.lineColor }} aria-hidden>—</span> RSI {rsiConfig.length}</span>}
+        {macdConfig && <span className="text-secondary"><span style={{ color: macdConfig.macdColor }} aria-hidden>—</span> MACD {macdConfig.fastLength} {macdConfig.slowLength} {macdConfig.signalLength}</span>}
+        {bollingerConfig && <span className="text-secondary"><span style={{ color: bollingerConfig.upperColor }} aria-hidden>—</span> BB {bollingerConfig.length} {bollingerConfig.stdDevMultiplier}</span>}
         {compareSymbol && (
           <span style={{ color: "var(--series-focus)" }}>— {compareSymbol} (% compare)</span>
         )}
@@ -1513,7 +1505,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
           href="https://www.tradingview.com/"
           target="_blank"
           rel="noopener noreferrer"
-          className="ml-auto opacity-60 hover:opacity-100"
+          className="ml-auto text-muted hover:text-primary"
         >
           Charts by TradingView
         </a>

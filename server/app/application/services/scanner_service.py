@@ -102,6 +102,8 @@ CLAUSE_IDS = frozenset(
         "sales_cagr_min",
         "opm_ttm_min",
         "delivery_pct_min",
+        "deliv_avg_min",
+        "deliv_ratio_min",
         "mcap_div_max",
         "acc_dis_min",
         "is_fno",
@@ -223,6 +225,8 @@ class ScanHit:
     roce: Decimal | None
     de: Decimal | None
     delivery_pct: Decimal | None = None
+    deliv_avg_pct: Decimal | None = None
+    deliv_ratio: Decimal | None = None
     mcap_divergence_pct: Decimal | None = None
     acc_dis: str | None = None
     is_fno: bool | None = None
@@ -487,9 +491,25 @@ class ScannerService:
                     * 100
                 ).label("adr"),
                 func.avg(DailyPriceModel.close * DailyPriceModel.volume / 10_000_000).label("tv20"),
+                # ~1-month average deliverable %, for Momentum Movers'
+                # "delivery-backed" variant.
+                func.avg(DailyPriceModel.delivery_pct).label("dlv20"),
             )
             .where(DailyPriceModel.trading_date >= asof - timedelta(days=40))
             .where(DailyPriceModel.trading_date <= asof)
+            .group_by(DailyPriceModel.symbol_id)
+        ).subquery()
+        # ~3-month baseline deliverable % -- the stock's own norm, so the diff
+        # (dlv20 / dlv90) shows delivery *elevated vs its usual*, which is a
+        # stronger accumulation read than an absolute level.
+        dlv90 = (
+            select(
+                DailyPriceModel.symbol_id.label("sid"),
+                func.avg(DailyPriceModel.delivery_pct).label("d90"),
+            )
+            .where(DailyPriceModel.trading_date >= asof - timedelta(days=130))
+            .where(DailyPriceModel.trading_date <= asof)
+            .where(DailyPriceModel.delivery_pct.isnot(None))
             .group_by(DailyPriceModel.symbol_id)
         ).subquery()
         # Per-stock Conviction Score — same transparent formula as Sector
@@ -569,6 +589,8 @@ class ScannerService:
                 vol20.c.v20,
                 vol20.c.adr,
                 vol20.c.tv20,
+                vol20.c.dlv20,
+                dlv90.c.d90,
             )
             .join(DailyMetricsModel, DailyMetricsModel.symbol_id == SymbolModel.id)
             .outerjoin(SymbolMetaModel, SymbolMetaModel.symbol_id == SymbolModel.id)
@@ -579,8 +601,10 @@ class ScannerService:
             )
             .outerjoin(hilo, hilo.c.sid == SymbolModel.id)
             .outerjoin(vol20, vol20.c.sid == SymbolModel.id)
+            .outerjoin(dlv90, dlv90.c.sid == SymbolModel.id)
             .where(DailyMetricsModel.asof_date == asof)
             .where(SymbolModel.is_active.is_(True))
+            .where(SymbolModel.series == "EQ")
         )
         if conv is not None:
             stmt = stmt.add_columns(conv.c.c5, conv.c.c22).outerjoin(
@@ -623,6 +647,11 @@ class ScannerService:
                 conv5 is not None
                 and conv22 is not None
                 and (conv5 / Decimal(5)) > (conv22 / Decimal(22))
+            )
+            dlv20 = _d(getattr(r, "dlv20", None))
+            dlv90 = _d(getattr(r, "d90", None))
+            dlv_ratio = (
+                (dlv20 / dlv90) if dlv20 is not None and dlv90 not in (None, Decimal(0)) else None
             )
             out.append(
                 (
@@ -695,6 +724,8 @@ class ScannerService:
                             and ema20 >= ema50 >= sma200
                         ),
                         "deliv": _d(r.delivery_pct),
+                        "deliv_avg": dlv20,
+                        "deliv_ratio": dlv_ratio,
                         "mcap_div": _d(r.mcap_divergence_pct),
                         "acc_dis": r.acc_dis,
                         "is_fno": bool(r.is_fno) if r.is_fno is not None else False,
@@ -1174,6 +1205,10 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             return feat.get("opm_ttm") is not None and feat["opm_ttm"] >= Decimal(str(v or 0))
         case "delivery_pct_min":
             return row.get("deliv") is not None and row["deliv"] >= Decimal(str(v or 0))
+        case "deliv_avg_min":
+            return row.get("deliv_avg") is not None and row["deliv_avg"] >= Decimal(str(v or 0))
+        case "deliv_ratio_min":
+            return row.get("deliv_ratio") is not None and row["deliv_ratio"] >= Decimal(str(v or 0))
         case "mcap_div_max":
             d = row.get("mcap_div")
             return d is not None and d <= Decimal(str(v or 0))
@@ -1431,6 +1466,8 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         roce=feat.get("roce"),
         de=feat.get("de"),
         delivery_pct=row.get("deliv"),
+        deliv_avg_pct=row.get("deliv_avg"),
+        deliv_ratio=row.get("deliv_ratio"),
         mcap_divergence_pct=row.get("mcap_div"),
         acc_dis=row.get("acc_dis"),
         is_fno=row.get("is_fno"),

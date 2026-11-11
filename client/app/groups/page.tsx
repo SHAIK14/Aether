@@ -7,6 +7,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { DeskLoader } from "@/components/ui/DeskLoader";
+import { Feedback } from "@/components/ui/primitives";
 import { Select, OPT } from "@/components/ui/Select";
 import { api, type GroupRotationRow, type IndustryDayStock } from "@/lib/api";
 import { deskParam } from "@/lib/deskQuery";
@@ -202,10 +203,8 @@ export default function GroupsPage() {
         {/* flush toolbar — sits directly under the global nav, no gap */}
         <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-3 py-2.5">
           <div>
-            <div className="font-data text-[10px] font-semibold uppercase tracking-wider text-muted">
-              Rotation Groups
-            </div>
-            <div className="text-[12px] text-secondary">Median return · Vol/RVOL · Conviction score</div>
+            <h1 className="text-base font-semibold text-primary">Industry groups</h1>
+            <p className="text-xs text-muted">Median return, volume and conviction score by industry</p>
           </div>
 
           <FilterGroup label="Names">
@@ -264,7 +263,7 @@ export default function GroupsPage() {
           <button
             type="button"
             onClick={resetFilters}
-            className="self-end rounded-md border border-border px-2.5 py-1 font-data text-[11px] font-semibold text-secondary hover:border-active-mark hover:text-active-mark"
+            className="ui-button self-end font-data text-xs"
           >
             Reset filters
           </button>
@@ -272,12 +271,12 @@ export default function GroupsPage() {
 
           <MethodologyPopover formula={formula} />
 
-          <span className="ml-auto font-data text-[11px] text-muted">
+          <span className="ml-auto font-data text-xs text-muted">
             {asof ? `As of ${asof}` : "—"} · {rows.length} groups
           </span>
         </header>
 
-        {error && <p className="shrink-0 px-3 py-2 text-sm text-down">{error}</p>}
+        {error && <Feedback tone="error" className="mx-3 mt-2 shrink-0">{error}</Feedback>}
 
         {loading && !groups.length && (
           <div className="flex flex-1 items-center justify-center py-16">
@@ -320,8 +319,8 @@ export default function GroupsPage() {
                     <Fragment key={g.industry}>
                       <tr className={on ? "selected" : ""} onClick={() => setExpanded(on ? null : g.industry)}>
                         <td className="num font-data text-secondary">{g.rank}</td>
-                        <td className="max-w-40 font-medium">
-                          <span className="flex items-center gap-1.5">
+                        <td className="min-w-[220px] max-w-[260px] font-medium">
+                          <span className="flex min-w-0 items-center gap-1.5">
                             <Link
                               href={industryHref(g.industry)}
                               onClick={(e) => e.stopPropagation()}
@@ -346,7 +345,9 @@ export default function GroupsPage() {
                         </td>
                         <td className="num font-data font-semibold text-primary">
                           {n(g.conviction_score_5d, 0)}
-                          {accel && <span className="ml-0.5 text-up">▲</span>}
+                          {accel && (
+                            <span className="ml-1 text-accent" title="Accelerating: 5D conviction rate above the 22D rate" aria-label="accelerating">↗</span>
+                          )}
                         </td>
                         <td className="num font-data text-muted">{n(g.conviction_score_22d, 0)}</td>
                         <td className={`num font-data ${on ? "" : changeClass(g.chg_1d_pct)}`}>{fmtPct(g.chg_1d_pct)}</td>
@@ -408,7 +409,7 @@ function LeadersRow({ group, sortWindow }: { group: GroupRotationRow; sortWindow
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between">
-        <span className="font-data text-[10px] font-semibold uppercase tracking-wider text-muted">
+        <span className="font-data text-xs font-semibold text-muted">
           Leaders driving {group.industry} · top by {windowLabel} return
         </span>
         <DeskActions
@@ -460,7 +461,7 @@ function LeadersRow({ group, sortWindow }: { group: GroupRotationRow; sortWindow
 function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex items-center gap-1.5">
-      <span className="font-data text-[11px] text-muted">{label}</span>
+      <span className="font-data text-xs text-muted">{label}</span>
       {children}
     </label>
   );
@@ -510,9 +511,8 @@ function MethodologyPopover({ formula }: { formula: string }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`rounded-md border px-2.5 py-1.5 font-data text-[11px] font-semibold transition-colors ${
-          open ? "border-active-mark text-active-mark" : "border-border text-secondary hover:border-active-mark hover:text-active-mark"
-        }`}
+        className="ui-button font-data text-xs"
+        data-variant={open ? "primary" : "secondary"}
       >
         ? Methodology
       </button>
@@ -525,7 +525,7 @@ function MethodologyPopover({ formula }: { formula: string }) {
             role="dialog"
             aria-label="Rotation score methodology"
             style={{ position: "fixed", top: rect.top, right: rect.right }}
-            className="z-[80] w-80 rounded-lg border border-border bg-surface p-3 text-[11px] leading-relaxed text-secondary shadow-xl"
+            className="z-[80] w-80 rounded-lg border border-border bg-surface p-3 text-xs leading-relaxed text-secondary shadow-xl"
           >
             {formula}
           </div>,

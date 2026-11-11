@@ -71,7 +71,7 @@ export function BreadthChart({ series }: { series: InternalsDay[] }) {
         <OscLine series={series} xAt={xAt} y0={8} y1={56} />
       </Pane>
 
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-border px-3 py-2 font-data text-[11px]">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-border px-3 py-2 font-data text-xs">
         <span className="text-muted">{hi.date}</span>
         <span>
           A {hi.adv} <span className="text-muted">/</span> D {hi.dec}
@@ -118,8 +118,8 @@ function Pane({
   return (
     <div className={last ? "" : "border-b border-border"}>
       <div className="flex items-baseline justify-between px-3 pt-2">
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">{title}</span>
-        <span className="text-[10px] text-muted">{hint}</span>
+        <span className="text-xs font-semibold text-muted">{title}</span>
+        <span className="text-xs text-muted">{hint}</span>
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}

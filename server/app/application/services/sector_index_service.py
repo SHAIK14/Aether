@@ -28,6 +28,7 @@ from app.infrastructure.persistence.models import (
     IndexMemberModel,
     SectorIndexModel,
     SymbolMetaModel,
+    SymbolModel,
 )
 
 # Cap-segment / breadth benchmarks a sector can be measured against. All-caps
@@ -91,9 +92,11 @@ class SectorIndexService:
         # symbol_id -> (NSE sector rolled up via taxonomy.py, raw Screener industry)
         meta_rows = (
             await self._session.execute(
-                select(SymbolMetaModel.symbol_id, SymbolMetaModel.sector).where(
-                    SymbolMetaModel.sector.is_not(None)
-                )
+                select(SymbolMetaModel.symbol_id, SymbolMetaModel.sector)
+                .join(SymbolModel, SymbolModel.id == SymbolMetaModel.symbol_id)
+                .where(SymbolMetaModel.sector.is_not(None))
+                .where(SymbolModel.is_active.is_(True))
+                .where(SymbolModel.series == "EQ")
             )
         ).all()
         symbol_to_sector: dict[UUID, str] = {}
@@ -110,7 +113,11 @@ class SectorIndexService:
             ids = set(
                 (
                     await self._session.execute(
-                        select(IndexMemberModel.symbol_id).where(IndexMemberModel.code == code)
+                        select(IndexMemberModel.symbol_id)
+                        .join(SymbolModel, SymbolModel.id == IndexMemberModel.symbol_id)
+                        .where(IndexMemberModel.code == code)
+                        .where(SymbolModel.is_active.is_(True))
+                        .where(SymbolModel.series == "EQ")
                     )
                 )
                 .scalars()

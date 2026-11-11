@@ -87,7 +87,7 @@ export function IndicatorLegend({
           type="button"
           title={collapsed ? "Show indicator names" : "Hide indicator names"}
           onClick={() => setCollapsed((v) => !v)}
-          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border bg-surface/90 font-data text-[10px] text-muted backdrop-blur-sm hover:text-primary"
+          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border bg-surface/90 font-data text-xs text-muted backdrop-blur-sm hover:text-primary"
         >
           {collapsed ? "▾" : "▴"}
         </button>
@@ -101,7 +101,7 @@ export function IndicatorLegend({
                   type="button"
                   title={`${m.type}${m.length}`}
                   onClick={() => onToggleMa?.(m.id)}
-                  className="flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-[10px] font-semibold text-primary backdrop-blur-sm"
+                  className="flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs font-semibold text-primary backdrop-blur-sm"
                 >
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: m.color }} aria-hidden />
                   {m.type}
@@ -111,7 +111,7 @@ export function IndicatorLegend({
             {instances.map((inst) => (
               <div
                 key={inst.id}
-                className="group flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-[10px] backdrop-blur-sm"
+                className="group flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs backdrop-blur-sm"
                 style={{ opacity: inst.visible ? 1 : 0.45 }}
               >
                 <span className="font-semibold text-primary">{INDICATOR_LABELS[inst.type]}</span>
@@ -135,7 +135,7 @@ export function IndicatorLegend({
                   type="button"
                   title="Add indicator"
                   onClick={() => setAddOpen((v) => !v)}
-                  className="flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-[10px] text-muted backdrop-blur-sm hover:text-primary"
+                  className="flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs text-muted backdrop-blur-sm hover:text-primary"
                 >
                   <IconPlus />
                   Add
@@ -168,7 +168,7 @@ export function IndicatorLegend({
                 type="button"
                 title="Chart layouts"
                 onClick={() => setLayoutsOpen((v) => !v)}
-                className="flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-[10px] text-muted backdrop-blur-sm hover:text-primary"
+                className="flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs text-muted backdrop-blur-sm hover:text-primary"
               >
                 <IconLayers />
               </button>
@@ -196,9 +196,9 @@ export function IndicatorLegend({
                       value={newLayoutName}
                       onChange={(e) => setNewLayoutName(e.target.value)}
                       placeholder="Save current as…"
-                      className="w-full min-w-0 rounded-md border border-border bg-page px-1.5 py-1 font-data text-[11px] text-primary placeholder:text-muted"
+                      className="w-full min-w-0 rounded-md border border-border bg-page px-1.5 py-1 font-data text-xs text-primary placeholder:text-muted"
                     />
-                    <button type="submit" className="shrink-0 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-secondary hover:text-primary">
+                    <button type="submit" className="shrink-0 rounded-md border border-border px-2 py-1 text-xs font-semibold text-secondary hover:text-primary">
                       Save
                     </button>
                   </form>

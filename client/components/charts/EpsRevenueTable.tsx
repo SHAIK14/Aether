@@ -11,7 +11,7 @@ function fmtPct(v: string | null): string {
 
 function pctColor(v: string | null): string {
   if (v == null) return "var(--text-muted)";
-  return parseFloat(v) >= 0 ? "#4ade80" : "#f87171";
+  return parseFloat(v) >= 0 ? "var(--up)" : "var(--down)";
 }
 
 function fmtCr(v: string | null): string {
@@ -39,9 +39,9 @@ const CORNER_CLASS: Record<Corner, string> = {
 };
 
 const SIZE_TEXT: Record<TableSize, string> = {
-  tiny: "text-[9px]",
-  small: "text-[10px]",
-  normal: "text-[11px]",
+  tiny: "text-xs",
+  small: "text-xs",
+  normal: "text-xs",
 };
 
 /** On-chart quarterly EPS/Sales/OPM snapshot, styled after the reference
@@ -77,7 +77,7 @@ export function EpsRevenueTable({ symbol, config }: { symbol: string; config: Ep
   return (
     <div
       className={`pointer-events-auto absolute z-10 overflow-hidden rounded border font-data ${CORNER_CLASS[config.position]} ${SIZE_TEXT[config.size]}`}
-      style={{ background: "var(--bg-surface, #0d0f12)", borderColor: "var(--border)", opacity: 0.95 }}
+      style={{ background: "var(--bg-surface)", borderColor: "var(--border)", opacity: 0.95 }}
     >
       <button
         type="button"

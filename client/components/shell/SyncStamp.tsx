@@ -48,9 +48,11 @@ export function SyncStamp() {
 
   return (
     <span
-      className="hidden font-data text-[11px] text-muted md:inline"
+      className="hidden items-center gap-1.5 font-data text-xs text-muted xl:flex"
       title={title || undefined}
     >
+      <span className="h-1.5 w-1.5 rounded-full bg-up" aria-hidden />
+      <span className="sr-only">Prices synced </span>
       {fmtIst(eod.last_sync_at)}
     </span>
   );

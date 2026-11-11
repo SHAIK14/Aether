@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { heatBg } from "@/lib/heat";
 import Link from "next/link";
 import { InternalsStrip } from "@/components/market/InternalsStrip";
 import { FlowArea, MoveBar, RotationScatter, TickNum } from "@/components/market/DeskViz";
@@ -135,8 +136,9 @@ export default function DashboardPage() {
 
   return (
     <AppShell dense fill>
+      <h1 className="sr-only">Market dashboard</h1>
       {error && (
-        <p className="mb-2 rounded-md border border-border px-3 py-2 text-sm text-down">{error}</p>
+        <p className="ui-feedback mb-2 text-down" data-tone="error">{error}</p>
       )}
       {loading && !asof && indices.length === 0 && industries.length === 0 && !flowToday && (
         <DeskLoader label="Loading cockpit" />
@@ -145,7 +147,7 @@ export default function DashboardPage() {
       {(asof || indices.length > 0 || industries.length > 0 || flowToday) && (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           {earnNear.length === 0 && nextLater && (
-            <p className="font-data text-[11px] text-muted">Next filings {fmtDateShort(nextLater.broadcast_date)}</p>
+            <p className="font-data text-xs text-muted">Next filings {fmtDateShort(nextLater.broadcast_date)}</p>
           )}
 
           <div className="grid shrink-0 gap-2 lg:grid-cols-2">
@@ -156,15 +158,15 @@ export default function DashboardPage() {
           </div>
 
           {indices.length > 0 && (
-            <div className="grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4 lg:grid-cols-8">
+            <div className="ui-surface grid shrink-0 grid-cols-2 gap-px overflow-hidden bg-border sm:grid-cols-4 lg:grid-cols-8">
               {indices.map((r) => (
                 <Link
                   key={r.code}
                   href={q("/indices", { code: r.code })}
-                  className="bg-surface px-3 py-1.5 hover:bg-hover"
+                  className="bg-surface px-3 py-2 transition-colors hover:bg-hover"
                 >
                   <div className="truncate text-[12px] tracking-tight">{r.name}</div>
-                  <div className="font-data text-[11px] tabular-nums text-muted">{fmtPrice(r.close)}</div>
+                  <div className="font-data text-xs tabular-nums text-muted">{fmtPrice(r.close)}</div>
                   <div className={`font-data text-[15px] font-semibold tabular-nums ${changeClass(r.change_pct)}`}>
                     {fmtPct(r.change_pct)}
                   </div>
@@ -174,10 +176,10 @@ export default function DashboardPage() {
           )}
 
           {deals.length > 0 && (
-            <section className="shrink-0 overflow-hidden rounded-xl border border-border bg-surface">
+            <section className="ui-surface shrink-0 overflow-hidden">
               <div className="flex items-baseline justify-between border-b border-border px-3 py-1.5">
                 <h2 className="text-[12px] font-medium text-muted">Block / bulk · net ₹Cr</h2>
-                <Link href="/deals" className="text-[11px] text-muted hover:text-primary">
+                <Link href="/deals" className="text-xs text-muted hover:text-primary">
                   All
                 </Link>
               </div>
@@ -189,7 +191,7 @@ export default function DashboardPage() {
                       {d.net >= 0 ? "+" : ""}
                       {d.net.toFixed(0)}
                     </div>
-                    {d.prints > 1 && <div className="text-[10px] text-muted">{d.prints} prints</div>}
+                    {d.prints > 1 && <div className="text-xs text-muted">{d.prints} prints</div>}
                   </div>
                 ))}
               </div>
@@ -198,7 +200,7 @@ export default function DashboardPage() {
 
           <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-3">
             <div className="flex h-full min-h-0 flex-col gap-2">
-              <Widget title="Industry heat">
+              <Widget title="Industry heat" href="/industries" hrefLabel="All industries" scrollCue>
                 {industries.length === 0 ? (
                   <p className="text-[12px] text-muted">No industries match the current filters.</p>
                 ) : (
@@ -209,13 +211,13 @@ export default function DashboardPage() {
                       <Link
                         key={row.industry}
                         href={q("/industries", { industry: row.industry })}
-                        className="flex min-h-[3.25rem] flex-col justify-between rounded-lg px-2 py-1.5 hover:opacity-90"
-                        style={{ background: wash(med) }}
+                        className="flex min-h-[3.25rem] flex-col justify-between gap-1 rounded-lg px-2.5 py-2 hover:opacity-90"
+                        style={{ background: heatBg(med) }}
                       >
-                        <span className="line-clamp-2 text-[12px] font-medium leading-tight tracking-tight">
+                        <span className="line-clamp-2 text-xs font-medium leading-tight text-primary">
                           {row.industry}
                         </span>
-                        <span className={`font-data text-[13px] font-semibold tabular-nums ${changeClass(row.median_change_pct)}`}>
+                        <span className="font-data text-[13px] font-semibold tabular-nums text-primary">
                           {fmtPct(row.median_change_pct)}
                         </span>
                       </Link>
@@ -235,19 +237,19 @@ export default function DashboardPage() {
               )}
             </div>
 
-            <Widget title="Sectors today">
-              <div className="grid min-h-0 flex-1 grid-cols-2 gap-1 sm:grid-cols-3">
+            <Widget title="Sectors today" href="/sectors" hrefLabel="All sectors">
+              <div className="grid min-h-0 grid-cols-2 content-start gap-1 sm:grid-cols-3">
                 {sectors.map((r) => {
                   const pct = parseFloat(r.chg_1d_pct ?? "0") || 0;
                   return (
                     <Link
                       key={r.sector}
                       href={q("/sectors", { name: r.sector })}
-                      className="flex min-h-[4.5rem] flex-col justify-between rounded-lg px-2 py-1.5 hover:opacity-90"
-                      style={{ background: wash(pct) }}
+                      className="flex min-h-[3.75rem] flex-col justify-between gap-1 rounded-lg px-2.5 py-2 hover:opacity-90"
+                      style={{ background: heatBg(pct) }}
                     >
-                      <span className="line-clamp-2 text-[12px] font-medium leading-tight tracking-tight">{r.sector}</span>
-                      <span className={`font-data text-[14px] font-semibold tabular-nums ${changeClass(r.chg_1d_pct)}`}>
+                      <span className="line-clamp-2 text-xs font-medium leading-tight text-primary">{r.sector}</span>
+                      <span className="font-data text-[14px] font-semibold tabular-nums text-primary">
                         {fmtPct(r.chg_1d_pct)}
                       </span>
                     </Link>
@@ -270,12 +272,6 @@ export default function DashboardPage() {
   );
 }
 
-function wash(pct: number): string {
-  const t = Math.min(0.42, Math.abs(pct) / 8);
-  const ink = pct >= 0 ? "var(--up)" : "var(--down)";
-  return `color-mix(in srgb, ${ink} ${t * 100}%, var(--bg-surface))`;
-}
-
 function q(path: string, params: Record<string, string | undefined>) {
   const s = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -285,11 +281,37 @@ function q(path: string, params: Record<string, string | undefined>) {
   return qs ? `${path}?${qs}` : path;
 }
 
-function Widget({ title, children }: { title: string; children: ReactNode }) {
+function Widget({
+  title,
+  children,
+  href,
+  hrefLabel = "View all",
+  scrollCue = false,
+}: {
+  title: string;
+  children: ReactNode;
+  href?: string;
+  hrefLabel?: string;
+  /** Fade the bottom edge so clipped content reads as "scroll for more". */
+  scrollCue?: boolean;
+}) {
   return (
-    <section className="flex h-full min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface px-3 py-2.5">
-      <h2 className="mb-1.5 shrink-0 text-[12px] font-medium text-muted">{title}</h2>
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto">{children}</div>
+    <section className="ui-surface flex h-full min-h-0 flex-1 flex-col px-3 py-3">
+      <div className="mb-2 flex shrink-0 items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold text-primary">{title}</h2>
+        {href && (
+          <Link href={href} className="text-xs font-medium text-accent hover:underline">
+            {hrefLabel} →
+          </Link>
+        )}
+      </div>
+      <div
+        className={`flex min-h-0 flex-1 flex-col overflow-auto ${
+          scrollCue ? "pb-4 [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)]" : ""
+        }`}
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -299,7 +321,7 @@ function FlowsCard({ today, series }: { today: FiiDay | null; series: FiiDay[] }
   return (
     <Link
       href="/flows"
-      className="flex h-full min-h-0 flex-col justify-between rounded-xl border border-border bg-surface px-3 py-2 hover:bg-hover"
+      className="ui-surface flex h-full min-h-0 flex-col justify-between px-3 py-2 transition-colors hover:bg-hover"
     >
       <div className="grid grid-cols-2 gap-3">
         <div>
@@ -321,7 +343,7 @@ function FlowsCard({ today, series }: { today: FiiDay | null; series: FiiDay[] }
           <FlowArea series={series} field="dii_net_cr" />
         </div>
       )}
-      {today?.provisional && <span className="font-data text-[10px] text-muted">provisional</span>}
+      {today?.provisional && <span className="font-data text-xs text-muted">provisional</span>}
     </Link>
   );
 }
@@ -331,10 +353,10 @@ function EarningsRail({ rows, today }: { rows: EarningsEvent[]; today: string })
   const upcoming = rows.filter((e) => e.broadcast_date > today);
   const show = filed.length ? filed : upcoming;
   return (
-    <section className="shrink-0 rounded-xl border border-border bg-surface px-3 py-2">
+    <section className="shrink-0 ui-surface px-3 py-2">
       <div className="mb-1 flex items-baseline justify-between">
         <h2 className="text-[12px] font-medium text-muted">{filed.length ? "Filed today" : "Filings · 7d"}</h2>
-        <Link href="/earnings" className="text-[11px] text-muted hover:text-primary">
+        <Link href="/earnings" className="text-xs text-muted hover:text-primary">
           Calendar
         </Link>
       </div>
@@ -344,7 +366,7 @@ function EarningsRail({ rows, today }: { rows: EarningsEvent[]; today: string })
             <StockLink symbol={e.symbol} className="font-data text-[13px] font-semibold hover:underline" />
             {e.quality ? <span className="capitalize text-muted">{e.quality}</span> : null}
             {e.broadcast_date !== today && (
-              <span className="font-data text-[11px] text-muted">{fmtDateShort(e.broadcast_date)}</span>
+              <span className="font-data text-xs text-muted">{fmtDateShort(e.broadcast_date)}</span>
             )}
           </span>
         ))}
@@ -382,7 +404,7 @@ function NotableTile({ m }: { m: IndustryDayStock }) {
         </span>
       </div>
       <MoveBar pct={pct} />
-      <div className="truncate text-[11px] text-muted">{m.name}</div>
+      <div className="truncate text-xs text-muted">{m.name}</div>
     </div>
   );
 }

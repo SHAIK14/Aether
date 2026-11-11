@@ -50,7 +50,8 @@ export function ColumnPicker({
   const toggle = (key: string) => {
     if (COL_BY_KEY[key]?.locked) return;
     const next = new Set(visible);
-    next.has(key) ? next.delete(key) : next.add(key);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
     onChange({ ...prefs, visible: prefs.order.filter((k) => next.has(k)) });
   };
 
@@ -69,6 +70,8 @@ export function ColumnPicker({
         ref={btnRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-semibold transition-colors ${
           open ? "border-primary text-primary" : "border-border text-secondary hover:border-primary hover:text-primary"
         }`}
@@ -79,7 +82,7 @@ export function ColumnPicker({
           <path d="M6.5 2.5v11M10 2.5v11" />
         </svg>
         Columns
-        <span className="rounded-full bg-hover px-1.5 py-0.5 font-data text-[11px] text-secondary">{shownCount}</span>
+        <span className="rounded-full bg-hover px-1.5 py-0.5 font-data text-xs text-secondary">{shownCount}</span>
       </button>
 
       {open &&
@@ -92,11 +95,11 @@ export function ColumnPicker({
             className="z-[80] flex max-h-[70vh] w-[300px] flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-xl"
           >
             <div className="flex items-center justify-between border-b border-border px-3 py-2">
-              <span className="font-data text-[11px] font-semibold uppercase tracking-wider text-secondary">Columns</span>
+              <span className="font-data text-xs font-semibold text-secondary">Columns</span>
               <button
                 type="button"
                 onClick={() => onChange(defaultColPrefs())}
-                className="font-data text-[11px] text-secondary underline decoration-border underline-offset-2 hover:text-primary"
+                className="font-data text-xs text-secondary underline decoration-border underline-offset-2 hover:text-primary"
               >
                 Reset
               </button>
@@ -107,7 +110,7 @@ export function ColumnPicker({
                 if (!keys.length) return null;
                 return (
                   <div key={group} className="px-1 py-1">
-                    <p className="px-2 py-1 font-data text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{group}</p>
+                    <p className="px-2 py-1 font-data text-xs font-semibold text-muted">{group}</p>
                     {keys.map((key) => {
                       const col = COL_BY_KEY[key];
                       const on = visible.has(key);
@@ -131,7 +134,7 @@ export function ColumnPicker({
                               </svg>
                             </span>
                             <span className={`text-[12px] ${on ? "font-medium text-primary" : "text-secondary"}`}>{col.label}</span>
-                            {col.locked && <span className="font-data text-[11px] text-muted">fixed</span>}
+                            {col.locked && <span className="font-data text-xs text-muted">fixed</span>}
                           </label>
                           <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
                             <button type="button" aria-label="Move up" onClick={() => move(key, -1)} className="rounded p-0.5 text-muted hover:text-primary">
@@ -148,7 +151,7 @@ export function ColumnPicker({
                 );
               })}
             </div>
-            <div className="border-t border-border px-3 py-1.5 font-data text-[11px] text-muted">
+            <div className="border-t border-border px-3 py-1.5 font-data text-xs text-muted">
               {shownCount} shown · {DEFAULT_KEYS.length} default
             </div>
           </div>,

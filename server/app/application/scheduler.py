@@ -233,15 +233,32 @@ class DeskScheduler:
                         result.sessions_tej_fallback,
                     )
                     try:
-                        from app.application.services.corp_actions_service import CorpActionsService
+                        from sqlalchemy import select
 
-                        # Re-stamp adj_factor from stored actions (cheap). Full Tej pull is weekly.
-                        ca = CorpActionsService(
+                        from app.application.services.corp_actions_service import CorpActionsService
+                        from app.infrastructure.persistence.models import CorpActionModel
+
+                        # The weekly action ingest handles all historical names.
+                        # Nightly EOD only needs names crossing an ex-date in
+                        # this correction window, not a 2.4M-row warehouse scan.
+                        recent_action_ids = set(
+                            (
+                                await session.execute(
+                                    select(CorpActionModel.symbol_id)
+                                    .where(CorpActionModel.symbol_id.is_not(None))
+                                    .where(CorpActionModel.ex_date >= from_date)
+                                    .where(CorpActionModel.ex_date <= target)
+                                    .distinct()
+                                )
+                            )
+                            .scalars()
+                            .all()
+                        )
+                        touched, updated = await CorpActionsService(
                             session,
                             SqlAlchemySymbolRepository(session),
                             sync,
-                        )
-                        touched, updated = await ca.apply_factors()
+                        ).apply_factors(recent_action_ids)
                         log.info(
                             "scheduler adj_factor symbols=%s rows=%s",
                             touched,

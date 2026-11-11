@@ -4,7 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -21,13 +21,21 @@ const Ctx = createContext<ThemeCtx | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>("dark");
+  const [ready, setReady] = useState(false);
 
-  useEffect(() => {
-    const stored = window.localStorage.getItem("aether-theme") as ThemeMode | null;
-    if (stored === "light" || stored === "dark") setModeState(stored);
+  // Adopt the theme the pre-hydration script in layout.tsx already applied
+  // (from localStorage) before the apply effect below can write anything.
+  useLayoutEffect(() => {
+    const applied = document.documentElement.dataset.theme;
+    if (applied === "light" || applied === "dark") setModeState(applied);
+    setReady(true);
   }, []);
 
-  useEffect(() => {
+  // Layout effect, not a plain effect: React runs children's effects before
+  // their parents', so charts reading CSS colour tokens in their own effects
+  // would otherwise see the previous theme. Layout effects all finish first.
+  useLayoutEffect(() => {
+    if (!ready) return;
     // A theme flip changes color/background/border/shadow on nearly every
     // element at once. Kill transitions for the swap, force a reflow, then
     // restore on the next frame so the change snaps instead of smearing.
@@ -43,7 +51,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // read a layout property to force the style recalculation
     void window.getComputedStyle(kill).opacity;
     requestAnimationFrame(() => kill.remove());
-  }, [mode]);
+  }, [mode, ready]);
 
   const setMode = useCallback((m: ThemeMode) => setModeState(m), []);
   const toggle = useCallback(

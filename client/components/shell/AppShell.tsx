@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Show, SignInButton, UserButton, useAuth } from "@clerk/nextjs";
+import { useEffect, useRef, useState } from "react";
+import { Show, SignInButton, UserButton } from "@clerk/nextjs";
 import { DateDropdown } from "@/components/shell/DateDropdown";
 import { SyncStamp } from "@/components/shell/SyncStamp";
-import { api } from "@/lib/api";
 import { useTheme } from "@/lib/theme";
+import { useAdminSession } from "@/lib/useAdminSession";
 
 type NavItem = { href: string; label: string; blurb: string; icon?: React.ReactNode };
 
@@ -63,23 +63,42 @@ function NavMenu({
   items: NavItem[];
 }) {
   const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   return (
-    <div className="nav-dropdown shrink-0">
+    <div
+      ref={rootRef}
+      className="nav-dropdown shrink-0"
+      data-open={open}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onBlur={(event) => {
+        if (!rootRef.current?.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          setOpen(false);
+          (rootRef.current?.querySelector(".nav-trigger") as HTMLButtonElement | null)?.focus();
+        }
+      }}
+    >
       <button
         type="button"
-        className={`nav-trigger flex items-center gap-1 rounded-md px-2 py-1.5 text-sm transition-colors hover:text-primary md:px-2.5 ${
-          active ? "font-semibold text-primary" : "font-medium text-secondary"
+        className={`nav-trigger flex min-h-9 items-center gap-1 rounded-[9px] px-2 text-[13px] transition-colors hover:bg-hover hover:text-primary md:px-2.5 ${
+          active ? "is-nav-active font-semibold" : "font-semibold text-secondary"
         }`}
         aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
       >
         <span>{label}</span>
         <svg className="nav-caret" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M3 4.5 6 7.5 9 4.5" />
         </svg>
       </button>
-      <div role="menu" className="nav-panel absolute left-0 top-full z-[100] w-72 pt-1.5">
-        <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-lg">
+      <div role="menu" className={`nav-panel absolute left-0 top-full z-[100] w-72 pt-2 ${open ? "is-open" : ""}`}>
+        <div className="overflow-hidden rounded-[14px] border border-border bg-raised p-1.5 shadow-[var(--shadow-popover)]">
           {items.map((t) => {
             const on = pathOn(pathname, t.href);
             return (
@@ -87,15 +106,16 @@ function NavMenu({
                 key={t.href}
                 href={t.href}
                 role="menuitem"
-                className={`flex gap-2.5 border-b border-border px-3 py-2.5 last:border-b-0 hover:bg-hover ${
+                onClick={() => setOpen(false)}
+                className={`flex gap-2.5 rounded-[9px] px-2.5 py-2.5 hover:bg-hover ${
                   on ? "is-nav-active" : ""
                 }`}
               >
-                <span className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border text-secondary">
+                <span className={`mt-px flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${on ? "bg-accent text-accent-ink" : "bg-raised text-secondary"}`}>
                   {t.icon}
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold">{t.label}</span>
+                  <span className="block text-[13px] font-semibold">{t.label}</span>
                   <span className={`mt-0.5 block text-xs ${on ? "opacity-75" : "text-secondary"}`}>
                     {t.blurb}
                   </span>
@@ -109,7 +129,6 @@ function NavMenu({
   );
 }
 
-/** Single ghost icon button — click toggles light/dark (shadcn pattern). */
 function ThemeToggle({ mode, setMode }: { mode: string; setMode: (m: "light" | "dark") => void }) {
   const next = mode === "dark" ? "light" : "dark";
   return (
@@ -118,7 +137,7 @@ function ThemeToggle({ mode, setMode }: { mode: string; setMode: (m: "light" | "
       onClick={() => setMode(next)}
       aria-label={`Switch to ${next} mode`}
       title={`Switch to ${next} mode`}
-      className="flex h-8 w-8 items-center justify-center rounded-md text-secondary transition-colors hover:bg-hover hover:text-primary"
+      className="ui-icon-button !min-h-8 !h-8 !w-8 !rounded-lg"
     >
       {mode === "dark" ? (
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -138,8 +157,8 @@ function NavLink({ href, label, on }: { href: string; label: string; on: boolean
   return (
     <Link
       href={href}
-      className={`shrink-0 rounded-md px-2 py-1.5 text-sm transition-colors hover:text-primary md:px-2.5 ${
-        on ? "font-semibold text-primary" : "font-medium text-secondary"
+      className={`flex min-h-9 shrink-0 items-center rounded-[9px] px-2 text-[13px] font-semibold transition-colors hover:bg-hover hover:text-primary md:px-2.5 ${
+        on ? "is-nav-active" : "text-secondary"
       }`}
     >
       {label}
@@ -150,14 +169,14 @@ function NavLink({ href, label, on }: { href: string; label: string; on: boolean
 function MobileNavSection({ heading, items, pathname }: { heading?: string; items: NavItem[]; pathname: string }) {
   return (
     <div className="py-1.5">
-      {heading && <p className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">{heading}</p>}
+      {heading && <p className="px-1 pb-1 text-xs font-semibold tracking-wide text-muted">{heading}</p>}
       {items.map((t) => {
         const on = pathOn(pathname, t.href);
         return (
           <Link
             key={t.href}
             href={t.href}
-            className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 ${on ? "is-nav-active" : ""}`}
+            className={`flex items-start gap-2.5 rounded-[10px] px-3 py-2.5 ${on ? "is-nav-active" : ""}`}
             style={on ? undefined : { color: "var(--text-secondary)" }}
           >
             {t.icon && (
@@ -166,7 +185,7 @@ function MobileNavSection({ heading, items, pathname }: { heading?: string; item
               </span>
             )}
             <span className="min-w-0">
-              <span className="block text-[15px] font-semibold">{t.label}</span>
+              <span className="block text-sm font-semibold">{t.label}</span>
               {t.blurb && <span className={`mt-0.5 block text-xs ${on ? "opacity-75" : "text-secondary"}`}>{t.blurb}</span>}
             </span>
           </Link>
@@ -196,28 +215,13 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const { mode, setMode } = useTheme();
-  const { isSignedIn, getToken } = useAuth();
-  const [isAdmin, setIsAdmin] = useState(false);
+  const { isAdmin } = useAdminSession();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
 
-  useEffect(() => {
-    if (!isSignedIn) {
-      setIsAdmin(false);
-      return;
-    }
-    let on = true;
-    void getToken()
-      .then((token) => api.me(token))
-      .then((me) => on && setIsAdmin(me.is_admin))
-      .catch(() => on && setIsAdmin(false));
-    return () => {
-      on = false;
-    };
-  }, [isSignedIn, getToken]);
   const monitorActive = MONITOR.some((t) => pathOn(pathname, t.href));
   const flowsActive = FLOWS.some((t) => pathOn(pathname, t.href));
   const screenerActive = SCREENER.some((t) => pathOn(pathname, t.href));
@@ -229,15 +233,16 @@ export function AppShell({
 
   return (
     <div id="app-shell" className="min-h-screen bg-page text-primary">
-      <header className="sticky top-0 z-50 overflow-visible border-b border-border bg-surface">
-        <div className="flex h-14 w-full items-center gap-3 overflow-visible px-4 md:h-16 md:gap-4 md:px-6">
-          <Link href="/" className="flex shrink-0 items-baseline gap-1.5">
-            <span className="text-lg font-bold tracking-tight">Æ</span>
-            <span className="text-[17px] font-semibold tracking-tight">Aether</span>
+      <header className="sticky top-0 z-50 overflow-visible border-b border-border bg-page/95 backdrop-blur">
+        <div className="flex h-14 w-full items-center gap-3 overflow-visible px-3 md:h-16 md:gap-3 md:px-5">
+          <Link href="/" className="group flex shrink-0 items-center gap-2 rounded-lg">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-accent text-base font-bold tracking-tight text-accent-ink transition-colors group-hover:bg-accent-hover">Æ</span>
+            <span className="hidden text-[16px] font-bold tracking-[-0.02em] text-primary lg:inline">Aether</span>
           </Link>
 
           <nav
-            className="hidden min-w-0 flex-1 flex-wrap items-center gap-0.5 overflow-visible md:flex md:gap-1"
+            aria-label="Primary navigation"
+            className="hidden min-w-0 flex-1 flex-wrap items-center gap-0.5 overflow-visible md:flex"
             onKeyDown={(e) => {
               if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur();
             }}
@@ -266,14 +271,14 @@ export function AppShell({
             aria-label={mobileOpen ? "Close menu" : "Open menu"}
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((v) => !v)}
-            className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border md:hidden"
+            className="ui-icon-button ml-auto md:hidden"
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
               {mobileOpen ? <path d="M3 3l10 10M13 3 3 13" /> : <path d="M2 4.5h12M2 8h12M2 11.5h12" />}
             </svg>
           </button>
 
-          <div className="hidden shrink-0 items-center gap-2 border-l border-border pl-3 md:flex md:pl-4">
+          <div className="hidden shrink-0 items-center gap-2 border-l border-border pl-3 md:flex">
             <SyncStamp />
             {dates && dates.length > 0 && onDateChange && (
               <DateDropdown value={tradingDate ?? dates[0]} dates={dates} onChange={onDateChange} />
@@ -281,7 +286,7 @@ export function AppShell({
             <ThemeToggle mode={mode} setMode={setMode} />
             <Show when="signed-out">
               <SignInButton mode="redirect" forceRedirectUrl="/">
-                <button type="button" className="rounded-md px-2.5 py-1.5 text-sm font-medium text-secondary transition-colors hover:text-primary">
+                <button type="button" className="ui-button" data-variant="ghost">
                   Sign in
                 </button>
               </SignInButton>
@@ -293,7 +298,7 @@ export function AppShell({
         </div>
 
         {mobileOpen && (
-          <div className="border-t border-border bg-surface md:hidden">
+          <div className="border-t border-border bg-surface shadow-[var(--shadow-popover)] md:hidden">
             <nav
               className="max-h-[calc(100vh-var(--header-h))] overflow-y-auto px-3 py-2"
               onKeyDown={(e) => {
@@ -327,7 +332,7 @@ export function AppShell({
                 <ThemeToggle mode={mode} setMode={setMode} />
                 <Show when="signed-out">
                   <SignInButton mode="redirect" forceRedirectUrl="/">
-                    <button type="button" className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-secondary hover:text-primary">
+                    <button type="button" className="ui-button" data-variant="secondary">
                       Sign in
                     </button>
                   </SignInButton>
