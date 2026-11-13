@@ -1,6 +1,33 @@
 from functools import lru_cache
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_database_url(raw: str) -> str:
+    """Accept a provider connection string as-is (e.g. Neon's) and make it asyncpg-safe.
+
+    Neon hands out `postgresql://…?sslmode=require&channel_binding=require`.
+    asyncpg rejects both libpq params, so: force the +asyncpg driver, map
+    sslmode -> ssl, drop channel_binding. Local URLs pass through unchanged.
+    """
+    url = raw.strip().strip('"').strip("'")
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            url = "postgresql+asyncpg://" + url[len(prefix):]
+            break
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    params = []
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key == "channel_binding":
+            continue
+        if key == "sslmode":
+            key = "ssl"
+        params.append((key, value))
+    return urlunsplit(parts._replace(query=urlencode(params)))
 
 
 class Settings(BaseSettings):
@@ -33,6 +60,11 @@ class Settings(BaseSettings):
     clerk_jwks_url: str = ""
     # Comma-separated Clerk user IDs. Empty = no one is admin (fail closed).
     admin_user_ids: str = ""
+
+    @field_validator("database_url")
+    @classmethod
+    def _asyncpg_url(cls, v: str) -> str:
+        return normalize_database_url(v)
 
     @property
     def admin_user_id_set(self) -> set[str]:

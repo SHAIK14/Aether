@@ -1,0 +1,34 @@
+# Render Blueprint: FastAPI on the Free plan.
+# Free instances sleep after ~15 min idle, so the in-process scheduler is off;
+# ingestion runs from GitHub Actions (.github/workflows/ingest.yml).
+services:
+  - type: web
+    name: aether-api
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    rootDir: server
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: ENVIRONMENT
+        value: production
+      - key: SCHEDULER_ENABLED
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      # Paste these in the Render dashboard (never committed):
+      - key: DATABASE_URL # Neon connection string, as Neon gives it
+        sync: false
+      - key: CORS_ORIGINS # e.g. https://aether-xyz.vercel.app
+        sync: false
+      - key: CLERK_JWKS_URL
+        sync: false
+      - key: ADMIN_USER_IDS
+        sync: false
+      - key: REDIS_URL # optional; empty disables rate limiting + desk cache
+        sync: false
