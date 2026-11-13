@@ -16,7 +16,8 @@ case "$NEON_URL" in
   *-pooler*) echo "ERROR: use the direct (non-pooler) Neon host for restore" >&2; exit 1 ;;
 esac
 
-PSQL=(docker run --rm -i -e NEON_URL postgres:16-alpine)
+# Client tools must be >= the Neon server version (Neon defaults to PG18).
+PSQL=(docker run --rm -i -e NEON_URL "${PG_IMAGE:-postgres:18-alpine}")
 
 echo "==> Checking Neon is reachable and empty"
 TABLES="$("${PSQL[@]}" sh -c 'psql "$NEON_URL" -At -c "select count(*) from pg_tables where schemaname = '"'"'public'"'"'"')"
