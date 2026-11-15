@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
+import { FuelCard } from "@/components/stock/FuelCard";
 import { PriceChart } from "@/components/stock/PriceChart";
+import { ShariahCard } from "@/components/stock/ShariahCard";
 import { StockLink } from "@/components/stock/StockLink";
 import { TickerJump } from "@/components/stock/TickerJump";
 import { DeskLoader } from "@/components/ui/DeskLoader";
@@ -164,6 +166,7 @@ export default function StockPage() {
       {data && (
         <div className="flex flex-col gap-3">
           <HeaderStrip d={data} />
+          <FuelCard symbol={symbol} fuel={data.fuel} />
           <PriceChart symbol={symbol} />
           {rsLine && rsLine.points.length > 10 && (
             <RsLinePanel
@@ -216,6 +219,7 @@ export default function StockPage() {
               )}
             </div>
           )}
+          <ShariahCard data={data.shariah} />
           {peers.length > 0 && <PeersTable rows={peers} />}
           {data.insider_recent && data.insider_recent.length > 0 && (
             <InsiderActivityCard rows={data.insider_recent} clusterCount={data.insider_cluster_count_15d ?? 0} />

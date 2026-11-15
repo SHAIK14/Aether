@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { heatBg } from "@/lib/heat";
 import Link from "next/link";
+import { BurstMonitor } from "@/components/market/BurstMonitor";
 import { InternalsStrip } from "@/components/market/InternalsStrip";
 import { FlowArea, MoveBar, RotationScatter, TickNum } from "@/components/market/DeskViz";
 import { AppShell } from "@/components/shell/AppShell";
@@ -10,6 +11,7 @@ import { StockLink } from "@/components/stock/StockLink";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import {
   api,
+  type BurstMonitor as BurstMonitorData,
   type DealRow,
   type EarningsEvent,
   type FiiDay,
@@ -21,6 +23,7 @@ import {
   type SectorRotation,
 } from "@/lib/api";
 import { ymdLocal } from "@/lib/earnings";
+import { useShariah } from "@/lib/shariah";
 import { changeClass, fmtDateShort, fmtPct, fmtPrice } from "@/lib/format";
 
 function addDays(ymd: string, n: number): string {
@@ -58,6 +61,7 @@ export default function DashboardPage() {
   const [sectors, setSectors] = useState<SectorOverviewRow[]>([]);
   const [rotation, setRotation] = useState<SectorRotation[]>([]);
   const [internals, setInternals] = useState<InternalsResponse | null>(null);
+  const [bursts, setBursts] = useState<BurstMonitorData | null>(null);
   const [asof, setAsof] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -117,6 +121,7 @@ export default function DashboardPage() {
       api.sectorRotation({ windowSessions: 60, level: "sector" }).then((rot) => {
         setRotation(rot?.sectors ?? []);
       }).catch(() => {}),
+      api.burstMonitor({ sessions: 30 }).then(setBursts).catch(() => setBursts(null)),
       api.internals({ universe: "nifty500", sessions: 63 }).then((r) => {
         setInternals(r);
       }).catch(() => setInternals(null)),
@@ -130,7 +135,26 @@ export default function DashboardPage() {
     void load();
   }, [load]);
 
-  const notables = useMemo(() => [...gainers, ...losers], [gainers, losers]);
+  const shariah = useShariah();
+  // With the Shariah filter on, drop names that fail it from the stock lists.
+  const notables = useMemo(
+    () => [...gainers, ...losers].filter((m) => shariah.allowed(m.symbol)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [gainers, losers, shariah.settings, shariah.statuses],
+  );
+  const shownDeals = deals.filter((d) => shariah.allowed(d.symbol));
+  const shownBursts = useMemo(
+    () =>
+      bursts && {
+        ...bursts,
+        industries: bursts.industries.map((r) => ({
+          ...r,
+          symbols: r.symbols.filter((s) => shariah.allowed(s)),
+        })),
+      },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bursts, shariah.settings, shariah.statuses],
+  );
   const today = ymdLocal(new Date());
   const nextLater = earnLater[0];
 
@@ -149,6 +173,8 @@ export default function DashboardPage() {
           {earnNear.length === 0 && nextLater && (
             <p className="font-data text-xs text-muted">Next filings {fmtDateShort(nextLater.broadcast_date)}</p>
           )}
+
+          <BurstMonitor data={shownBursts} />
 
           <div className="grid shrink-0 gap-2 lg:grid-cols-2">
             <div className="min-h-0 [&_section]:h-full">
@@ -175,7 +201,7 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {deals.length > 0 && (
+          {shownDeals.length > 0 && (
             <section className="ui-surface shrink-0 overflow-hidden">
               <div className="flex items-baseline justify-between border-b border-border px-3 py-1.5">
                 <h2 className="text-[12px] font-medium text-muted">Block / bulk · net ₹Cr</h2>
@@ -184,7 +210,7 @@ export default function DashboardPage() {
                 </Link>
               </div>
               <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4 lg:grid-cols-8">
-                {deals.map((d) => (
+                {shownDeals.map((d) => (
                   <div key={d.symbol} className="bg-surface px-3 py-1.5">
                     <StockLink symbol={d.symbol} className="font-data text-[13px] font-semibold hover:underline" />
                     <div className={`font-data text-[14px] font-semibold tabular-nums ${d.net >= 0 ? "text-up" : "text-down"}`}>

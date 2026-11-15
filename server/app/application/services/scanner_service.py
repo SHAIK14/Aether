@@ -22,6 +22,7 @@ from app.infrastructure.persistence.models import (
     FundamentalsPeriodModel,
     InsiderTradeModel,
     ShareholdingPeriodModel,
+    ShariahScreenModel,
     SymbolMetaModel,
     SymbolModel,
 )
@@ -125,6 +126,14 @@ CLAUSE_IDS = frozenset(
         "vcp_ready",
         "vcp_contractions_min",
         "stage2_breakout_recent",
+        "rs_1m_min",
+        "rs_chg_1m_min",
+        "rs_line_high",
+        "rs_line_leads",
+        "ext_atr_max",
+        "bursts_3m_min",
+        "down_capture_max",
+        "shariah",
         "ma",
     }
 )
@@ -256,6 +265,18 @@ class ScanHit:
     vcp_ready: bool = False
     stage2_breakout_recent: bool = False
     stage2_days_since: int | None = None
+    rs_1m: int | None = None
+    rs_chg_1m: int | None = None
+    rs_line_high: bool = False
+    rs_line_leads: bool = False
+    ext_atr: Decimal | None = None
+    bursts_3m: int | None = None
+    days_since_burst: int | None = None
+    run_pct: Decimal | None = None
+    down_capture: Decimal | None = None
+    fuel_state: str | None = None
+    shariah_tasis: str | None = None
+    shariah_aaoifi: str | None = None
     conviction_5d: Decimal | None = None
     conviction_22d: Decimal | None = None
     conviction_accel: bool = False
@@ -578,12 +599,23 @@ class ScannerService:
                 DailyMetricsModel.vcp_ready,
                 DailyMetricsModel.stage2_breakout_recent,
                 DailyMetricsModel.stage2_days_since,
+                DailyMetricsModel.rs_1m,
+                DailyMetricsModel.rs_chg_1m,
+                DailyMetricsModel.rs_line_high,
+                DailyMetricsModel.rs_line_leads,
+                DailyMetricsModel.ext_atr,
+                DailyMetricsModel.bursts_3m,
+                DailyMetricsModel.days_since_burst,
+                DailyMetricsModel.run_pct,
+                DailyMetricsModel.down_capture,
                 DailyMetricsModel.acc_dis,
                 DailyPriceModel.change_pct,
                 DailyPriceModel.volume,
                 DailyPriceModel.open,
                 DailyPriceModel.prev_close,
                 DailyPriceModel.delivery_pct,
+                ShariahScreenModel.tasis_status,
+                ShariahScreenModel.aaoifi_status,
                 hilo.c.h52,
                 hilo.c.l52,
                 vol20.c.v20,
@@ -599,6 +631,7 @@ class ScannerService:
                 (DailyPriceModel.symbol_id == SymbolModel.id)
                 & (DailyPriceModel.trading_date == asof),
             )
+            .outerjoin(ShariahScreenModel, ShariahScreenModel.symbol_id == SymbolModel.id)
             .outerjoin(hilo, hilo.c.sid == SymbolModel.id)
             .outerjoin(vol20, vol20.c.sid == SymbolModel.id)
             .outerjoin(dlv90, dlv90.c.sid == SymbolModel.id)
@@ -691,6 +724,18 @@ class ScannerService:
                             bool(r.stage2_breakout_recent) if r.stage2_breakout_recent is not None else False
                         ),
                         "stage2_days_since": r.stage2_days_since,
+                        "rs_1m": r.rs_1m,
+                        "rs_chg_1m": r.rs_chg_1m,
+                        "rs_line_high": bool(r.rs_line_high),
+                        "rs_line_leads": bool(r.rs_line_leads),
+                        "ext_atr": _d(r.ext_atr),
+                        "bursts_3m": r.bursts_3m,
+                        "days_since_burst": r.days_since_burst,
+                        "run_pct": _d(r.run_pct),
+                        "down_capture": _d(r.down_capture),
+                        "fuel_state": _fuel_state(r),
+                        "shariah_tasis": r.tasis_status,
+                        "shariah_aaoifi": r.aaoifi_status,
                         "updown_vol_ratio": _d(r.updown_vol_ratio_50),
                         "atr14": _d(r.atr14),
                         "atr_pct": (
@@ -863,6 +908,26 @@ class ScannerService:
                 "max_pain_strike": _d(r.max_pain_strike),
             }
         return out
+
+
+def _fuel_state(r) -> str | None:
+    from app.application.services.fuel import fuel_read
+
+    def f(v) -> float | None:
+        return float(v) if v is not None else None
+
+    read = fuel_read(
+        close=f(r.close),
+        sma_50=f(r.sma_50),
+        sma_200=f(r.sma_200),
+        ext_atr=f(r.ext_atr),
+        run_pct=f(r.run_pct),
+        bursts_3m=r.bursts_3m,
+        days_since_burst=r.days_since_burst,
+        vcp_ready=r.vcp_ready,
+        bb_squeeze=r.bb_squeeze,
+    )
+    return read.state if read else None
 
 
 def _best(rows: list[FundamentalsPeriodModel], ptype: str) -> list[FundamentalsPeriodModel]:
@@ -1062,6 +1127,27 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             return (row.get("vcp_contractions") or 0) >= int(v or 0)
         case "stage2_breakout_recent":
             return bool(row.get("stage2_breakout_recent"))
+        case "shariah":
+            # value: "<standard>|<strict|doubtful>", e.g. "tasis|strict".
+            p = _parts(v)
+            status = row.get("shariah_aaoifi" if p and p[0] == "aaoifi" else "shariah_tasis")
+            if status == "compliant":
+                return True
+            return status == "doubtful" and len(p) > 1 and p[1] == "doubtful"
+        case "rs_1m_min":
+            return row.get("rs_1m") is not None and row["rs_1m"] >= int(v or 0)
+        case "rs_chg_1m_min":
+            return row.get("rs_chg_1m") is not None and row["rs_chg_1m"] >= int(v or 0)
+        case "rs_line_high":
+            return bool(row.get("rs_line_high"))
+        case "rs_line_leads":
+            return bool(row.get("rs_line_leads"))
+        case "ext_atr_max":
+            return row.get("ext_atr") is not None and row["ext_atr"] <= Decimal(str(v or 0))
+        case "bursts_3m_min":
+            return (row.get("bursts_3m") or 0) >= int(v or 0)
+        case "down_capture_max":
+            return row.get("down_capture") is not None and row["down_capture"] <= Decimal(str(v or 0))
         case "near_52w":
             return row["pct52"] is not None and row["pct52"] >= Decimal(str(-(v or 0)))
         case "near_52w_low":
@@ -1458,6 +1544,18 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         vcp_ready=bool(row.get("vcp_ready")),
         stage2_breakout_recent=bool(row.get("stage2_breakout_recent")),
         stage2_days_since=row.get("stage2_days_since"),
+        rs_1m=row.get("rs_1m"),
+        rs_chg_1m=row.get("rs_chg_1m"),
+        rs_line_high=bool(row.get("rs_line_high")),
+        rs_line_leads=bool(row.get("rs_line_leads")),
+        ext_atr=row.get("ext_atr"),
+        bursts_3m=row.get("bursts_3m"),
+        days_since_burst=row.get("days_since_burst"),
+        run_pct=row.get("run_pct"),
+        down_capture=row.get("down_capture"),
+        fuel_state=row.get("fuel_state"),
+        shariah_tasis=row.get("shariah_tasis"),
+        shariah_aaoifi=row.get("shariah_aaoifi"),
         above_ema20=row.get("above20"),
         sales_yoy=feat.get("sales_yoy"),
         pat_yoy=feat.get("pat_yoy"),

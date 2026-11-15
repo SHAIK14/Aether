@@ -1,0 +1,108 @@
+"use client";
+
+import Link from "next/link";
+import { StockLink } from "@/components/stock/StockLink";
+import type { BurstMonitor as BurstMonitorData } from "@/lib/api";
+import { fmtDateShort } from "@/lib/format";
+
+const REGIME_TONE = { favourable: "text-up", mixed: "text-primary", hostile: "text-down" } as const;
+
+/** Up vs down 4% burst counts per session, as mirrored bars around a baseline. */
+function BurstBars({ days }: { days: BurstMonitorData["days"] }) {
+  const peak = Math.max(1, ...days.map((d) => Math.max(d.up, d.down)));
+  return (
+    <div className="flex h-16 items-stretch gap-px" role="img" aria-label="Daily count of stocks up and down 4% or more">
+      {days.map((d) => (
+        <div
+          key={d.date}
+          className="flex min-w-0 flex-1 flex-col"
+          title={`${fmtDateShort(d.date)} · ${d.up} up · ${d.down} down`}
+        >
+          <div className="flex flex-1 items-end">
+            <div className="w-full rounded-t-sm bg-up" style={{ height: `${(d.up / peak) * 100}%` }} />
+          </div>
+          <div className="flex flex-1 items-start">
+            <div className="w-full rounded-b-sm bg-down" style={{ height: `${(d.down / peak) * 100}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function BurstMonitor({ data }: { data: BurstMonitorData | null }) {
+  if (!data || data.days.length === 0) return null;
+  const today = data.days[data.days.length - 1];
+  const regime = data.regime;
+
+  return (
+    <section className="ui-surface shrink-0 px-3 py-3" title={data.formula}>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
+        <div className="min-w-0">
+          <h2 className="text-[12px] font-medium text-muted">4% movers · market read</h2>
+          <div className={`mt-0.5 text-lg font-semibold ${regime ? REGIME_TONE[regime.state] : ""}`}>
+            {regime?.label ?? "Building history"}
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-data text-[12px] tabular-nums text-secondary">
+            <span>
+              Today <span className="text-up">{today.up}</span> / <span className="text-down">{today.down}</span>
+            </span>
+            <span>
+              5d <span className="text-up">{data.up_5d}</span> / <span className="text-down">{data.down_5d}</span>
+              {regime && <span className="text-muted"> · {regime.ratio_5d.toFixed(1)}×</span>}
+            </span>
+            <span>
+              10d <span className="text-up">{data.up_10d}</span> / <span className="text-down">{data.down_10d}</span>
+              {regime && <span className="text-muted"> · {regime.ratio_10d.toFixed(1)}×</span>}
+            </span>
+          </div>
+          <div className="mt-2">
+            <BurstBars days={data.days} />
+          </div>
+        </div>
+
+        <div className="min-w-0">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="text-[12px] font-medium text-muted">Where the moves are clustering · 10 sessions</h2>
+            <Link href="/industries" className="shrink-0 text-xs text-muted hover:text-primary">
+              Industry Pulse
+            </Link>
+          </div>
+          {data.industries.length === 0 ? (
+            <p className="mt-2 text-[12px] text-muted">No industry has two or more movers yet.</p>
+          ) : (
+            <ul className="mt-1.5 grid gap-x-6 gap-y-1 text-[12px] sm:grid-cols-2">
+              {data.industries.slice(0, 10).map((r) => (
+                <li key={r.industry} className="flex min-w-0 items-baseline gap-2">
+                  <span className="w-12 shrink-0 font-data font-semibold tabular-nums">
+                    {r.movers_10d}/{r.members}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-1.5">
+                      <Link
+                        href={`/industries?industry=${encodeURIComponent(r.industry)}`}
+                        className="min-w-0 truncate font-medium hover:underline"
+                      >
+                        {r.industry}
+                      </Link>
+                      {r.accelerating && (
+                        <span className="shrink-0 text-xs text-up" title="More distinct movers in the latest 5 sessions than in the 5 before">
+                          ▲ building
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex gap-2 truncate font-data text-xs text-muted">
+                      {r.symbols.slice(0, 4).map((s) => (
+                        <StockLink key={s} symbol={s} className="hover:text-primary hover:underline" />
+                      ))}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

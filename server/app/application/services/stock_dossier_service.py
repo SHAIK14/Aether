@@ -191,6 +191,10 @@ class StockDossier:
     rotation_quadrant: str | None = None
     rotation_rs_ratio: Decimal | None = None
     rotation_rs_momentum: Decimal | None = None
+    # Fuel + early-leader read (fuel.py): state/label/reasons plus the raw numbers.
+    fuel: dict | None = None
+    # Shariah screen (shariah.py): both standards, per-rule pass/fail.
+    shariah: dict | None = None
     next_board_meeting_date: date | None = None
     next_board_meeting_purpose: str | None = None
     insider_buy_value_90d: Decimal | None = None
@@ -402,6 +406,8 @@ class StockDossierService:
             rotation_quadrant=rotation.quadrant if rotation else None,
             rotation_rs_ratio=_dec(rotation.rs_ratio) if rotation else None,
             rotation_rs_momentum=_dec(rotation.rs_momentum) if rotation else None,
+            fuel=_fuel(metrics),
+            shariah=await self._shariah(symbol.id),
             next_board_meeting_date=next_bm.meeting_date if next_bm else None,
             next_board_meeting_purpose=next_bm.purpose if next_bm else None,
             insider_buy_value_90d=insider_buy_val,
@@ -485,6 +491,11 @@ class StockDossierService:
         out = [_to_period(r) for r in best.values()]
         out.sort(key=lambda p: (p.period_type, p.period_end))
         return out
+
+    async def _shariah(self, symbol_id) -> dict | None:
+        from app.application.services.shariah_screen_service import describe
+
+        return describe(await _shariah_row(self._session, symbol_id))
 
     async def _range_52w(self, symbol_id: UUID, asof: date) -> tuple[Decimal | None, Decimal | None]:
         start = asof - timedelta(days=365)
@@ -609,3 +620,49 @@ def _level_growth(annuals: list[PeriodRow], attr: str, ttm: Decimal | None) -> G
     elif len(annuals) >= 2:
         y1 = _cagr(getattr(annuals[-2], attr), getattr(annuals[-1], attr), 1)
     return GrowthBox(label=attr, y1=y1, y3=at(3), y5=at(5))
+
+
+async def _shariah_row(session, symbol_id):
+    from app.infrastructure.persistence.models import ShariahScreenModel
+
+    return (
+        await session.execute(
+            select(ShariahScreenModel).where(ShariahScreenModel.symbol_id == symbol_id)
+        )
+    ).scalar_one_or_none()
+
+
+def _fuel(metrics: DailyMetricsModel | None) -> dict | None:
+    from app.application.services.fuel import fuel_read
+
+    if metrics is None:
+        return None
+
+    def f(v) -> float | None:
+        return float(v) if v is not None else None
+
+    read = fuel_read(
+        close=f(metrics.close),
+        sma_50=f(metrics.sma_50),
+        sma_200=f(metrics.sma_200),
+        ext_atr=f(metrics.ext_atr),
+        run_pct=f(metrics.run_pct),
+        bursts_3m=metrics.bursts_3m,
+        days_since_burst=metrics.days_since_burst,
+        vcp_ready=metrics.vcp_ready,
+        bb_squeeze=metrics.bb_squeeze,
+    )
+    return {
+        "state": read.state if read else None,
+        "label": read.label if read else None,
+        "reasons": list(read.reasons) if read else [],
+        "rs_1m": metrics.rs_1m,
+        "rs_chg_1m": metrics.rs_chg_1m,
+        "rs_line_high": metrics.rs_line_high,
+        "rs_line_leads": metrics.rs_line_leads,
+        "ext_atr": _dec(metrics.ext_atr),
+        "bursts_3m": metrics.bursts_3m,
+        "days_since_burst": metrics.days_since_burst,
+        "run_pct": _dec(metrics.run_pct),
+        "down_capture": _dec(metrics.down_capture),
+    }

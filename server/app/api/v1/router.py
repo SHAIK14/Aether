@@ -64,6 +64,9 @@ from app.api.v1.schemas import (
     SectorOverviewResponse,
     SectorOverviewRowSchema,
     RsLineResponse,
+    BurstMonitorResponse,
+    StockTimelineResponse,
+    ShariahSymbolsResponse,
     RsLinePointSchema,
     PriceHistoryResponse,
     PricePointSchema,
@@ -1197,6 +1200,7 @@ _ALL_JOB_LABELS = (
     ("yahoo_statements", "Yahoo Statements"),
     ("nse_results", "NSE Results (XBRL)"),
     ("bse_results", "BSE Results"),
+    ("stock_events", "Stock events"),
     ("nse_indices", "NSE Indices"),
     ("nse_deals", "Bulk/Block Deals"),
     ("nse_docs", "Corp Documents"),
@@ -1509,6 +1513,8 @@ async def get_stock_dossier(
         rotation_quadrant=d.rotation_quadrant,
         rotation_rs_ratio=d.rotation_rs_ratio,
         rotation_rs_momentum=d.rotation_rs_momentum,
+        fuel=d.fuel,
+        shariah=d.shariah,
         next_board_meeting_date=d.next_board_meeting_date,
         next_board_meeting_purpose=d.next_board_meeting_purpose,
         insider_buy_value_90d=d.insider_buy_value_90d,
@@ -1544,6 +1550,63 @@ async def get_stock_dossier(
         de_last=d.de_last,
         note=d.note,
     )
+
+
+@router.get("/stocks/{symbol}/timeline", response_model=StockTimelineResponse)
+async def get_stock_timeline(
+    symbol: str,
+    days: int = Query(365, ge=30, le=2500),
+    session=Depends(get_db_session),
+) -> StockTimelineResponse:
+    from app.application.services.stock_timeline_service import StockTimelineService
+    from app.infrastructure.persistence.repositories import SqlAlchemySymbolRepository
+
+    row = await SqlAlchemySymbolRepository(session).get_by_symbol(symbol)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"{symbol.upper()} not in NSE universe")
+    events = await StockTimelineService(session).get(row.id, row.symbol, days=days)
+    return StockTimelineResponse(symbol=row.symbol, days=days, events=events)
+
+
+@router.get("/shariah/symbols", response_model=ShariahSymbolsResponse)
+async def get_shariah_symbols(session=Depends(get_db_session)) -> ShariahSymbolsResponse:
+    from sqlalchemy import text as sql_text
+
+    rows = (
+        await session.execute(
+            sql_text(
+                "SELECT s.symbol, x.tasis_status, x.aaoifi_status "
+                "FROM shariah_screen x JOIN symbols s ON s.id = x.symbol_id"
+            )
+        )
+    ).all()
+    return ShariahSymbolsResponse(
+        count=len(rows),
+        symbols={r.symbol: r.tasis_status[0] + r.aaoifi_status[0] for r in rows},
+        methodology=(
+            "TASIS (Nifty Shariah indices): debt <= 25% of total assets; interest income + 7.5% "
+            "of interest-based investments <= 3% of total income; receivables + cash <= 90% of "
+            "total assets. AAOIFI Standard 21: debt < 30% of market cap; cash + interest-bearing "
+            "securities < 30% of market cap; interest income < 5% of total income. Business "
+            "screen per TASIS. Latest annual statement; a missing input is doubtful, never compliant. "
+            "A screening aid, not a fatwa."
+        ),
+    )
+
+
+@router.get("/analytics/burst-monitor", response_model=BurstMonitorResponse)
+async def get_burst_monitor(
+    sessions: int = Query(30, ge=10, le=120),
+    min_mcap_cr: float = Query(500, ge=0),
+    limit: int = Query(15, ge=1, le=60),
+    session=Depends(get_db_session),
+) -> BurstMonitorResponse:
+    from app.application.services.burst_monitor_service import BurstMonitorService
+
+    data = await BurstMonitorService(session).get(
+        sessions=sessions, min_mcap_cr=min_mcap_cr, limit=limit
+    )
+    return BurstMonitorResponse(**data)
 
 
 @router.get("/stocks/{symbol}/rs-line", response_model=RsLineResponse)

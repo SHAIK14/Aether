@@ -25,6 +25,9 @@ _CFO = (
     "Cash Flow From Continuing Operating Activities",
 )
 _CAPEX = ("Capital Expenditure",)
+_RECEIVABLES = ("Accounts Receivable", "Receivables")
+_INTEREST_INCOME = ("Interest Income", "Interest Income Non Operating")
+_ST_INVESTMENTS = ("Other Short Term Investments",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +48,9 @@ class StatementPeriod:
     cash_cr: Decimal | None
     cfo_cr: Decimal | None
     capex_cr: Decimal | None
+    receivables_cr: Decimal | None = None
+    interest_income_cr: Decimal | None = None
+    st_investments_cr: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +192,9 @@ def _periods_from(
                 cash_cr=_pick(balance, _CASH, col, money=True, **kw),
                 cfo_cr=_pick(cash, _CFO, col, money=True, **kw),
                 capex_cr=_pick(cash, _CAPEX, col, money=True, **kw),
+                receivables_cr=_pick(balance, _RECEIVABLES, col, money=True, **kw),
+                interest_income_cr=_pick(income, _INTEREST_INCOME, col, money=True, **kw),
+                st_investments_cr=_pick(balance, _ST_INVESTMENTS, col, money=True, **kw),
             )
         )
     return out

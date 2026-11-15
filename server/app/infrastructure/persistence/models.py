@@ -10,6 +10,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     PrimaryKeyConstraint,
     String,
     Text,
@@ -87,7 +88,7 @@ class DailyPriceModel(Base):
         Index("ix_daily_prices_symbol_date", "symbol_id", "trading_date"),
     )
 
-    trading_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    trading_date: Mapped[date] = mapped_column(Date, nullable=False)
     symbol_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("symbols.id", ondelete="CASCADE"), nullable=False
     )
@@ -148,12 +149,74 @@ class DailyMetricsModel(Base):
     vcp_ready: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     stage2_breakout_recent: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     stage2_days_since: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Early-leader + fuel reads -- see daily_metrics_service.py / fuel.py.
+    # rs_1m: 1-99 percentile of the 21-session return (short-term RS).
+    # rs_chg_1m: rs_rating today minus rs_rating 21 sessions ago.
+    # rs_line_high: stock / Nifty 500 ratio at a 252-session high.
+    # rs_line_leads: that, while price is still below its own 252-session high.
+    # ext_atr: (close - SMA50) / ATR14 -- how stretched the move is.
+    # bursts_3m / days_since_burst: +4% days on rising volume, last 63 sessions.
+    # run_pct: % above the lowest low of the last 63 sessions.
+    # down_capture: mean stock return / mean Nifty 500 return on index down-days.
+    rs_1m: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    rs_chg_1m: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    rs_line_high: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    rs_line_leads: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ext_atr: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
+    bursts_3m: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    days_since_burst: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    run_pct: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    down_capture: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
     peer_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
     peer_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     close: Mapped[float | None] = mapped_column(Numeric(14, 4), nullable=True)
     acc_dis: Mapped[str | None] = mapped_column(String(1), nullable=True)
     acc_dis_ratio: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StockEventModel(Base):
+    """Sparse price-event history derived from daily_prices (stock_events_service.py).
+
+    kind: burst_up | burst_dn | gap_up | high_52w. Filing, insider, deal and
+    corporate-action events stay in their own tables and are merged at read time.
+    """
+
+    __tablename__ = "stock_events"
+    __table_args__ = (
+        PrimaryKeyConstraint("symbol_id", "event_date", "kind", name="pk_stock_events"),
+        Index("ix_stock_events_date_kind", "event_date", "kind"),
+    )
+
+    symbol_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("symbols.id", ondelete="CASCADE"), nullable=False
+    )
+    event_date: Mapped[date] = mapped_column(Date, nullable=False)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    value: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+
+
+class ShariahScreenModel(Base):
+    """One Shariah verdict per stock (shariah_screen_service.py). Status values:
+    compliant | non_compliant | doubtful (ambiguous business or missing inputs)."""
+
+    __tablename__ = "shariah_screen"
+
+    symbol_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("symbols.id", ondelete="CASCADE"), primary_key=True
+    )
+    period_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    business_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    business_reason: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    tasis_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    aaoifi_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    debt_to_assets_pct: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    interest_income_pct: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    tasis_interest_pct: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    liquid_to_assets_pct: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    debt_to_mcap_pct: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    cash_inv_to_mcap_pct: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class FundamentalsPeriodModel(Base):
@@ -192,6 +255,10 @@ class FundamentalsPeriodModel(Base):
     cash_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     cfo_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     capex_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    # Shariah financial-screen inputs (Yahoo statements; see shariah.py).
+    receivables_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    interest_income_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    st_investments_cr: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="yahoo")
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

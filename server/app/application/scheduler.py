@@ -276,6 +276,25 @@ class DeskScheduler:
                         metrics.symbols_scored,
                     )
                     try:
+                        from app.application.services.stock_events_service import StockEventsService
+
+                        events = await StockEventsService(session, sync).rebuild(from_date, target)
+                        log.info("scheduler stock-events rows=%s", events.rows)
+                    except Exception:
+                        log.exception("scheduler stock-events failed")
+                    try:
+                        from app.application.services.shariah_screen_service import ShariahScreenService
+
+                        screen = await ShariahScreenService(session).rebuild()
+                        log.info(
+                            "scheduler shariah total=%s tasis=%s aaoifi=%s",
+                            screen.total,
+                            screen.tasis_compliant,
+                            screen.aaoifi_compliant,
+                        )
+                    except Exception:
+                        log.exception("scheduler shariah screen failed")
+                    try:
                         from app.application.services.sector_index_service import SectorIndexService
 
                         sec_idx = await SectorIndexService(session, sync).build(from_date, target)

@@ -9,6 +9,7 @@ import { SyncStamp } from "@/components/shell/SyncStamp";
 import { useTheme } from "@/lib/theme";
 import { useAdminSession } from "@/lib/useAdminSession";
 
+import { useShariah } from "@/lib/shariah";
 type NavItem = { href: string; label: string; blurb: string; icon?: React.ReactNode };
 
 /** 15px stroke glyph — inherits currentColor so it works on hover / ink slab. */
@@ -126,6 +127,17 @@ function NavMenu({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Header reminder that lists are being filtered; links to the switch. */
+function ShariahPill() {
+  const { settings } = useShariah();
+  if (!settings.enabled) return null;
+  return (
+    <Link href="/settings" className="ui-badge" data-tone="up" title="Shariah filter is on — open settings">
+      Shariah
+    </Link>
   );
 }
 
@@ -283,7 +295,20 @@ export function AppShell({
             {dates && dates.length > 0 && onDateChange && (
               <DateDropdown value={tradingDate ?? dates[0]} dates={dates} onChange={onDateChange} />
             )}
+            <ShariahPill />
             <ThemeToggle mode={mode} setMode={setMode} />
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              title="Settings"
+              className="ui-icon-button !min-h-8 !h-8 !w-8 !rounded-lg"
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" />
+                <circle cx="10.5" cy="4.5" r="1.5" />
+                <circle cx="5.5" cy="11.5" r="1.5" />
+              </svg>
+            </Link>
             <Show when="signed-out">
               <SignInButton mode="redirect" forceRedirectUrl="/">
                 <button type="button" className="ui-button" data-variant="ghost">
@@ -320,6 +345,7 @@ export function AppShell({
               <MobileNavSection
                 items={[
                   { href: "/explore", label: "Explore", blurb: "" },
+                  { href: "/settings", label: "Settings", blurb: "" },
                   ...(isAdmin ? [{ href: "/admin/schedulers", label: "Admin", blurb: "" }] : []),
                 ]}
                 pathname={pathname}

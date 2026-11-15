@@ -8,7 +8,7 @@ export type ScanPreset = {
   groups: () => ScanGroup[];
 };
 
-export const PRESET_FOLDERS = ["Momentum", "Price Action", "Smart Money", "Techno-Funda"] as const;
+export const PRESET_FOLDERS = ["Early & Fuel", "Momentum", "Price Action", "Smart Money", "Techno-Funda"] as const;
 
 function cl(id: string, value: ScanClause["value"]): ScanClause {
   return { id, value, uid: uid() };
@@ -26,6 +26,59 @@ function any_(clauses: ScanClause[]): ScanGroup {
  * invented fields. Folder-organized the way a real screener desk is: by
  * what question the scan answers, not one flat list. */
 export const PRESETS: ScanPreset[] = [
+  // ---- Early & Fuel ----
+  {
+    id: "preset:early-leaders",
+    name: "Early Leaders",
+    folder: "Early & Fuel",
+    note: "Strength arriving before it is obvious: RS up 10+ points in a month, 1-month RS ≥ 80, above SMA50, not yet stretched (≤ 4 ATR above the 50-day), turnover ≥ ₹5 Cr.",
+    groups: () => [
+      all([
+        cl("rs_chg_1m_min", 10),
+        cl("rs_1m_min", 80),
+        cl("above_sma50", true),
+        cl("ext_atr_max", 4),
+        cl("tv20_min", 5),
+      ]),
+    ],
+  },
+  {
+    id: "preset:fuel-left",
+    name: "Repeat Movers · Fuel Left",
+    folder: "Early & Fuel",
+    note: "Stocks that have already shown they can move (2+ burst days in 3 months) in a Stage-2 trend, RS ≥ 80, but currently resting within 4 ATR of the 50-day average — a proven mover that is not extended.",
+    groups: () => [
+      all([
+        cl("bursts_3m_min", 2),
+        cl("trend_stack", true),
+        cl("band", "rs|80|99"),
+        cl("ext_atr_max", 4),
+        cl("tv20_min", 5),
+      ]),
+    ],
+  },
+  {
+    id: "preset:resilient",
+    name: "Held Up In Weakness",
+    folder: "Early & Fuel",
+    note: "Fell far less than the Nifty 500 on its down-days over 6 months (down-capture ≤ 0.6) with RS ≥ 70 and price above SMA200 — the names that tend to lead when the market turns.",
+    groups: () => [
+      all([
+        cl("down_capture_max", 0.6),
+        cl("band", "rs|70|99"),
+        cl("above_sma200", true),
+        cl("tv20_min", 5),
+      ]),
+    ],
+  },
+  {
+    id: "preset:rs-line-high",
+    name: "RS Line New High",
+    folder: "Early & Fuel",
+    note: "Stock ÷ Nifty 500 at its highest in 252 sessions, above SMA50, turnover ≥ ₹5 Cr. O'Neil's leadership tell — add 'RS line leads price' to keep only names whose price has not broken out yet.",
+    groups: () => [all([cl("rs_line_high", true), cl("above_sma50", true), cl("tv20_min", 5)])],
+  },
+
   // ---- Momentum ----
   {
     id: "preset:minervini",

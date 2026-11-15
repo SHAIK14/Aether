@@ -161,6 +161,9 @@ def _to_row(symbol_id: UUID, p: StatementPeriod, asof: datetime) -> dict:
         "cash_cr": p.cash_cr,
         "cfo_cr": p.cfo_cr,
         "capex_cr": p.capex_cr,
+        "receivables_cr": p.receivables_cr,
+        "interest_income_cr": p.interest_income_cr,
+        "st_investments_cr": p.st_investments_cr,
         "source": "yahoo",
         "fetched_at": asof,
     }

@@ -132,6 +132,13 @@ export const WIDGETS: Widget[] = [
   { kind: "min", cat: "Technicals", clause: "vs_sma150_max", label: "Extension above SMA150 ≤", hint: "(close/SMA150 − 1)×100 — caps how far price has already run, avoids chasing a Stage-3 blow-off", suggest: 25, unit: "%" },
   { kind: "flag", cat: "Technicals", clause: "vcp_ready", label: "VCP ready", hint: "Real contraction-count detector — ≥2 successive legs each tighter in range AND lighter in volume than the last, final leg <10% deep" },
   { kind: "min", cat: "Technicals", clause: "vcp_contractions_min", label: "VCP contractions ≥", hint: "Count of successive tightening legs detected (0 = none found)", suggest: 2 },
+  { kind: "min", cat: "Technicals", clause: "rs_1m_min", label: "1-month RS ≥", hint: "1–99 percentile of the 21-session return — short-term strength, moves before the 3–12 month RS does", suggest: 80, sort: "rs1m" },
+  { kind: "min", cat: "Technicals", clause: "rs_chg_1m_min", label: "RS change (1M) ≥", hint: "RS today minus RS 21 sessions ago — names climbing the ranks", suggest: 10, sort: "rsChg" },
+  { kind: "flag", cat: "Technicals", clause: "rs_line_high", label: "RS line at new high", hint: "Stock ÷ Nifty 500 at its highest in 252 sessions" },
+  { kind: "flag", cat: "Technicals", clause: "rs_line_leads", label: "RS line leads price", hint: "RS line at a 252-session high while price is still below its own high — strength showing before the breakout" },
+  { kind: "min", cat: "Technicals", clause: "ext_atr_max", label: "Extension ≤ (ATR)", hint: "(close − SMA50) ÷ ATR14. Under 4 = not stretched; 7+ = extended", suggest: 4, unit: "ATR", sort: "ext" },
+  { kind: "min", cat: "Technicals", clause: "bursts_3m_min", label: "Burst days (3M) ≥", hint: "Days up 4%+ on rising volume in the last 63 sessions — stocks that move tend to move again", suggest: 2, sort: "bursts" },
+  { kind: "min", cat: "Technicals", clause: "down_capture_max", label: "Down-capture ≤", hint: "Avg stock return ÷ avg Nifty 500 return on index down-days (6 months). Under 1 = falls less than the market", suggest: 0.6, unit: "×", sort: "downCap" },
   { kind: "flag", cat: "Technicals", clause: "stage2_breakout_recent", label: "Stage 1→2 breakout (10d)", hint: "Price crossed from below to fully above SMA50/150/200 within the last 10 sessions, on ≥1.5× volume the reclaim day — catches the turn as it happens" },
 
   { kind: "growth", cat: "Print", label: "Growth", hint: "Sales / PAT / EPS / OPM · YoY or QoQ" },

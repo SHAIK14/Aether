@@ -13,11 +13,18 @@ from sqlalchemy import delete, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.services.fuel import (
+    DOWN_CAPTURE_WINDOW,
+    count_bursts,
+    down_capture,
+    rs_line_state,
+)
 from app.domain.entities import SyncJobType
 from app.domain.repositories import SyncRunRepository
 from app.infrastructure.persistence.models import (
     DailyMetricsModel,
     DailyPriceModel,
+    IndexPriceModel,
     SymbolMetaModel,
 )
 
@@ -29,6 +36,10 @@ RS_WEIGHTS = (0.40, 0.20, 0.20, 0.20)
 MIN_BARS_FOR_RS = 63
 LOOKBACK_CALENDAR_DAYS = 420  # ~14 months calendar to cover 252 sessions
 METRICS_RETENTION_SESSIONS = 30
+# Benchmark for the RS line and down-capture reads.
+BENCHMARK_CODE = "NIFTY500"
+RS_SHORT_WINDOW = 21
+RUN_WINDOW = 63
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +58,8 @@ class DailyMetricsComputeService:
         session: AsyncSession,
         sync_runs: SyncRunRepository,
         *,
-        upsert_chunk: int = 1_000,
+        # asyncpg caps a statement at 32,767 bind parameters (~37 per row here).
+        upsert_chunk: int = 500,
         on_progress: ProgressFn | None = None,
     ) -> None:
         self._session = session
@@ -71,7 +83,8 @@ class DailyMetricsComputeService:
 
             meta = await self._load_industry_map()
             self._progress(f"computing RS/MA for {closes['symbol_id'].nunique()} symbols …")
-            rows = _compute_metric_rows(closes, asof, meta)
+            bench = await self._load_benchmark(start, asof)
+            rows = _compute_metric_rows(closes, asof, meta, bench)
             with_rs = sum(1 for r in rows if r.get("rs_rating") is not None)
             self._progress(f"upserting {len(rows):,} metric rows ({with_rs} with RS) …")
 
@@ -145,6 +158,16 @@ class DailyMetricsComputeService:
         result = await self._session.execute(stmt)
         return {row.symbol_id: row.industry for row in result.all()}
 
+    async def _load_benchmark(self, start: date, asof: date) -> dict[date, float]:
+        stmt = (
+            select(IndexPriceModel.trading_date, IndexPriceModel.close)
+            .where(IndexPriceModel.code == BENCHMARK_CODE)
+            .where(IndexPriceModel.trading_date >= start)
+            .where(IndexPriceModel.trading_date <= asof)
+        )
+        result = await self._session.execute(stmt)
+        return {d: float(c) for d, c in result.all() if c is not None}
+
     async def _upsert(self, rows: list[dict]) -> int:
         if not rows:
             return 0
@@ -170,6 +193,15 @@ class DailyMetricsComputeService:
             "vcp_ready",
             "stage2_breakout_recent",
             "stage2_days_since",
+            "rs_1m",
+            "rs_chg_1m",
+            "rs_line_high",
+            "rs_line_leads",
+            "ext_atr",
+            "bursts_3m",
+            "days_since_burst",
+            "run_pct",
+            "down_capture",
             "peer_rank",
             "peer_count",
             "close",
@@ -209,6 +241,7 @@ def _compute_metric_rows(
     closes: pd.DataFrame,
     asof: date,
     industry_map: dict[UUID, str | None],
+    bench: dict[date, float] | None = None,
 ) -> list[dict]:
     from app.application.services.acc_dis import acc_dis_from_series
 
@@ -253,6 +286,23 @@ def _compute_metric_rows(
         )
         stage2_breakout_recent, stage2_days_since = _stage2_transition(prices, vols)
 
+        # Early-leader + fuel reads (fuel.py).
+        rs_raw_prev = (
+            _rs_raw(prices[:-RS_SHORT_WINDOW]) if n - RS_SHORT_WINDOW >= MIN_BARS_FOR_RS + 1 else None
+        )
+        ret_1m = (
+            close / float(prices[-RS_SHORT_WINDOW - 1]) - 1.0
+            if n > RS_SHORT_WINDOW and prices[-RS_SHORT_WINDOW - 1] > 0
+            else None
+        )
+        ext_atr = (close - sma_50) / atr14 if sma_50 is not None and atr14 else None
+        bursts_3m, days_since_burst = count_bursts(prices, vols)
+        low_3m = float(lows[-RUN_WINDOW:].min()) if n >= 20 else None
+        run_pct = (close / low_3m - 1.0) * 100.0 if low_3m and low_3m > 0 else None
+        rs_line_high, rs_line_leads, down_cap = _benchmark_reads(
+            g["trading_date"].tolist(), prices, bench
+        )
+
         records.append(
             {
                 "symbol_id": symbol_id,
@@ -274,6 +324,15 @@ def _compute_metric_rows(
                 "vcp_ready": vcp_ready,
                 "stage2_breakout_recent": stage2_breakout_recent,
                 "stage2_days_since": stage2_days_since,
+                "rs_raw_prev": rs_raw_prev,
+                "ret_1m": ret_1m,
+                "rs_line_high": rs_line_high,
+                "rs_line_leads": rs_line_leads,
+                "ext_atr": ext_atr,
+                "bursts_3m": bursts_3m,
+                "days_since_burst": days_since_burst,
+                "run_pct": run_pct,
+                "down_capture": down_cap,
                 "updown_vol_ratio_50": updown_ratio,
                 "rs_raw": rs_raw,
                 "industry": industry_map.get(symbol_id),
@@ -292,6 +351,14 @@ def _compute_metric_rows(
     if scored.any():
         ranks = df.loc[scored, "rs_raw"].rank(method="average", pct=True)
         df.loc[scored, "rs_rating"] = (ranks * 98 + 1).round().clip(1, 99).astype(int)
+
+    # Same percentile scale for the 21-session return (short-term RS) and for
+    # the RS score as it stood 21 sessions ago (to read RS change over a month).
+    df["rs_1m"] = _pct_rank_1_99(df["ret_1m"])
+    df["rs_prev"] = _pct_rank_1_99(df["rs_raw_prev"])
+    both = df["rs_rating"].notna() & df["rs_prev"].notna()
+    df["rs_chg_1m"] = pd.NA
+    df.loc[both, "rs_chg_1m"] = df.loc[both, "rs_rating"].astype(int) - df.loc[both, "rs_prev"].astype(int)
 
     # Peer rank within industry by RS (1 = best)
     df["peer_rank"] = pd.NA
@@ -341,6 +408,17 @@ def _compute_metric_rows(
                 "stage2_days_since": (
                     int(row.stage2_days_since) if pd.notna(row.stage2_days_since) else None
                 ),
+                "rs_1m": int(row.rs_1m) if pd.notna(row.rs_1m) else None,
+                "rs_chg_1m": int(row.rs_chg_1m) if pd.notna(row.rs_chg_1m) else None,
+                "rs_line_high": bool(row.rs_line_high) if pd.notna(row.rs_line_high) else None,
+                "rs_line_leads": bool(row.rs_line_leads) if pd.notna(row.rs_line_leads) else None,
+                "ext_atr": _dec2(row.ext_atr) if pd.notna(row.ext_atr) else None,
+                "bursts_3m": int(row.bursts_3m) if pd.notna(row.bursts_3m) else None,
+                "days_since_burst": (
+                    int(row.days_since_burst) if pd.notna(row.days_since_burst) else None
+                ),
+                "run_pct": _dec2(row.run_pct) if pd.notna(row.run_pct) else None,
+                "down_capture": _dec2(row.down_capture) if pd.notna(row.down_capture) else None,
                 "peer_rank": int(row.peer_rank) if pd.notna(row.peer_rank) else None,
                 "peer_count": int(row.peer_count) if pd.notna(row.peer_count) else None,
                 "close": _dec4(row.close),
@@ -349,6 +427,36 @@ def _compute_metric_rows(
             }
         )
     return out
+
+
+def _pct_rank_1_99(values: pd.Series) -> pd.Series:
+    out = pd.Series(pd.NA, index=values.index, dtype="object")
+    scored = values.notna()
+    if scored.any():
+        ranks = values[scored].astype(float).rank(method="average", pct=True)
+        out.loc[scored] = (ranks * 98 + 1).round().clip(1, 99).astype(int)
+    return out
+
+
+def _benchmark_reads(
+    dates: list, prices, bench: dict[date, float] | None
+) -> tuple[bool | None, bool | None, float | None]:
+    """(rs_line_high, rs_line_leads, down_capture) on sessions both series have."""
+    if not bench:
+        return None, None, None
+    stock: list[float] = []
+    index: list[float] = []
+    for d, p in zip(dates, prices):
+        b = bench.get(d)
+        if b:
+            stock.append(float(p))
+            index.append(b)
+    at_high, leads = rs_line_state(stock, index)
+    s = stock[-DOWN_CAPTURE_WINDOW - 1 :]
+    b = index[-DOWN_CAPTURE_WINDOW - 1 :]
+    s_ret = [(s[i] / s[i - 1] - 1.0) * 100.0 for i in range(1, len(s)) if s[i - 1] > 0 and b[i - 1] > 0]
+    b_ret = [(b[i] / b[i - 1] - 1.0) * 100.0 for i in range(1, len(s)) if s[i - 1] > 0 and b[i - 1] > 0]
+    return at_high, leads, down_capture(s_ret, b_ret)
 
 
 def _rs_raw(prices) -> float | None:
@@ -593,6 +701,11 @@ def _updown_vol_ratio(prices, vols, window: int = 50) -> float | None:
 
 def _dec4(v) -> Decimal:
     return Decimal(str(round(float(v), 4)))
+
+
+def _dec2(v) -> Decimal:
+    # Clamp so a pathological series can't overflow the NUMERIC(8,2) columns.
+    return Decimal(str(round(max(-9999.0, min(9999.0, float(v))), 2)))
 
 
 def _dec8(v) -> Decimal:

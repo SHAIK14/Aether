@@ -826,6 +826,18 @@ class ScanHitSchema(BaseModel):
     vcp_ready: bool = False
     stage2_breakout_recent: bool = False
     stage2_days_since: int | None = None
+    rs_1m: int | None = None
+    rs_chg_1m: int | None = None
+    rs_line_high: bool = False
+    rs_line_leads: bool = False
+    ext_atr: Decimal | None = None
+    bursts_3m: int | None = None
+    days_since_burst: int | None = None
+    run_pct: Decimal | None = None
+    down_capture: Decimal | None = None
+    fuel_state: str | None = None
+    shariah_tasis: str | None = None
+    shariah_aaoifi: str | None = None
     conviction_5d: Decimal | None = None
     conviction_22d: Decimal | None = None
     conviction_accel: bool = False
@@ -931,6 +943,100 @@ class InsiderTradeSchema(BaseModel):
     security_value: Decimal | None = None
 
 
+class FuelSchema(BaseModel):
+    state: str | None = None
+    label: str | None = None
+    reasons: list[str] = Field(default_factory=list)
+    rs_1m: int | None = None
+    rs_chg_1m: int | None = None
+    rs_line_high: bool | None = None
+    rs_line_leads: bool | None = None
+    ext_atr: Decimal | None = None
+    bursts_3m: int | None = None
+    days_since_burst: int | None = None
+    run_pct: Decimal | None = None
+    down_capture: Decimal | None = None
+
+
+class ShariahRuleSchema(BaseModel):
+    standard: str
+    key: str
+    label: str
+    value: float | None = None
+    limit: float
+    inclusive: bool
+    passed: bool | None = None
+
+
+class ShariahSchema(BaseModel):
+    period_end: date | None = None
+    business_status: str
+    business_reason: str | None = None
+    tasis_status: str
+    aaoifi_status: str
+    rules: list[ShariahRuleSchema]
+
+
+class ShariahSymbolsResponse(BaseModel):
+    """symbol -> two letters (TASIS, AAOIFI): c compliant, n non-compliant, d doubtful."""
+
+    count: int
+    symbols: dict[str, str]
+    methodology: str
+
+
+class TimelineEventSchema(BaseModel):
+    date: date
+    kind: str
+    value: Decimal | None = None
+    detail: str | None = None
+    url: str | None = None
+
+
+class StockTimelineResponse(BaseModel):
+    symbol: str
+    days: int
+    events: list[TimelineEventSchema]
+
+
+class BurstDaySchema(BaseModel):
+    date: date
+    up: int
+    down: int
+
+
+class BurstIndustrySchema(BaseModel):
+    industry: str
+    sector: str | None = None
+    members: int
+    movers_1d: int
+    movers_5d: int
+    movers_10d: int
+    movers_20d: int
+    pct_10d: float
+    accelerating: bool
+    symbols: list[str]
+
+
+class BurstRegimeSchema(BaseModel):
+    state: str
+    label: str
+    ratio_5d: float
+    ratio_10d: float
+
+
+class BurstMonitorResponse(BaseModel):
+    asof: date | None = None
+    days: list[BurstDaySchema]
+    up_5d: int
+    down_5d: int
+    up_10d: int
+    down_10d: int
+    regime: BurstRegimeSchema | None = None
+    industries: list[BurstIndustrySchema]
+    formula: str
+
+
 class StockDossierResponse(BaseModel):
     symbol: str
     name: str
@@ -993,6 +1099,8 @@ class StockDossierResponse(BaseModel):
     rotation_quadrant: str | None = None
     rotation_rs_ratio: Decimal | None = None
     rotation_rs_momentum: Decimal | None = None
+    fuel: FuelSchema | None = None
+    shariah: ShariahSchema | None = None
     next_board_meeting_date: date | None = None
     next_board_meeting_purpose: str | None = None
     insider_buy_value_90d: Decimal | None = None

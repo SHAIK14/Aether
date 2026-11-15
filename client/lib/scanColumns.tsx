@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { StockLink } from "@/components/stock/StockLink";
 import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
-import type { ScanHit } from "@/lib/api";
+import type { FuelState, ScanHit } from "@/lib/api";
+import { STATUS_LABEL, STATUS_TONE, getShariahState, type ShariahCode } from "@/lib/shariah";
 
 export type ColGroup = "Identity" | "Price & momentum" | "Liquidity" | "Fundamentals";
 
@@ -32,6 +33,26 @@ const pct = (v: string | null | undefined, scale = 1): ReactNode => {
 const fx = (v: string | null | undefined, d = 2): string =>
   v == null || v === "" || !Number.isFinite(parseFloat(v)) ? "—" : parseFloat(v).toFixed(d);
 
+export const FUEL_LABEL: Record<FuelState, string> = {
+  broken: "Broken",
+  base: "Basing",
+  coiled: "Coiled",
+  fresh: "Fresh move",
+  resting: "Resting",
+  running: "Running",
+  extended: "Extended",
+};
+
+export const FUEL_TONE: Record<FuelState, string> = {
+  broken: "text-down",
+  base: "text-muted",
+  coiled: "text-up",
+  fresh: "text-up",
+  resting: "text-secondary",
+  running: "text-secondary",
+  extended: "text-down",
+};
+
 export const SCAN_COLUMNS: ScanColumn[] = [
   { key: "symbol", label: "Symbol", group: "Identity", sortKey: "symbol", default: true, locked: true, agg: "none", cell: (r) => <StockLink symbol={r.symbol} /> },
   { key: "name", label: "Name", group: "Identity", sortKey: "name", default: false, w: 180, agg: "none", cell: (r) => <span className="text-secondary">{r.name}</span> },
@@ -56,6 +77,47 @@ export const SCAN_COLUMNS: ScanColumn[] = [
   { key: "delivRatio", label: "Deliv vs norm", group: "Liquidity", num: true, sortKey: "delivRatio", default: false, agg: "median", cell: (r) => (r.deliv_ratio == null || r.deliv_ratio === "" ? "—" : `${parseFloat(r.deliv_ratio).toFixed(2)}×`) },
   { key: "tv", label: "TV", group: "Liquidity", num: true, sortKey: "tv", default: false, agg: "sum", cell: (r) => fx(r.tv_cr, 1) },
   { key: "acc", label: "A/D", group: "Liquidity", sortKey: "acc", default: false, agg: "none", cell: (r) => r.acc_dis ?? "—" },
+  {
+    key: "fuel",
+    label: "Fuel",
+    group: "Price & momentum",
+    sortKey: "ext",
+    default: false,
+    w: 110,
+    agg: "none",
+    cell: (r) => (r.fuel_state ? <span className={FUEL_TONE[r.fuel_state]}>{FUEL_LABEL[r.fuel_state]}</span> : "—"),
+  },
+  {
+    key: "shariah",
+    label: "Shariah",
+    group: "Identity",
+    sortKey: "shariah",
+    default: false,
+    w: 120,
+    agg: "none",
+    cell: (r) => {
+      // Follows the standard picked in Settings.
+      const status = getShariahState().settings.standard === "aaoifi" ? r.shariah_aaoifi : r.shariah_tasis;
+      if (!status) return "—";
+      const code = status[0] as ShariahCode;
+      return <span className={STATUS_TONE[code]}>{STATUS_LABEL[code]}</span>;
+    },
+  },
+  { key: "ext", label: "Ext ATR", group: "Price & momentum", num: true, sortKey: "ext", default: false, agg: "median", cell: (r) => fx(r.ext_atr, 1) },
+  { key: "rs1m", label: "RS 1M", group: "Price & momentum", num: true, sortKey: "rs1m", default: false, agg: "median", cell: (r) => r.rs_1m ?? "—" },
+  {
+    key: "rsChg",
+    label: "RS chg",
+    group: "Price & momentum",
+    num: true,
+    sortKey: "rsChg",
+    default: false,
+    agg: "median",
+    cell: (r) =>
+      r.rs_chg_1m == null ? "—" : <span className={changeClass(r.rs_chg_1m)}>{r.rs_chg_1m > 0 ? "+" : ""}{r.rs_chg_1m}</span>,
+  },
+  { key: "bursts", label: "Bursts 3M", group: "Price & momentum", num: true, sortKey: "bursts", default: false, agg: "median", cell: (r) => r.bursts_3m ?? "—" },
+  { key: "downCap", label: "Down-cap", group: "Price & momentum", num: true, sortKey: "downCap", default: false, agg: "median", cell: (r) => (r.down_capture == null || r.down_capture === "" ? "—" : `${parseFloat(r.down_capture).toFixed(2)}×`) },
   {
     key: "conv22",
     label: "Conviction",
@@ -137,6 +199,7 @@ export function aggregate(col: ScanColumn, rows: ScanHit[]): string {
       roe: r.roe, roce: r.roce, chg: r.change_pct, w: r.chg_1w, m: r.chg_1m, m3: r.chg_3m,
       m6: r.chg_6m, sales: r.sales_yoy, pat: r.pat_yoy,
       conv22: r.conviction_22d, conv5: r.conviction_5d,
+      ext: r.ext_atr, rs1m: r.rs_1m, rsChg: r.rs_chg_1m, bursts: r.bursts_3m, downCap: r.down_capture,
     };
     const v = map[col.key];
     if (v == null || v === "") return null;

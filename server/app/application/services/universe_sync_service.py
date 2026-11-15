@@ -26,6 +26,7 @@ class UniverseSyncResult:
     added: int
     deactivated: int
     reactivated: int
+    renamed: int = 0
 
 
 class UniverseSyncService:
@@ -56,6 +57,40 @@ class UniverseSyncService:
             new_symbols = live_symbols - existing_symbols
             gone = existing_active - live_symbols
             back = live_symbols & (existing_symbols - existing_active)
+
+            # A ticker change keeps the ISIN. Rename the existing row instead of
+            # retiring it and adding a new one, so price history, metrics and
+            # filings stay attached to the company.
+            renamed = 0
+            isin_of_new: dict[str, str] = {}
+            for sym in new_symbols:
+                isin = live_by_symbol[sym].isin
+                if isin:
+                    # Two new tickers sharing an ISIN is ambiguous -- skip both.
+                    isin_of_new[isin] = "" if isin in isin_of_new else sym
+            if isin_of_new:
+                candidates = (
+                    await self._session.execute(
+                        select(SymbolModel.id, SymbolModel.symbol, SymbolModel.isin).where(
+                            SymbolModel.isin.in_(isin_of_new)
+                        )
+                    )
+                ).all()
+                holders: dict[str, list] = {}
+                for row in candidates:
+                    holders.setdefault(row.isin, []).append(row)
+                for isin, rows in holders.items():
+                    new_sym = isin_of_new[isin]
+                    if not new_sym or len(rows) != 1 or rows[0].symbol in live_symbols:
+                        continue
+                    await self._session.execute(
+                        update(SymbolModel)
+                        .where(SymbolModel.id == rows[0].id)
+                        .values(symbol=new_sym, name=live_by_symbol[new_sym].name, is_active=True)
+                    )
+                    new_symbols.discard(new_sym)
+                    gone.discard(rows[0].symbol)
+                    renamed += 1
 
             added = 0
             if new_symbols:
@@ -88,10 +123,16 @@ class UniverseSyncService:
                 reactivated = result.rowcount or 0
 
             await self._session.commit()
-            await self._sync_runs.complete_success(run.id, added + deactivated + reactivated)
+            await self._sync_runs.complete_success(
+                run.id, added + deactivated + reactivated + renamed
+            )
             await self._session.commit()
             return UniverseSyncResult(
-                live_count=len(live), added=added, deactivated=deactivated, reactivated=reactivated
+                live_count=len(live),
+                added=added,
+                deactivated=deactivated,
+                reactivated=reactivated,
+                renamed=renamed,
             )
         except Exception as exc:
             await self._session.rollback()

@@ -1,0 +1,147 @@
+"""Burst monitor: how many liquid stocks moved +/-4% each day, and which
+industries those moves are clustering in.
+
+Reads stock_events (burst_up / burst_dn, see fuel.py for the definition).
+A single big day is noise; the same industry showing more distinct movers
+across 5 and 10 sessions is the early-rotation read.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+# Ignore industries too small for a cluster to mean anything.
+MIN_INDUSTRY_MEMBERS = 6
+
+_DAYS = text(
+    """
+    WITH d AS (
+        SELECT DISTINCT trading_date FROM daily_prices ORDER BY trading_date DESC LIMIT :sessions
+    )
+    SELECT d.trading_date,
+           count(*) FILTER (WHERE e.kind = 'burst_up') AS up,
+           count(*) FILTER (WHERE e.kind = 'burst_dn') AS down
+    FROM d
+    LEFT JOIN stock_events e
+      ON e.event_date = d.trading_date AND e.kind IN ('burst_up', 'burst_dn')
+    GROUP BY 1 ORDER BY 1
+    """
+)
+
+_INDUSTRIES = text(
+    """
+    WITH d AS (
+        SELECT trading_date, row_number() OVER (ORDER BY trading_date DESC) AS rn
+        FROM (SELECT DISTINCT trading_date FROM daily_prices
+              ORDER BY trading_date DESC LIMIT 20) t
+    ), members AS (
+        SELECT m.industry, max(m.sector) AS sector, count(*) AS n
+        FROM symbol_meta m JOIN symbols s ON s.id = m.symbol_id
+        WHERE s.is_active AND m.industry IS NOT NULL AND m.industry <> ''
+          AND m.market_cap_cr >= :min_mcap
+        GROUP BY 1
+    ), ev AS (
+        SELECT m.industry, e.symbol_id, s.symbol, d.rn, e.value
+        FROM stock_events e
+        JOIN d ON d.trading_date = e.event_date
+        JOIN symbols s ON s.id = e.symbol_id AND s.is_active
+        JOIN symbol_meta m ON m.symbol_id = e.symbol_id
+        WHERE e.kind = 'burst_up' AND m.market_cap_cr >= :min_mcap
+    ), agg AS (
+        SELECT industry,
+               count(DISTINCT symbol_id) FILTER (WHERE rn = 1) AS d1,
+               count(DISTINCT symbol_id) FILTER (WHERE rn <= 5) AS d5,
+               count(DISTINCT symbol_id) FILTER (WHERE rn <= 10) AS d10,
+               count(DISTINCT symbol_id) AS d20
+        FROM ev GROUP BY 1
+    ), names AS (
+        SELECT industry, array_agg(symbol ORDER BY bursts DESC, best DESC) AS symbols
+        FROM (
+            SELECT industry, symbol, count(*) AS bursts, max(value) AS best
+            FROM ev WHERE rn <= 10 GROUP BY 1, 2
+        ) t GROUP BY 1
+    )
+    SELECT a.industry, mb.sector, mb.n AS members, a.d1, a.d5, a.d10, a.d20,
+           COALESCE(n.symbols[1:6], '{}') AS symbols
+    FROM agg a
+    JOIN members mb ON mb.industry = a.industry
+    LEFT JOIN names n ON n.industry = a.industry
+    WHERE mb.n >= :min_members AND a.d10 >= 2
+    ORDER BY a.d10::float / mb.n DESC, a.d10 DESC
+    LIMIT :limit
+    """
+)
+
+
+class BurstMonitorService:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, *, sessions: int = 30, min_mcap_cr: float = 500, limit: int = 15) -> dict:
+        day_rows = (await self._session.execute(_DAYS, {"sessions": sessions})).all()
+        days = [{"date": r.trading_date, "up": int(r.up), "down": int(r.down)} for r in day_rows]
+        ind_rows = (
+            await self._session.execute(
+                _INDUSTRIES,
+                {"min_mcap": min_mcap_cr, "min_members": MIN_INDUSTRY_MEMBERS, "limit": limit},
+            )
+        ).all()
+        industries = [
+            {
+                "industry": r.industry,
+                "sector": r.sector,
+                "members": int(r.members),
+                "movers_1d": int(r.d1),
+                "movers_5d": int(r.d5),
+                "movers_10d": int(r.d10),
+                "movers_20d": int(r.d20),
+                "pct_10d": round(r.d10 * 100.0 / r.members, 1),
+                # More distinct movers in the latest 5 sessions than the 5 before.
+                "accelerating": r.d5 > (r.d10 - r.d5),
+                "symbols": list(r.symbols),
+            }
+            for r in ind_rows
+        ]
+        return {
+            "asof": days[-1]["date"] if days else None,
+            "days": days,
+            "up_5d": sum(d["up"] for d in days[-5:]),
+            "down_5d": sum(d["down"] for d in days[-5:]),
+            "up_10d": sum(d["up"] for d in days[-10:]),
+            "down_10d": sum(d["down"] for d in days[-10:]),
+            "regime": _regime(days),
+            "industries": industries,
+            "formula": (
+                "Burst = close up/down 4%+ on more volume than the previous day, "
+                "at least 100k shares and Rs 1 Cr traded. Industries rank by the share of "
+                f"members (market cap >= Rs {min_mcap_cr:.0f} Cr) with an up-burst in the "
+                "last 10 sessions."
+            ),
+        }
+
+
+def _ratio(up: int, down: int) -> float:
+    return up / max(down, 1)
+
+
+def _regime(days: list[dict]) -> dict | None:
+    """Tape read from burst counts alone (Bonde-style market monitor).
+
+    favourable: 5-day and 10-day up/down ratios both >= 2
+    hostile:    5-day ratio < 1 (more 4% breakdowns than breakouts this week)
+    mixed:      anything else
+    """
+    if len(days) < 10:
+        return None
+    r5 = _ratio(sum(d["up"] for d in days[-5:]), sum(d["down"] for d in days[-5:]))
+    r10 = _ratio(sum(d["up"] for d in days[-10:]), sum(d["down"] for d in days[-10:]))
+    if r5 >= 2 and r10 >= 2:
+        state, label = "favourable", "Breakouts are working"
+    elif r5 < 1:
+        state, label = "hostile", "Breakdowns outnumber breakouts"
+    else:
+        state, label = "mixed", "Selective"
+    return {"state": state, "label": label, "ratio_5d": round(r5, 2), "ratio_10d": round(r10, 2)}

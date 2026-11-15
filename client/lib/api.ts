@@ -599,6 +599,19 @@ export const api = {
     ),
 
   stock: (symbol: string) => fetchApi<StockDossier>(`/api/v1/stocks/${encodeURIComponent(symbol)}`),
+  shariahSymbols: () => fetchApi<ShariahSymbols>("/api/v1/shariah/symbols"),
+  stockTimeline: (symbol: string, days = 365) =>
+    fetchApi<StockTimeline>(
+      withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/timeline`, { days: String(days) })
+    ),
+  burstMonitor: (opts?: { sessions?: number; minMcapCr?: number; limit?: number }) =>
+    fetchApi<BurstMonitor>(
+      withParams("/api/v1/analytics/burst-monitor", {
+        sessions: opts?.sessions != null ? String(opts.sessions) : undefined,
+        min_mcap_cr: opts?.minMcapCr != null ? String(opts.minMcapCr) : undefined,
+        limit: opts?.limit != null ? String(opts.limit) : undefined,
+      })
+    ),
   rsLine: (symbol: string, sessions = 126, index = "NIFTY50") =>
     fetchApi<RsLineResponse>(
       withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/rs-line`, {
@@ -979,6 +992,8 @@ export type StockDossier = {
   rotation_quadrant?: "leading" | "weakening" | "lagging" | "improving" | null;
   rotation_rs_ratio?: string | null;
   rotation_rs_momentum?: string | null;
+  fuel?: FuelRead | null;
+  shariah?: ShariahScreen | null;
   next_board_meeting_date?: string | null;
   next_board_meeting_purpose?: string | null;
   insider_buy_value_90d?: string | null;
@@ -1174,6 +1189,18 @@ export type ScanHit = {
   vcp_ready?: boolean;
   stage2_breakout_recent?: boolean;
   stage2_days_since?: number | null;
+  rs_1m?: number | null;
+  rs_chg_1m?: number | null;
+  rs_line_high?: boolean;
+  rs_line_leads?: boolean;
+  ext_atr?: string | null;
+  bursts_3m?: number | null;
+  days_since_burst?: number | null;
+  run_pct?: string | null;
+  down_capture?: string | null;
+  fuel_state?: FuelState | null;
+  shariah_tasis?: ShariahStatus | null;
+  shariah_aaoifi?: ShariahStatus | null;
   conviction_5d?: string | null;
   conviction_22d?: string | null;
   conviction_accel?: boolean;
@@ -1493,3 +1520,80 @@ export type FlowsResponse = {
 };
 
 export type FlowsIngestResponse = { asof: string | null; upserted: number };
+
+export type FuelState = "broken" | "base" | "coiled" | "fresh" | "resting" | "running" | "extended";
+
+/** Where a stock is in its move, with the numbers behind the read (server: fuel.py). */
+export type FuelRead = {
+  state: FuelState | null;
+  label: string | null;
+  reasons: string[];
+  rs_1m?: number | null;
+  rs_chg_1m?: number | null;
+  rs_line_high?: boolean | null;
+  rs_line_leads?: boolean | null;
+  ext_atr?: string | null;
+  bursts_3m?: number | null;
+  days_since_burst?: number | null;
+  run_pct?: string | null;
+  down_capture?: string | null;
+};
+
+export type TimelineEvent = {
+  date: string;
+  kind: string;
+  value?: string | null;
+  detail?: string | null;
+  url?: string | null;
+};
+
+export type StockTimeline = { symbol: string; days: number; events: TimelineEvent[] };
+
+export type BurstIndustry = {
+  industry: string;
+  sector?: string | null;
+  members: number;
+  movers_1d: number;
+  movers_5d: number;
+  movers_10d: number;
+  movers_20d: number;
+  pct_10d: number;
+  accelerating: boolean;
+  symbols: string[];
+};
+
+export type BurstMonitor = {
+  asof: string | null;
+  days: { date: string; up: number; down: number }[];
+  up_5d: number;
+  down_5d: number;
+  up_10d: number;
+  down_10d: number;
+  regime: { state: "favourable" | "mixed" | "hostile"; label: string; ratio_5d: number; ratio_10d: number } | null;
+  industries: BurstIndustry[];
+  formula: string;
+};
+
+export type ShariahStatus = "compliant" | "non_compliant" | "doubtful";
+
+export type ShariahRule = {
+  standard: "tasis" | "aaoifi";
+  key: string;
+  label: string;
+  value: number | null;
+  limit: number;
+  inclusive: boolean;
+  passed: boolean | null;
+};
+
+export type ShariahScreen = {
+  period_end: string | null;
+  business_status: ShariahStatus;
+  business_reason: string | null;
+  tasis_status: ShariahStatus;
+  aaoifi_status: ShariahStatus;
+  rules: ShariahRule[];
+};
+
+/** symbol -> two letters (TASIS, AAOIFI): c compliant, n non-compliant, d doubtful. */
+export type ShariahSymbols = { count: number; symbols: Record<string, string>; methodology: string };

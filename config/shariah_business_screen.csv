@@ -1,0 +1,35 @@
+level,name,status,reason
+sector,Banks,non_compliant,Conventional banking (interest-based)
+sector,Insurance,non_compliant,Conventional insurance
+industry,Non Banking Financial Company (NBFC),non_compliant,Interest-based lending
+industry,Housing Finance Company,non_compliant,Interest-based lending
+industry,Microfinance Institutions,non_compliant,Interest-based lending
+industry,Financial Institution,non_compliant,Interest-based lending
+industry,Investment Company,non_compliant,Conventional finance and investment company
+industry,Other Financial Services,non_compliant,Conventional financial services
+industry,Stockbroking & Allied,non_compliant,Stock broking and margin lending
+industry,Asset Management Company,non_compliant,Conventional asset management
+industry,Financial Products Distributor,non_compliant,Distribution of conventional financial products
+industry,Breweries & Distilleries,non_compliant,Alcohol
+industry,Cigarettes & Tobacco Products,non_compliant,Tobacco
+industry,"Film Production, Distribution & Exhibition",non_compliant,Film entertainment
+industry,TV Broadcasting & Software Production,non_compliant,Broadcast entertainment
+industry,Media & Entertainment,non_compliant,Entertainment
+industry,Digital Entertainment,non_compliant,Entertainment and gaming
+industry,Hotels & Resorts,non_compliant,Hotels serving alcohol and entertainment
+industry,Holding Company,doubtful,Depends on what the holding company owns
+industry,Financial Technology (Fintech),doubtful,May earn from lending or interest-based products
+industry,Exchange and Data Platform,doubtful,Fee-based capital-market infrastructure; scholars differ
+industry,"Depositories, Clearing Houses and Other Intermediaries",doubtful,Fee-based capital-market infrastructure; scholars differ
+industry,Ratings,doubtful,Fee-based service to conventional finance; scholars differ
+industry,Other Capital Market related Services,doubtful,Capital-market service; activity mix unknown
+industry,Restaurants,doubtful,May serve non-halal food or alcohol
+industry,Amusement Parks/ Other Recreation,doubtful,Recreation; may include gaming or alcohol
+industry,Meat Products including Poultry,doubtful,Halal slaughter not verifiable from filings
+industry,Aerospace & Defense,doubtful,Weapons are excluded by some standards (not by TASIS)
+industry,Print Media,doubtful,Media content not verifiable
+industry,Electronic Media,doubtful,Media content not verifiable
+industry,Advertising & Media Agencies,doubtful,Media content not verifiable
+industry,Web based media and service,doubtful,Media content not verifiable
+symbol,ITC,non_compliant,Tobacco is the main profit source
+symbol,DELTACORP,non_compliant,Casino gaming

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ChartGrid } from "@/components/charts/ChartGrid";
@@ -39,7 +40,11 @@ import {
   type SavedScan,
 } from "@/lib/scanStore";
 
+import { STANDARD_LABEL, shariahClauseValue, useShariah } from "@/lib/shariah";
 export default function ScanPage() {
+  const shariah = useShariah();
+  // Stable string so the scan re-runs only when the filter actually changes.
+  const shariahClause = shariah.settings.enabled ? shariahClauseValue(shariah.settings) : "";
   const [groups, setGroups] = useState<ScanGroup[]>([emptyGroup()]);
   const [focus, setFocus] = useState<string>("");
   const [saved, setSaved] = useState<SavedScan[]>([]);
@@ -144,7 +149,13 @@ export default function ScanPage() {
     setError(null);
     try {
       const res = await api.scanRun({
-        groups: next.map((g) => ({ mode: g.mode, clauses: g.clauses })),
+        groups: [
+          ...next.map((g) => ({ mode: g.mode, clauses: g.clauses })),
+          // Global Shariah filter (Settings) rides along as one more AND group.
+          ...(shariahClause
+            ? [{ mode: "all" as const, clauses: [{ id: "shariah", value: shariahClause }] }]
+            : []),
+        ],
         limit: 500,
         index: index || null,
         compare_sessions_back: newBack || undefined,
@@ -167,7 +178,7 @@ export default function ScanPage() {
     } finally {
       if (seq === runSeq.current) setLoading(false);
     }
-  }, [index, newBack]);
+  }, [index, newBack, shariahClause]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -341,6 +352,18 @@ export default function ScanPage() {
           return num(r.conviction_22d);
         case "conv5":
           return num(r.conviction_5d);
+        case "shariah":
+          return (shariah.settings.standard === "aaoifi" ? r.shariah_aaoifi : r.shariah_tasis) ?? null;
+        case "ext":
+          return num(r.ext_atr);
+        case "rs1m":
+          return r.rs_1m ?? null;
+        case "rsChg":
+          return r.rs_chg_1m ?? null;
+        case "bursts":
+          return r.bursts_3m ?? null;
+        case "downCap":
+          return num(r.down_capture);
         case "sector":
           return r.sector;
         default:
@@ -359,7 +382,7 @@ export default function ScanPage() {
       if (av === bv) return a.symbol.localeCompare(b.symbol);
       return mul * (av < bv ? -1 : 1);
     });
-  }, [rows, sort]);
+  }, [rows, sort, shariah.settings.standard]);
 
   const clickSort = (key: string) => {
     setSort((s) => (s.key === key ? { key, dir: s.dir === "desc" ? "asc" : "desc" } : { key, dir: "desc" }));
@@ -540,6 +563,16 @@ export default function ScanPage() {
               <span className="font-normal text-up/70">since {newBack === 1 ? "1D" : "1W"}</span>
               {compareAsof && <span className="font-normal text-muted">· {compareAsof}</span>}
             </span>
+          )}
+          {shariahClause && (
+            <Link
+              href="/settings"
+              className="ui-badge shrink-0"
+              data-tone="up"
+              title={`Only Shariah-compliant stocks${shariah.settings.includeDoubtful ? " and doubtful ones" : ""} · ${STANDARD_LABEL[shariah.settings.standard]}`}
+            >
+              Shariah only
+            </Link>
           )}
           <span role="status" aria-live="polite" className="sr-only">
             {loading ? "Scanning…" : `${hits.toLocaleString("en-IN")} of ${universe.toLocaleString("en-IN")} stocks match`}

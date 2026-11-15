@@ -1443,6 +1443,16 @@ class SqlAlchemyFundamentalsPeriodRepository:
                 "cash_cr": stmt.excluded.cash_cr,
                 "cfo_cr": stmt.excluded.cfo_cr,
                 "capex_cr": stmt.excluded.capex_cr,
+                # COALESCE: BSE/NSE rows never carry these, so don't blank them.
+                "receivables_cr": func.coalesce(
+                    stmt.excluded.receivables_cr, FundamentalsPeriodModel.receivables_cr
+                ),
+                "interest_income_cr": func.coalesce(
+                    stmt.excluded.interest_income_cr, FundamentalsPeriodModel.interest_income_cr
+                ),
+                "st_investments_cr": func.coalesce(
+                    stmt.excluded.st_investments_cr, FundamentalsPeriodModel.st_investments_cr
+                ),
                 "fetched_at": stmt.excluded.fetched_at,
             },
         )
