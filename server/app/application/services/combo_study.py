@@ -101,7 +101,48 @@ def _per_symbol(g: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def build_frame(prices: pd.DataFrame, signals: pd.DataFrame, industry: dict) -> pd.DataFrame:
+CATALYST_WINDOW_DAYS = 5  # a filing this many calendar days before the move counts as its reason
+CATALYST_TAGS = ("results", "order", "capex", "acquisition", "approval", "fund_raise")
+BEATEN_OFF_HIGH = -30.0  # "beaten down": 30%+ under the high with RS below 50
+BEATEN_RS = 50
+
+
+def _attach_catalysts(df: pd.DataFrame, catalysts: pd.DataFrame | None) -> pd.DataFrame:
+    """Adds c_<tag> (a tagged filing in the last few days), c_any, and has_cov
+    (the session falls inside the period catalysts were collected for)."""
+    for tag in CATALYST_TAGS:
+        df[f"c_{tag}"] = False
+    df["c_any"] = False
+    df["has_cov"] = False
+    if catalysts is None or catalysts.empty:
+        return df
+    df["_d"] = pd.to_datetime(df["d"])
+    cats = catalysts.assign(_e=pd.to_datetime(catalysts["event_date"]))
+    df["has_cov"] = df["_d"] >= cats["_e"].min()
+    df = df.sort_values("_d")
+    for tag in CATALYST_TAGS:
+        ev = cats.loc[cats["tag"] == tag, ["symbol_id", "_e"]].drop_duplicates().sort_values("_e")
+        if ev.empty:
+            continue
+        hit = pd.merge_asof(
+            df[["symbol_id", "_d"]],
+            ev,
+            left_on="_d",
+            right_on="_e",
+            by="symbol_id",
+            tolerance=pd.Timedelta(days=CATALYST_WINDOW_DAYS),
+        )
+        df[f"c_{tag}"] = hit["_e"].notna().values
+    df["c_any"] = df[[f"c_{t}" for t in CATALYST_TAGS]].any(axis=1)
+    return df.drop(columns="_d")
+
+
+def build_frame(
+    prices: pd.DataFrame,
+    signals: pd.DataFrame,
+    industry: dict,
+    catalysts: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     """prices: symbol_id, trading_date, open/high/low/close (adjusted), raw_close,
     volume -- sorted by symbol then date. signals: signal_history rows."""
     feats = pd.concat(
@@ -137,7 +178,9 @@ def build_frame(prices: pd.DataFrame, signals: pd.DataFrame, industry: dict) -> 
     df["tight"] = df["tight_ratio"] <= TIGHT_RATIO
     df["dry"] = df["vol_dry"] <= VOL_DRY
     df["period"] = np.where(df["d"] < SPLIT, "A", "B")
-    return df[df["tv20"] >= MIN_TURNOVER_20D_CR].reset_index(drop=True)
+    df["beaten"] = (df["off_high"] <= BEATEN_OFF_HIGH) & (df["rs"] < BEATEN_RS)
+    df = df[df["tv20"] >= MIN_TURNOVER_20D_CR].reset_index(drop=True)
+    return _attach_catalysts(df, catalysts).reset_index(drop=True)
 
 
 def summarise(df: pd.DataFrame, mask: pd.Series, base: pd.Series) -> dict:
@@ -217,6 +260,7 @@ def catalogue(df: pd.DataFrame) -> list[tuple[str, str, str, str, pd.Series]]:
         ("gap_neglect", g, "Gap-up in a neglected stock", "RS below 60 before the gap (the classic episodic pivot)", gap & (df["rs"] < 60)),
         ("gap_big", g, "Gap of 8%+", "Opens 8% or more higher", gap & (df["gap_pct"] >= 8)),
         ("gap_vol", g, "Gap-up on 3× volume", "Volume three times the 20-session average", gap & (df["vol_mult"] >= 3)),
+        *_catalyst_rows(df, burst, gap, hi_rs),
         ("ctx_hostile", c, "Any stock while breakouts are failing", "Market read hostile", hostile),
         ("ctx_fav", c, "Any stock while breakouts are everywhere", "Market read favourable", fav),
         ("ctx_strong", c, "Any stock in a strong group", "Industry median RS ≥ 60", df["group_strong"]),
@@ -224,11 +268,41 @@ def catalogue(df: pd.DataFrame) -> list[tuple[str, str, str, str, pd.Series]]:
     ]
 
 
+def _catalyst_rows(df: pd.DataFrame, burst: pd.Series, gap: pd.Series, hi_rs: pd.Series) -> list:
+    """Moves split by the filing behind them. Only sessions inside catalyst
+    coverage are used, so "no filing" really means none was made."""
+    if not df["has_cov"].any():
+        return []
+    cov = df["has_cov"]
+    why = "Why it moved (filing in the 5 days before)"
+    turn = "Turnaround: beaten-down stock gaps up or bursts"
+    move = (burst | gap) & cov
+    beaten = df["beaten"] & cov
+    none = ~df["c_any"]
+    return [
+        ("why_results", why, "Burst or gap-up on results", "Results filed in the last 5 days", move & df["c_results"]),
+        ("why_order", why, "Burst or gap-up on an order win", "Order or contract announced", move & df["c_order"]),
+        ("why_capex", why, "Burst or gap-up on expansion", "Capacity addition or new plant announced", move & df["c_capex"]),
+        ("why_deal", why, "Burst or gap-up on a deal", "Acquisition, merger or stake announced", move & df["c_acquisition"]),
+        ("why_fund", why, "Burst or gap-up on a fund raise", "QIP, preferential or rights issue announced", move & df["c_fund_raise"]),
+        ("why_none", why, "Burst or gap-up with no filing", "Nothing tagged in the last 5 days", move & none),
+        ("why_gap_results", why, "Gap-up on results", "Opens 4%+ higher on 1.5× volume after results", gap & cov & df["c_results"]),
+        ("why_gap_results_lead", why, "Gap-up on results in a leader", "RS ≥ 80 before the gap", gap & cov & df["c_results"] & hi_rs),
+        ("why_gap_none", why, "Gap-up with no filing", "", gap & cov & none),
+        ("turn_gap_results", turn, "Beaten-down gap-up on results", "30%+ under the high, RS below 50, results just filed", gap & beaten & df["c_results"]),
+        ("turn_move_cat", turn, "Beaten-down burst or gap-up with any catalyst", "Results, order, expansion, deal, approval or fund raise", move & beaten & df["c_any"]),
+        ("turn_move_none", turn, "Beaten-down burst or gap-up with no filing", "The move has no announced reason", move & beaten & none),
+        ("turn_any", turn, "Any beaten-down stock", "Control group: no move required", beaten),
+    ]
+
+
 def run(df: pd.DataFrame) -> dict:
     base = pd.Series(True, index=df.index)
     rows = []
     for key, section, label, rule, mask in catalogue(df):
-        stats = summarise(df, mask, base)
+        # Catalyst rows are judged against the sessions catalysts exist for.
+        ref = df["has_cov"] if key.startswith(("why_", "turn_")) else base
+        stats = summarise(df, mask, ref)
         a, b = stats["A"], stats["B"]
         # "Holds" = beat the baseline in both periods at both horizons.
         holds = all(p.get(k, -1) > 0 for p in (a, b) for k in ("edge20", "edge60"))

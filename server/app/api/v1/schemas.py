@@ -1164,6 +1164,7 @@ class StockDossierResponse(BaseModel):
     rotation_rs_momentum: Decimal | None = None
     fuel: FuelSchema | None = None
     shariah: ShariahSchema | None = None
+    fundamentals_read: dict | None = None
     next_board_meeting_date: date | None = None
     next_board_meeting_purpose: str | None = None
     insider_buy_value_90d: Decimal | None = None

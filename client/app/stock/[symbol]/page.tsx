@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import { FuelCard } from "@/components/stock/FuelCard";
+import { FundamentalsCard } from "@/components/stock/FundamentalsCard";
 import { PriceChart } from "@/components/stock/PriceChart";
 import { ShariahCard } from "@/components/stock/ShariahCard";
 import { StockLink } from "@/components/stock/StockLink";
@@ -167,6 +168,7 @@ export default function StockPage() {
         <div className="flex flex-col gap-3">
           <HeaderStrip d={data} />
           <FuelCard symbol={symbol} fuel={data.fuel} />
+          <FundamentalsCard data={data.fundamentals_read} />
           <PriceChart symbol={symbol} />
           {rsLine && rsLine.points.length > 10 && (
             <RsLinePanel

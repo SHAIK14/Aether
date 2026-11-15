@@ -195,6 +195,8 @@ class StockDossier:
     fuel: dict | None = None
     # Shariah screen (shariah.py): both standards, per-rule pass/fail.
     shariah: dict | None = None
+    # Six plain-language checks (fundamentals_read.py) + reasons to act now.
+    fundamentals_read: dict | None = None
     next_board_meeting_date: date | None = None
     next_board_meeting_purpose: str | None = None
     insider_buy_value_90d: Decimal | None = None
@@ -408,6 +410,9 @@ class StockDossierService:
             rotation_rs_momentum=_dec(rotation.rs_momentum) if rotation else None,
             fuel=_fuel(metrics),
             shariah=await self._shariah(symbol.id),
+            fundamentals_read=await self._fundamentals_read(
+                symbol.id, quarters, annuals, meta, next_bm.meeting_date if next_bm else None
+            ),
             next_board_meeting_date=next_bm.meeting_date if next_bm else None,
             next_board_meeting_purpose=next_bm.purpose if next_bm else None,
             insider_buy_value_90d=insider_buy_val,
@@ -490,6 +495,36 @@ class StockDossierService:
                 best[key] = row
         out = [_to_period(r) for r in best.values()]
         out.sort(key=lambda p: (p.period_type, p.period_end))
+        return out
+
+    async def _fundamentals_read(self, symbol_id, quarters, annuals, meta, next_results) -> dict:
+        from sqlalchemy import text as sql_text
+
+        from app.application.services.catalysts import TAG_LABELS
+        from app.application.services.fundamentals_read import read_fundamentals
+
+        sector = f"{meta.sector or ''} {meta.industry or ''}".lower() if meta else ""
+        is_lender = any(w in sector for w in ("bank", "financ", "nbfc", "insurance"))
+        out = read_fundamentals(quarters, annuals, is_lender=is_lender)
+        # Urgency: is there a dated reason for this to move soon, or did one just happen?
+        urgency: list[str] = []
+        if next_results:
+            days = (next_results - date.today()).days
+            if 0 <= days <= 45:
+                urgency.append(f"Board meeting in {days} days ({next_results:%d %b}) — results may follow.")
+        recent = (
+            await self._session.execute(
+                sql_text(
+                    "SELECT tag, event_date, title FROM catalysts WHERE symbol_id = :sid "
+                    "AND event_date >= :since AND tag IN ('order','capex','approval','acquisition','results','fund_raise','rating') "
+                    "ORDER BY event_date DESC LIMIT 3"
+                ),
+                {"sid": symbol_id, "since": date.today() - timedelta(days=30)},
+            )
+        ).all()
+        for r in recent:
+            urgency.append(f"{TAG_LABELS.get(r.tag, r.tag)} on {r.event_date:%d %b}: {(r.title or '')[:110]}")
+        out["urgency"] = urgency
         return out
 
     async def _shariah(self, symbol_id) -> dict | None:

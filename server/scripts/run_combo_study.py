@@ -52,8 +52,15 @@ async def main() -> None:
                 "SELECT symbol_id, industry FROM symbol_meta WHERE industry IS NOT NULL AND industry <> ''"
             )
         }
+        catalysts = pd.DataFrame(
+            await raw.fetch("SELECT symbol_id, event_date, tag FROM catalysts"),
+            columns=["symbol_id", "event_date", "tag"],
+        )
         print(f"loaded in {time.time() - t0:.0f}s; building frame …", flush=True)
-        result = run(build_frame(prices, signals, industry))
+        result = run(build_frame(prices, signals, industry, catalysts))
+        result["catalysts_from"] = (
+            catalysts["event_date"].min().isoformat() if len(catalysts) else None
+        )
         async with raw.transaction():
             await raw.execute(
                 "INSERT INTO study_cache (key, payload, computed_at) VALUES ($1, $2::jsonb, now()) "
@@ -65,6 +72,13 @@ async def main() -> None:
     holds = [c["label"] for c in result["combos"] if c["verdict"] == "holds"]
     print(f"stored {len(result['combos'])} combos over {result['rows_total']:,} rows in {time.time() - t0:.0f}s")
     print("holds in both periods:", "; ".join(holds))
+    for c in result["combos"]:
+        if c["key"].startswith(("why_", "turn_")):
+            a = c["all"]
+            if "edge20" in a:
+                print(f"  {c['label'][:46]:46} n={a['n']:>6} e5 {a['edge5']:+.1f} e20 {a['edge20']:+.1f} e60 {a['edge60']:+.1f} win20 {a['win20']:.0f}% mfe5 {a['mfe5']:+.1f} mae5 {a['mae5']:+.1f}")
+            else:
+                print(f"  {c['label'][:46]:46} n={a['n']} (too few)")
 
 
 if __name__ == "__main__":

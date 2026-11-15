@@ -1001,6 +1001,7 @@ export type StockDossier = {
   rotation_rs_momentum?: string | null;
   fuel?: FuelRead | null;
   shariah?: ShariahScreen | null;
+  fundamentals_read?: FundamentalsRead | null;
   next_board_meeting_date?: string | null;
   next_board_meeting_purpose?: string | null;
   insider_buy_value_90d?: string | null;
@@ -1697,4 +1698,20 @@ export type ComboStudy = {
   rows_total: number;
   combos: ComboRow[];
   methodology: string;
+};
+
+export type FundamentalsCheck = {
+  key: string;
+  question: string;
+  status: "good" | "ok" | "bad" | "unknown";
+  detail: string;
+};
+
+/** Six plain-language checks plus dated reasons to act now (server: fundamentals_read.py). */
+export type FundamentalsRead = {
+  verdict: string;
+  quarter_end: string | null;
+  year_end: string | null;
+  checks: FundamentalsCheck[];
+  urgency: string[];
 };
