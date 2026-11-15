@@ -37,11 +37,13 @@ _SQL = text(
     WHERE symbol_id = :sid AND trade_date >= :start AND NOT hft
     GROUP BY 1, 2
     UNION ALL
-    SELECT (broadcast_at AT TIME ZONE 'Asia/Kolkata')::date, 'results', NULL,
-           'Quarter ended ' || to_char(max(period_end), 'DD Mon YYYY'), min(xbrl_url)
-    FROM nse_filings
-    WHERE symbol = :symbol AND broadcast_at >= :start AND period_end IS NOT NULL
-    GROUP BY 1
+    -- Tagged NSE announcements: the reason behind a move (catalysts.py).
+    SELECT event_date, 'cat_' || tag, NULL,
+           left(min(title), 160) || CASE WHEN count(*) > 1 THEN ' (+' || count(*) - 1 || ' more)' ELSE '' END,
+           min(url)
+    FROM catalysts
+    WHERE symbol_id = :sid AND event_date >= :start
+    GROUP BY 1, 2
     UNION ALL
     SELECT (broadcast_at AT TIME ZONE 'Asia/Kolkata')::date, 'doc_' || kind, NULL,
            left(min(title), 160), min(nse_url)

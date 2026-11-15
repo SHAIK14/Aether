@@ -550,6 +550,16 @@ class DeskScheduler:
                         )
                     except Exception:
                         log.exception("scheduler docs failed")
+                    # Own try block: a catalyst failure must not stop the other filings jobs.
+                    try:
+                        from app.application.services.catalysts import CatalystIngestService
+
+                        cats = await CatalystIngestService(
+                            session, SqlAlchemySyncRunRepository(session)
+                        ).ingest(since)
+                        log.info("scheduler catalysts listed=%s kept=%s", cats.listed, cats.kept)
+                    except Exception:
+                        log.exception("scheduler catalysts failed")
                     try:
                         from app.application.services.shp_ingest_service import ShpIngestService
 

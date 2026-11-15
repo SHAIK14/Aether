@@ -76,6 +76,29 @@ _INDUSTRIES = text(
 )
 
 
+# Today's up-bursts with the most recent tagged announcement from the last
+# 5 calendar days, if any -- "what moved and why".
+_MOVERS = text(
+    """
+    SELECT s.symbol, m.industry, e.value AS pct, c.tag, c.title, c.url, c.event_date
+    FROM stock_events e
+    JOIN symbols s ON s.id = e.symbol_id AND s.is_active
+    JOIN symbol_meta m ON m.symbol_id = e.symbol_id
+    LEFT JOIN LATERAL (
+        SELECT tag, title, url, event_date FROM catalysts c
+        WHERE c.symbol_id = e.symbol_id
+          AND c.event_date BETWEEN e.event_date - 5 AND e.event_date
+          AND c.tag NOT IN ('management', 'stake', 'payout')
+        ORDER BY (c.tag = 'press'), c.event_date DESC, c.event_at DESC
+        LIMIT 1
+    ) c ON TRUE
+    WHERE e.kind = 'burst_up' AND e.event_date = :asof AND m.market_cap_cr >= :min_mcap
+    ORDER BY (c.tag IS NULL), e.value DESC
+    LIMIT :limit
+    """
+)
+
+
 class BurstMonitorService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -105,7 +128,27 @@ class BurstMonitorService:
             }
             for r in ind_rows
         ]
+        asof = days[-1]["date"] if days else None
+        movers = []
+        if asof is not None:
+            movers = [
+                {
+                    "symbol": r.symbol,
+                    "industry": r.industry,
+                    "pct": float(r.pct) if r.pct is not None else None,
+                    "tag": r.tag,
+                    "title": r.title,
+                    "url": r.url,
+                    "catalyst_date": r.event_date,
+                }
+                for r in (
+                    await self._session.execute(
+                        _MOVERS, {"asof": asof, "min_mcap": min_mcap_cr, "limit": 14}
+                    )
+                ).all()
+            ]
         return {
+            "movers": movers,
             "asof": days[-1]["date"] if days else None,
             "days": days,
             "up_5d": sum(d["up"] for d in days[-5:]),

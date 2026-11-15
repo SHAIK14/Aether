@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { StockLink } from "@/components/stock/StockLink";
-import type { BurstMonitor as BurstMonitorData } from "@/lib/api";
+import { CATALYST_LABEL, type BurstMonitor as BurstMonitorData } from "@/lib/api";
 import { fmtDateShort } from "@/lib/format";
 
 // Neutral on purpose: the track record shows a crowded tape was followed by
@@ -119,6 +119,36 @@ export function BurstMonitor({ data }: { data: BurstMonitorData | null }) {
           )}
         </div>
       </div>
+
+      {data.movers && data.movers.length > 0 && (
+        <div className="mt-3 border-t border-border pt-2">
+          <h2 className="text-[12px] font-medium text-muted">Today&apos;s 4% movers and why</h2>
+          <ul className="mt-1.5 grid gap-x-6 gap-y-1 text-[12px] lg:grid-cols-2">
+            {data.movers.map((m) => (
+              <li key={m.symbol} className="flex min-w-0 items-baseline gap-2">
+                <StockLink symbol={m.symbol} className="w-24 shrink-0 truncate font-data font-semibold hover:underline" />
+                <span className="w-12 shrink-0 font-data tabular-nums text-up">
+                  {m.pct != null ? `+${m.pct.toFixed(1)}%` : ""}
+                </span>
+                {m.tag ? (
+                  <>
+                    <span className="shrink-0 font-medium text-primary">{CATALYST_LABEL[m.tag] ?? m.tag}</span>
+                    {m.url ? (
+                      <a href={m.url} target="_blank" rel="noreferrer" className="min-w-0 truncate text-muted hover:text-primary hover:underline">
+                        {m.title}
+                      </a>
+                    ) : (
+                      <span className="min-w-0 truncate text-muted">{m.title}</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="min-w-0 truncate text-muted">No filing in the last 5 days · {m.industry}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

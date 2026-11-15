@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type FuelRead, type TimelineEvent } from "@/lib/api";
+import { api, CATALYST_LABEL, type FuelRead, type TimelineEvent } from "@/lib/api";
 import { fmtDateShort } from "@/lib/format";
 import { FUEL_TONE } from "@/lib/scanColumns";
 
@@ -38,8 +38,6 @@ function viewOf(e: TimelineEvent): EventView {
       return { label: `Bulk / block buy ${crore(e.value)}`, tone: "text-up" };
     case "deal_sell":
       return { label: `Bulk / block sell ${crore(e.value)}`, tone: "text-down" };
-    case "results":
-      return { label: "Results filed", tone: "text-primary" };
     case "doc_transcript":
       return { label: "Call transcript", tone: "text-secondary" };
     case "doc_ppt":
@@ -47,6 +45,11 @@ function viewOf(e: TimelineEvent): EventView {
     case "doc_audio":
       return { label: "Call recording", tone: "text-secondary" };
     default:
+      if (e.kind.startsWith("cat_")) {
+        const tag = e.kind.slice(4);
+        const tone = tag === "legal" || tag === "auditor" ? "text-down" : tag === "order" || tag === "capex" || tag === "approval" ? "text-up" : "text-primary";
+        return { label: CATALYST_LABEL[tag] ?? tag, tone };
+      }
       if (e.kind.startsWith("corp_")) {
         const kind = e.kind.slice(5);
         return { label: kind.charAt(0).toUpperCase() + kind.slice(1), tone: "text-secondary" };

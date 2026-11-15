@@ -1077,7 +1077,18 @@ class BurstRegimeSchema(BaseModel):
     ratio_10d: float
 
 
+class BurstMoverSchema(BaseModel):
+    symbol: str
+    industry: str | None = None
+    pct: float | None = None
+    tag: str | None = None
+    title: str | None = None
+    url: str | None = None
+    catalyst_date: date | None = None
+
+
 class BurstMonitorResponse(BaseModel):
+    movers: list[BurstMoverSchema] = Field(default_factory=list)
     asof: date | None = None
     days: list[BurstDaySchema]
     up_5d: int

@@ -1570,7 +1570,35 @@ export type BurstIndustry = {
   symbols: string[];
 };
 
+/** Catalyst tags from NSE announcements (server: catalysts.py). */
+export const CATALYST_LABEL: Record<string, string> = {
+  order: "Order win",
+  capex: "Capacity / expansion",
+  acquisition: "Acquisition / deal",
+  results: "Results",
+  fund_raise: "Fund raise",
+  rating: "Credit rating",
+  approval: "Approval / launch",
+  payout: "Dividend / bonus / buyback",
+  stake: "Stake change",
+  management: "Management change",
+  auditor: "Auditor change",
+  legal: "Legal / regulatory",
+  press: "Press release",
+};
+
+export type BurstMover = {
+  symbol: string;
+  industry?: string | null;
+  pct?: number | null;
+  tag?: string | null;
+  title?: string | null;
+  url?: string | null;
+  catalyst_date?: string | null;
+};
+
 export type BurstMonitor = {
+  movers?: BurstMover[];
   asof: string | null;
   days: { date: string; up: number; down: number }[];
   up_5d: number;
