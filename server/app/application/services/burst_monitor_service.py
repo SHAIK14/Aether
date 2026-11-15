@@ -133,15 +133,19 @@ def _regime(days: list[dict]) -> dict | None:
     favourable: 5-day and 10-day up/down ratios both >= 2
     hostile:    5-day ratio < 1 (more 4% breakdowns than breakouts this week)
     mixed:      anything else
+
+    The labels describe what has just happened; they are not a go/stop signal.
+    The combination study (combo_study.py) found forward returns were above
+    average after hostile readings and below average after favourable ones.
     """
     if len(days) < 10:
         return None
     r5 = _ratio(sum(d["up"] for d in days[-5:]), sum(d["down"] for d in days[-5:]))
     r10 = _ratio(sum(d["up"] for d in days[-10:]), sum(d["down"] for d in days[-10:]))
     if r5 >= 2 and r10 >= 2:
-        state, label = "favourable", "Breakouts are working"
+        state, label = "favourable", "Breakouts are crowded"
     elif r5 < 1:
-        state, label = "hostile", "Breakdowns outnumber breakouts"
+        state, label = "hostile", "Washed out"
     else:
-        state, label = "mixed", "Selective"
+        state, label = "mixed", "Mixed"
     return {"state": state, "label": label, "ratio_5d": round(r5, 2), "ratio_10d": round(r10, 2)}

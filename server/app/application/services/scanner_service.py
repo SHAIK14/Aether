@@ -10,7 +10,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import cache_get, cache_set
@@ -134,6 +134,7 @@ CLAUSE_IDS = frozenset(
         "bursts_3m_min",
         "down_capture_max",
         "shariah",
+        "group_hot_min",
         "ma",
     }
 )
@@ -277,6 +278,7 @@ class ScanHit:
     fuel_state: str | None = None
     shariah_tasis: str | None = None
     shariah_aaoifi: str | None = None
+    group_hot_pct: Decimal | None = None
     conviction_5d: Decimal | None = None
     conviction_22d: Decimal | None = None
     conviction_accel: bool = False
@@ -643,6 +645,7 @@ class ScannerService:
             stmt = stmt.add_columns(conv.c.c5, conv.c.c22).outerjoin(
                 conv, conv.c.sid == SymbolModel.id
             )
+        group_hot = await self._group_hot(asof)
         out: list[tuple[UUID, dict]] = []
         for r in (await self._session.execute(stmt)).all():
             close = _d(r.close)
@@ -734,6 +737,7 @@ class ScannerService:
                         "run_pct": _d(r.run_pct),
                         "down_capture": _d(r.down_capture),
                         "fuel_state": _fuel_state(r),
+                        "group_hot_pct": group_hot.get(r.industry),
                         "shariah_tasis": r.tasis_status,
                         "shariah_aaoifi": r.aaoifi_status,
                         "updown_vol_ratio": _d(r.updown_vol_ratio_50),
@@ -781,6 +785,35 @@ class ScannerService:
                 )
             )
         return out, windows
+
+    async def _group_hot(self, asof: date) -> dict[str, Decimal]:
+        """industry -> % of members (mcap >= Rs 500 Cr) with an up-burst in the
+        last 10 sessions. Only industries with 6+ such members get a value."""
+        rows = (
+            await self._session.execute(
+                text(
+                    """
+                    WITH d AS (
+                        SELECT DISTINCT trading_date FROM daily_prices
+                        WHERE trading_date <= :asof ORDER BY trading_date DESC LIMIT 10
+                    ), mem AS (
+                        SELECT m.industry, m.symbol_id
+                        FROM symbol_meta m JOIN symbols s ON s.id = m.symbol_id
+                        WHERE s.is_active AND m.industry IS NOT NULL AND m.industry <> ''
+                          AND m.market_cap_cr >= 500
+                    ), hot AS (
+                        SELECT DISTINCT e.symbol_id FROM stock_events e
+                        WHERE e.kind = 'burst_up' AND e.event_date IN (SELECT trading_date FROM d)
+                    )
+                    SELECT mem.industry, round(count(hot.symbol_id) * 100.0 / count(*), 1) AS pct
+                    FROM mem LEFT JOIN hot ON hot.symbol_id = mem.symbol_id
+                    GROUP BY mem.industry HAVING count(*) >= 6
+                    """
+                ),
+                {"asof": asof},
+            )
+        ).all()
+        return {r.industry: Decimal(str(r.pct)) for r in rows}
 
     async def _prints(self, ids: set[UUID]) -> dict[UUID, dict]:
         if not ids:
@@ -1134,6 +1167,8 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             if status == "compliant":
                 return True
             return status == "doubtful" and len(p) > 1 and p[1] == "doubtful"
+        case "group_hot_min":
+            return row.get("group_hot_pct") is not None and row["group_hot_pct"] >= Decimal(str(v or 0))
         case "rs_1m_min":
             return row.get("rs_1m") is not None and row["rs_1m"] >= int(v or 0)
         case "rs_chg_1m_min":
@@ -1556,6 +1591,7 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         fuel_state=row.get("fuel_state"),
         shariah_tasis=row.get("shariah_tasis"),
         shariah_aaoifi=row.get("shariah_aaoifi"),
+        group_hot_pct=row.get("group_hot_pct"),
         above_ema20=row.get("above20"),
         sales_yoy=feat.get("sales_yoy"),
         pat_yoy=feat.get("pat_yoy"),

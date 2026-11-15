@@ -838,6 +838,7 @@ class ScanHitSchema(BaseModel):
     fuel_state: str | None = None
     shariah_tasis: str | None = None
     shariah_aaoifi: str | None = None
+    group_hot_pct: Decimal | None = None
     conviction_5d: Decimal | None = None
     conviction_22d: Decimal | None = None
     conviction_accel: bool = False
@@ -983,6 +984,18 @@ class ShariahSymbolsResponse(BaseModel):
     count: int
     symbols: dict[str, str]
     methodology: str
+
+
+class ComboStudyResponse(BaseModel):
+    """Stored result of scripts/run_combo_study.py (free-form rows per combo)."""
+
+    computed_at: datetime | None = None
+    asof: date | None = None
+    start: date | None = None
+    split: date | None = None
+    rows_total: int = 0
+    combos: list[dict] = Field(default_factory=list)
+    methodology: str = ""
 
 
 class SignalPointSchema(BaseModel):

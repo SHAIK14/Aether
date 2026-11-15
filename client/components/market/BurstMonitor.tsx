@@ -5,7 +5,15 @@ import { StockLink } from "@/components/stock/StockLink";
 import type { BurstMonitor as BurstMonitorData } from "@/lib/api";
 import { fmtDateShort } from "@/lib/format";
 
-const REGIME_TONE = { favourable: "text-up", mixed: "text-primary", hostile: "text-down" } as const;
+// Neutral on purpose: the track record shows a crowded tape was followed by
+// below-average returns and a washed-out one by above-average returns.
+const REGIME_TONE = { favourable: "text-primary", mixed: "text-primary", hostile: "text-primary" } as const;
+
+const REGIME_NOTE = {
+  favourable: "Since 2020, returns after readings like this were below average.",
+  mixed: "No clear read from burst counts.",
+  hostile: "Since 2020, returns after readings like this were above average.",
+} as const;
 
 /** Up vs down 4% burst counts per session, as mirrored bars around a baseline. */
 function BurstBars({ days }: { days: BurstMonitorData["days"] }) {
@@ -43,6 +51,14 @@ export function BurstMonitor({ data }: { data: BurstMonitorData | null }) {
           <div className={`mt-0.5 text-lg font-semibold ${regime ? REGIME_TONE[regime.state] : ""}`}>
             {regime?.label ?? "Building history"}
           </div>
+          {regime && (
+            <p className="text-xs text-muted">
+              {REGIME_NOTE[regime.state]}{" "}
+              <Link href="/studies" className="hover:text-primary hover:underline">
+                Track record
+              </Link>
+            </p>
+          )}
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-data text-[12px] tabular-nums text-secondary">
             <span>
               Today <span className="text-up">{today.up}</span> / <span className="text-down">{today.down}</span>

@@ -68,6 +68,7 @@ from app.api.v1.schemas import (
     StockTimelineResponse,
     ShariahSymbolsResponse,
     SignalHistoryResponse,
+    ComboStudyResponse,
     SignalStudiesResponse,
     RsLinePointSchema,
     PriceHistoryResponse,
@@ -1605,6 +1606,20 @@ async def get_signal_studies(
     from app.application.services.signal_study_service import SignalStudyService
 
     return SignalStudiesResponse(**await SignalStudyService(session).get(years=years))
+
+
+@router.get("/analytics/combo-study", response_model=ComboStudyResponse)
+async def get_combo_study(session=Depends(get_db_session)) -> ComboStudyResponse:
+    from sqlalchemy import text as sql_text
+
+    row = (
+        await session.execute(
+            sql_text("SELECT payload, computed_at FROM study_cache WHERE key = 'combo_study'")
+        )
+    ).first()
+    if row is None:
+        return ComboStudyResponse()
+    return ComboStudyResponse(computed_at=row.computed_at, **row.payload)
 
 
 @router.get("/shariah/symbols", response_model=ShariahSymbolsResponse)

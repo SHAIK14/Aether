@@ -43,17 +43,15 @@ class Study:
 STUDIES: tuple[Study, ...] = (
     Study(
         "early_leaders",
-        "Early Leaders",
+        "Early Leaders (retired preset)",
         "RS up 10+ in a month, 1-month RS ≥ 80, above the 50-day, ≤ 4 ATR extended",
         f"rs_chg_1m >= 10 AND rs_1m >= 80 AND {_flag('above50')} AND ext_atr_x10 <= 40",
-        "preset:early-leaders",
     ),
     Study(
         "fuel_left",
-        "Repeat Movers · Fuel Left",
+        "Repeat Movers · Fuel Left (retired preset)",
         "2+ burst days in 3 months, Stage-2 stack, RS ≥ 80, ≤ 4 ATR extended",
         f"bursts_3m >= 2 AND {_flag('trend_stack')} AND rs >= 80 AND ext_atr_x10 <= 40",
-        "preset:fuel-left",
     ),
     Study("rs_90", "RS crosses 90", "RS rating moves to 90 or higher", "rs >= 90"),
     Study(

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { SegmentedControl } from "@/components/ui/primitives";
-import { api, type SignalStudies, type StudyRow } from "@/lib/api";
+import { api, type ComboPeriod, type ComboRow, type ComboStudy, type SignalStudies, type StudyRow } from "@/lib/api";
 import { changeClass, fmtDateShort } from "@/lib/format";
 
 const PERIODS = [
@@ -35,6 +35,93 @@ function edge(row: StudyRow, base: StudyRow | null, sessions: number) {
   return <span className={`font-semibold ${changeClass(d)}`}>{`${d > 0 ? "+" : ""}${d.toFixed(1)}`}</span>;
 }
 
+const VERDICT = {
+  holds: { label: "Holds", tone: "up" },
+  mixed: { label: "Mixed", tone: "neutral" },
+  fails: { label: "Fails", tone: "down" },
+} as const;
+
+function pts(v: number | undefined) {
+  if (v == null) return "—";
+  return <span className={changeClass(v)}>{`${v > 0 ? "+" : ""}${v.toFixed(1)}`}</span>;
+}
+
+function burstOdds(p: ComboPeriod) {
+  if (p.burst_next10 == null || p.base_burst_next10 == null) return "—";
+  return (
+    <span title={`A 4% burst followed within 10 sessions ${p.burst_next10}% of the time; any liquid stock: ${p.base_burst_next10}%`}>
+      <span className={changeClass(p.burst_next10 - p.base_burst_next10)}>{p.burst_next10.toFixed(0)}%</span>
+      <span className="text-muted"> / {p.base_burst_next10.toFixed(0)}%</span>
+    </span>
+  );
+}
+
+/** Setups split by context: the same signal, measured where it worked and where it did not. */
+function Combinations({ data }: { data: ComboStudy }) {
+  const sections = [...new Set(data.combos.map((c) => c.section))];
+  const year = (iso: string | null) => (iso ? iso.slice(0, 4) : "");
+  return (
+    <div className="mt-6">
+      <h2 className="text-sm font-semibold text-primary">Combinations</h2>
+      <p className="text-xs text-muted">
+        Edge in percentage points over the average liquid stock · {data.rows_total.toLocaleString("en-IN")} stock-days ·{" "}
+        {year(data.start)}–{year(data.split)} against {year(data.split)}–{year(data.asof)}
+      </p>
+      <section className="mt-2 overflow-hidden ui-surface">
+        <div className="overflow-x-auto">
+          <table className="desk-table">
+            <thead>
+              <tr>
+                <th>Setup</th>
+                <th className="num">Days</th>
+                <th className="num">Edge 20d</th>
+                <th className="num">Edge 60d</th>
+                <th className="num" title="Edge at 60 sessions in the first half of the history">60d · early</th>
+                <th className="num" title="Edge at 60 sessions in the second half of the history">60d · late</th>
+                <th className="num">Win 20d</th>
+                <th className="num" title="Chance of a 4% burst in the next 10 sessions, against any liquid stock">Burst ≤ 10d</th>
+                <th>Both halves</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sections.flatMap((section) => [
+                <tr key={section}>
+                  <td colSpan={9} className="!bg-transparent !pt-4 text-xs font-semibold text-secondary">
+                    {section}
+                  </td>
+                </tr>,
+                ...data.combos
+                  .filter((c: ComboRow) => c.section === section)
+                  .map((c: ComboRow) => (
+                    <tr key={c.key}>
+                      <td>
+                        <div className="font-medium text-primary">{c.label}</div>
+                        {c.rule && <div className="text-xs text-muted">{c.rule}</div>}
+                      </td>
+                      <td className="num">{c.all.n.toLocaleString("en-IN")}</td>
+                      <td className="num font-semibold">{pts(c.all.edge20)}</td>
+                      <td className="num font-semibold">{pts(c.all.edge60)}</td>
+                      <td className="num">{pts(c.A.edge60)}</td>
+                      <td className="num">{pts(c.B.edge60)}</td>
+                      <td className="num">{c.all.win20 != null ? `${c.all.win20.toFixed(0)}%` : "—"}</td>
+                      <td className="num">{burstOdds(c.all)}</td>
+                      <td>
+                        <span className="ui-badge" data-tone={VERDICT[c.verdict].tone}>
+                          {VERDICT[c.verdict].label}
+                        </span>
+                      </td>
+                    </tr>
+                  )),
+              ])}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p className="mt-2 max-w-4xl text-xs text-muted">{data.methodology}</p>
+    </div>
+  );
+}
+
 export default function StudiesPage() {
   const [years, setYears] = useState<number>(3);
   const [data, setData] = useState<SignalStudies | null>(null);
@@ -54,6 +141,11 @@ export default function StudiesPage() {
       live = false;
     };
   }, [years]);
+
+  const [combos, setCombos] = useState<ComboStudy | null>(null);
+  useEffect(() => {
+    api.comboStudy().then(setCombos).catch(() => setCombos(null));
+  }, []);
 
   const base = data?.baseline ?? null;
 
@@ -162,6 +254,7 @@ export default function StudiesPage() {
           <p className="mt-2 max-w-4xl text-xs text-muted">{data.methodology}</p>
         </>
       )}
+      {combos && combos.combos.length > 0 && <Combinations data={combos} />}
     </AppShell>
   );
 }

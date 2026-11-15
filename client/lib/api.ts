@@ -599,6 +599,7 @@ export const api = {
     ),
 
   stock: (symbol: string) => fetchApi<StockDossier>(`/api/v1/stocks/${encodeURIComponent(symbol)}`),
+  comboStudy: () => fetchApi<ComboStudy>("/api/v1/analytics/combo-study"),
   signalStudies: (years = 3) =>
     fetchApi<SignalStudies>(withParams("/api/v1/analytics/signal-studies", { years: String(years) })),
   stockSignalHistory: (symbol: string, sessions = 252) =>
@@ -1207,6 +1208,7 @@ export type ScanHit = {
   fuel_state?: FuelState | null;
   shariah_tasis?: ShariahStatus | null;
   shariah_aaoifi?: ShariahStatus | null;
+  group_hot_pct?: string | null;
   conviction_5d?: string | null;
   conviction_22d?: string | null;
   conviction_accel?: boolean;
@@ -1632,4 +1634,39 @@ export type SignalStudies = {
   studies: StudyRow[];
   methodology: string;
   seconds: number;
+};
+
+export type ComboPeriod = {
+  n: number;
+  edge5?: number;
+  edge20?: number;
+  edge60?: number;
+  avg20?: number;
+  med20?: number;
+  win20?: number;
+  burst_next10?: number;
+  base_burst_next10?: number;
+  mfe5?: number;
+  mae5?: number;
+};
+
+export type ComboRow = {
+  key: string;
+  section: string;
+  label: string;
+  rule: string;
+  verdict: "holds" | "fails" | "mixed";
+  all: ComboPeriod;
+  A: ComboPeriod;
+  B: ComboPeriod;
+};
+
+export type ComboStudy = {
+  computed_at: string | null;
+  asof: string | null;
+  start: string | null;
+  split: string | null;
+  rows_total: number;
+  combos: ComboRow[];
+  methodology: string;
 };

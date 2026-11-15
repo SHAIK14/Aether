@@ -103,6 +103,7 @@ export const SCAN_COLUMNS: ScanColumn[] = [
       return <span className={STATUS_TONE[code]}>{STATUS_LABEL[code]}</span>;
     },
   },
+  { key: "groupHot", label: "Group movers", group: "Price & momentum", num: true, sortKey: "groupHot", default: false, agg: "median", cell: (r) => (r.group_hot_pct == null || r.group_hot_pct === "" ? "—" : `${parseFloat(r.group_hot_pct).toFixed(0)}%`) },
   { key: "ext", label: "Ext ATR", group: "Price & momentum", num: true, sortKey: "ext", default: false, agg: "median", cell: (r) => fx(r.ext_atr, 1) },
   { key: "rs1m", label: "RS 1M", group: "Price & momentum", num: true, sortKey: "rs1m", default: false, agg: "median", cell: (r) => r.rs_1m ?? "—" },
   {
@@ -199,7 +200,7 @@ export function aggregate(col: ScanColumn, rows: ScanHit[]): string {
       roe: r.roe, roce: r.roce, chg: r.change_pct, w: r.chg_1w, m: r.chg_1m, m3: r.chg_3m,
       m6: r.chg_6m, sales: r.sales_yoy, pat: r.pat_yoy,
       conv22: r.conviction_22d, conv5: r.conviction_5d,
-      ext: r.ext_atr, rs1m: r.rs_1m, rsChg: r.rs_chg_1m, bursts: r.bursts_3m, downCap: r.down_capture,
+      groupHot: r.group_hot_pct, ext: r.ext_atr, rs1m: r.rs_1m, rsChg: r.rs_chg_1m, bursts: r.bursts_3m, downCap: r.down_capture,
     };
     const v = map[col.key];
     if (v == null || v === "") return null;

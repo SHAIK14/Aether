@@ -132,6 +132,7 @@ export const WIDGETS: Widget[] = [
   { kind: "min", cat: "Technicals", clause: "vs_sma150_max", label: "Extension above SMA150 ≤", hint: "(close/SMA150 − 1)×100 — caps how far price has already run, avoids chasing a Stage-3 blow-off", suggest: 25, unit: "%" },
   { kind: "flag", cat: "Technicals", clause: "vcp_ready", label: "VCP ready", hint: "Real contraction-count detector — ≥2 successive legs each tighter in range AND lighter in volume than the last, final leg <10% deep" },
   { kind: "min", cat: "Technicals", clause: "vcp_contractions_min", label: "VCP contractions ≥", hint: "Count of successive tightening legs detected (0 = none found)", suggest: 2 },
+  { kind: "min", cat: "Technicals", clause: "group_hot_min", label: "Group movers % ≥", hint: "Share of the stock's industry (mcap ≥ ₹500 Cr, 6+ members) with a 4% burst in the last 10 sessions. 30+ = a hot group — the most consistent add-on in the track record", suggest: 30, unit: "%", sort: "groupHot" },
   { kind: "min", cat: "Technicals", clause: "rs_1m_min", label: "1-month RS ≥", hint: "1–99 percentile of the 21-session return — short-term strength, moves before the 3–12 month RS does", suggest: 80, sort: "rs1m" },
   { kind: "min", cat: "Technicals", clause: "rs_chg_1m_min", label: "RS change (1M) ≥", hint: "RS today minus RS 21 sessions ago — names climbing the ranks", suggest: 10, sort: "rsChg" },
   { kind: "flag", cat: "Technicals", clause: "rs_line_high", label: "RS line at new high", hint: "Stock ÷ Nifty 500 at its highest in 252 sessions" },
