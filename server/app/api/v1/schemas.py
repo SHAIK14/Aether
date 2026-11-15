@@ -1085,6 +1085,10 @@ class BurstMoverSchema(BaseModel):
     title: str | None = None
     url: str | None = None
     catalyst_date: date | None = None
+    news_title: str | None = None
+    news_link: str | None = None
+    news_source: str | None = None
+    group_move: str | None = None
 
 
 class BurstMonitorResponse(BaseModel):

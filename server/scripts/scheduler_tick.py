@@ -21,6 +21,49 @@ from app.application.scheduler import DeskScheduler  # noqa: E402
 log = logging.getLogger("scheduler_tick")
 
 
+async def stale_reasons() -> list[str]:
+    """Reasons the data is behind. Any reason fails this run, which makes the
+    GitHub Actions job red and emails the repository owner the same day."""
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.config import settings
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    now = datetime.now(ist)
+    # The last session that should be fully loaded: today after 21:30 IST on a
+    # weekday, otherwise the previous weekday. (Exchange holidays can raise a
+    # false alarm; three calendar days of slack absorbs single holidays.)
+    expected = now.date() if now.weekday() < 5 and (now.hour, now.minute) >= (21, 30) else now.date() - timedelta(days=1)
+    while expected.weekday() >= 5:
+        expected -= timedelta(days=1)
+    engine = create_async_engine(settings.database_url)
+    try:
+        async with engine.connect() as conn:
+            prices = (await conn.execute(text("SELECT max(trading_date) FROM daily_prices"))).scalar()
+            metrics = (await conn.execute(text("SELECT max(asof_date) FROM daily_metrics"))).scalar()
+            filings = (
+                await conn.execute(
+                    text(
+                        "SELECT max(finished_at) FROM sync_runs "
+                        "WHERE job_type = 'nse_results' AND status = 'success'"
+                    )
+                )
+            ).scalar()
+    finally:
+        await engine.dispose()
+    out: list[str] = []
+    if prices is None or (expected - prices).days > 3:
+        out.append(f"prices last loaded for {prices}, expected {expected}")
+    if prices is not None and metrics is not None and metrics < prices:
+        out.append(f"metrics are for {metrics} but prices go to {prices}")
+    if filings is None or now - filings.astimezone(ist) > timedelta(days=4):
+        out.append(f"filings poll last succeeded {filings}")
+    return out
+
+
 async def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     before = asyncio.all_tasks()
@@ -34,7 +77,10 @@ async def main() -> int:
     failed = [(t.get_name(), r) for t, r in zip(jobs, results) if isinstance(r, BaseException)]
     for name, err in failed:
         log.error("%s failed: %r", name, err)
-    return 1 if failed else 0
+    stale = await stale_reasons()
+    for reason in stale:
+        log.error("STALE: %s", reason)
+    return 1 if failed or stale else 0
 
 
 if __name__ == "__main__":

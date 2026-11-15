@@ -30,6 +30,7 @@ class SyncJobType(StrEnum):
     BSE_RESULTS = "bse_results"
     STOCK_EVENTS = "stock_events"
     NSE_CATALYSTS = "nse_catalysts"
+    NEWS = "news"
 
 
 class SyncJobStatus(StrEnum):

@@ -1205,6 +1205,7 @@ _ALL_JOB_LABELS = (
     ("bse_results", "BSE Results"),
     ("stock_events", "Stock events"),
     ("nse_catalysts", "NSE catalysts"),
+    ("news", "News headlines"),
     ("nse_indices", "NSE Indices"),
     ("nse_deals", "Bulk/Block Deals"),
     ("nse_docs", "Corp Documents"),

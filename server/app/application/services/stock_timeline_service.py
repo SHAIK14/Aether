@@ -45,6 +45,17 @@ _SQL = text(
     WHERE symbol_id = :sid AND event_date >= :start
     GROUP BY 1, 2
     UNION ALL
+    -- Publisher headlines that name this company (news.py); two a day at most.
+    SELECT d, 'news', NULL, title, link FROM (
+        SELECT (n.published_at AT TIME ZONE 'Asia/Kolkata')::date AS d, n.title, n.link,
+               row_number() OVER (
+                   PARTITION BY (n.published_at AT TIME ZONE 'Asia/Kolkata')::date
+                   ORDER BY n.published_at DESC
+               ) AS rn
+        FROM news n JOIN news_symbols x ON x.news_id = n.id
+        WHERE x.symbol_id = :sid AND n.published_at >= :start
+    ) t WHERE rn <= 2
+    UNION ALL
     SELECT (broadcast_at AT TIME ZONE 'Asia/Kolkata')::date, 'doc_' || kind, NULL,
            left(min(title), 160), min(nse_url)
     FROM corp_documents

@@ -561,6 +561,18 @@ class DeskScheduler:
                     except Exception:
                         log.exception("scheduler catalysts failed")
                     try:
+                        from app.application.services.news import NewsIngestService
+
+                        news = await NewsIngestService(
+                            session, SqlAlchemySyncRunRepository(session)
+                        ).ingest()
+                        log.info(
+                            "scheduler news fetched=%s new=%s matched=%s failed_feeds=%s",
+                            news.fetched, news.new, news.matched, ",".join(news.failed_feeds) or "-",
+                        )
+                    except Exception:
+                        log.exception("scheduler news failed")
+                    try:
                         from app.application.services.shp_ingest_service import ShpIngestService
 
                         shp = await ShpIngestService(

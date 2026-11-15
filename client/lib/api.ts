@@ -1596,6 +1596,10 @@ export type BurstMover = {
   title?: string | null;
   url?: string | null;
   catalyst_date?: string | null;
+  news_title?: string | null;
+  news_link?: string | null;
+  news_source?: string | null;
+  group_move?: string | null;
 };
 
 export type BurstMonitor = {

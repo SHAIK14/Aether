@@ -11,6 +11,8 @@ from __future__ import annotations
 from datetime import date
 
 from sqlalchemy import text
+
+from app.application.services.news import SOURCE_LABEL
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # Ignore industries too small for a cluster to mean anything.
@@ -80,7 +82,9 @@ _INDUSTRIES = text(
 # 5 calendar days, if any -- "what moved and why".
 _MOVERS = text(
     """
-    SELECT s.symbol, m.industry, e.value AS pct, c.tag, c.title, c.url, c.event_date
+    SELECT s.symbol, m.industry, e.value AS pct, c.tag, c.title, c.url, c.event_date,
+           n.title AS news_title, n.link AS news_link, n.source AS news_source,
+           g.movers AS group_movers, g.members AS group_members
     FROM stock_events e
     JOIN symbols s ON s.id = e.symbol_id AND s.is_active
     JOIN symbol_meta m ON m.symbol_id = e.symbol_id
@@ -92,8 +96,24 @@ _MOVERS = text(
         ORDER BY (c.tag = 'press'), c.event_date DESC, c.event_at DESC
         LIMIT 1
     ) c ON TRUE
+    LEFT JOIN LATERAL (
+        SELECT n.title, n.link, n.source FROM news n
+        JOIN news_symbols x ON x.news_id = n.id
+        WHERE x.symbol_id = e.symbol_id
+          AND n.published_at >= e.event_date - 3 AND n.published_at < e.event_date + 2
+        ORDER BY n.published_at DESC LIMIT 1
+    ) n ON TRUE
+    LEFT JOIN LATERAL (
+        -- How many of the stock's industry also burst today.
+        SELECT count(*) FILTER (WHERE e2.symbol_id IS NOT NULL) AS movers, count(*) AS members
+        FROM symbol_meta m2
+        JOIN symbols s2 ON s2.id = m2.symbol_id AND s2.is_active
+        LEFT JOIN stock_events e2
+          ON e2.symbol_id = m2.symbol_id AND e2.kind = 'burst_up' AND e2.event_date = e.event_date
+        WHERE m2.industry = m.industry AND m2.market_cap_cr >= :min_mcap
+    ) g ON TRUE
     WHERE e.kind = 'burst_up' AND e.event_date = :asof AND m.market_cap_cr >= :min_mcap
-    ORDER BY (c.tag IS NULL), e.value DESC
+    ORDER BY (c.tag IS NULL AND n.title IS NULL), e.value DESC
     LIMIT :limit
     """
 )
@@ -140,6 +160,15 @@ class BurstMonitorService:
                     "title": r.title,
                     "url": r.url,
                     "catalyst_date": r.event_date,
+                    "news_title": r.news_title,
+                    "news_link": r.news_link,
+                    "news_source": SOURCE_LABEL.get(r.news_source or "", r.news_source),
+                    # A group move: 4+ of the industry, and at least a fifth of it, burst today.
+                    "group_move": (
+                        f"{r.group_movers} of {r.group_members} in {r.industry} moved today"
+                        if r.group_movers and r.group_movers >= 4 and r.group_movers * 5 >= r.group_members
+                        else None
+                    ),
                 }
                 for r in (
                     await self._session.execute(
