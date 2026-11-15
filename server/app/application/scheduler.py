@@ -276,6 +276,13 @@ class DeskScheduler:
                         metrics.symbols_scored,
                     )
                     try:
+                        from app.application.services.signal_history import append_from_metrics
+
+                        kept = await append_from_metrics(session, metrics.asof_date)
+                        log.info("scheduler signal-history rows=%s", kept)
+                    except Exception:
+                        log.exception("scheduler signal-history failed")
+                    try:
                         from app.application.services.stock_events_service import StockEventsService
 
                         events = await StockEventsService(session, sync).rebuild(from_date, target)

@@ -119,6 +119,16 @@ export default function ScanPage() {
     setName(wantInd || wantSec || scan?.name || "All stocks");
     setActiveId(wantInd || wantSec ? null : scan?.id ?? null);
     setSnap(fp(wantInd || wantSec || scan?.name || "All stocks", g));
+    // Deep-link from Track record: /scan?preset=preset:early-leaders.
+    const wantPreset = PRESETS.find((x) => x.id === new URLSearchParams(window.location.search).get("preset"));
+    if (wantPreset) {
+      const pg = hydrate(wantPreset.groups());
+      setGroups(pg);
+      setFocus(pg[0]?.id ?? "");
+      setName(wantPreset.name);
+      setActiveId(null);
+      setSnap("");
+    }
     refreshList();
     setColPrefsState(loadColPrefs());
     setHydrated(true);

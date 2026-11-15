@@ -985,6 +985,45 @@ class ShariahSymbolsResponse(BaseModel):
     methodology: str
 
 
+class SignalPointSchema(BaseModel):
+    d: date
+    rs: int
+    rs_1m: int | None = None
+
+
+class SignalHistoryResponse(BaseModel):
+    symbol: str
+    points: list[SignalPointSchema]
+
+
+class StudyStatSchema(BaseModel):
+    sessions: int
+    n: int
+    median: float | None = None
+    mean: float | None = None
+    win_pct: float | None = None
+
+
+class StudyRowSchema(BaseModel):
+    key: str | None = None
+    label: str | None = None
+    rule: str | None = None
+    preset: str | None = None
+    entries: int
+    stats: list[StudyStatSchema]
+
+
+class SignalStudiesResponse(BaseModel):
+    asof: date | None = None
+    start: date | None = None
+    years: int
+    horizons: list[int]
+    baseline: StudyRowSchema | None = None
+    studies: list[StudyRowSchema]
+    methodology: str
+    seconds: float
+
+
 class TimelineEventSchema(BaseModel):
     date: date
     kind: str

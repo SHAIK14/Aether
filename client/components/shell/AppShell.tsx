@@ -47,6 +47,7 @@ const FLOWS: NavItem[] = [
 
 const SCREENER: NavItem[] = [
   { href: "/scan", label: "Scan", blurb: "Filter the universe · our clauses", icon: <Gl><path d="M2 3h12l-4.5 5.5V13L6.5 11V8.5L2 3z" /></Gl> },
+  { href: "/studies", label: "Track record", blurb: "What happened after each signal fired", icon: <Gl><path d="M2 13h12M4 13V8M8 13V3M12 13V6" /></Gl> },
 ];
 
 function pathOn(pathname: string, href: string) {

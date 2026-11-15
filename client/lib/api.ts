@@ -599,6 +599,12 @@ export const api = {
     ),
 
   stock: (symbol: string) => fetchApi<StockDossier>(`/api/v1/stocks/${encodeURIComponent(symbol)}`),
+  signalStudies: (years = 3) =>
+    fetchApi<SignalStudies>(withParams("/api/v1/analytics/signal-studies", { years: String(years) })),
+  stockSignalHistory: (symbol: string, sessions = 252) =>
+    fetchApi<SignalHistory>(
+      withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/signal-history`, { sessions: String(sessions) })
+    ),
   shariahSymbols: () => fetchApi<ShariahSymbols>("/api/v1/shariah/symbols"),
   stockTimeline: (symbol: string, days = 365) =>
     fetchApi<StockTimeline>(
@@ -1597,3 +1603,33 @@ export type ShariahScreen = {
 
 /** symbol -> two letters (TASIS, AAOIFI): c compliant, n non-compliant, d doubtful. */
 export type ShariahSymbols = { count: number; symbols: Record<string, string>; methodology: string };
+
+export type SignalHistory = { symbol: string; points: { d: string; rs: number; rs_1m: number | null }[] };
+
+export type StudyStat = {
+  sessions: number;
+  n: number;
+  median: number | null;
+  mean: number | null;
+  win_pct: number | null;
+};
+
+export type StudyRow = {
+  key?: string | null;
+  label?: string | null;
+  rule?: string | null;
+  preset?: string | null;
+  entries: number;
+  stats: StudyStat[];
+};
+
+export type SignalStudies = {
+  asof: string | null;
+  start: string | null;
+  years: number;
+  horizons: number[];
+  baseline: StudyRow | null;
+  studies: StudyRow[];
+  methodology: string;
+  seconds: number;
+};

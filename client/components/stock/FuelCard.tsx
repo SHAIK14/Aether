@@ -69,7 +69,40 @@ function num(v: string | null | undefined, digits: number, suffix = ""): string 
   return Number.isFinite(n) ? `${n.toFixed(digits)}${suffix}` : "—";
 }
 
+/** RS rating over the last year, 1–99 on a fixed scale with the 80 line marked. */
+function RsTrend({ points }: { points: { d: string; rs: number }[] }) {
+  if (points.length < 20) return null;
+  const w = 240;
+  const h = 44;
+  const x = (i: number) => (i / (points.length - 1)) * w;
+  const y = (rs: number) => h - (rs / 99) * h;
+  const path = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.rs).toFixed(1)}`).join("");
+  const first = points[0];
+  const last = points[points.length - 1];
+  return (
+    <div className="mt-3">
+      <div className="flex items-baseline justify-between text-xs text-muted">
+        <span>RS rating · 12 months</span>
+        <span className="font-data tabular-nums">
+          {first.rs} → <span className="font-semibold text-primary">{last.rs}</span>
+        </span>
+      </div>
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        preserveAspectRatio="none"
+        className="mt-1 h-11 w-full"
+        role="img"
+        aria-label={`RS rating moved from ${first.rs} to ${last.rs} over the last year`}
+      >
+        <line x1="0" x2={w} y1={y(80)} y2={y(80)} stroke="var(--border)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+        <path d={path} fill="none" stroke="var(--series-rs)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+    </div>
+  );
+}
+
 export function FuelCard({ symbol, fuel }: { symbol: string; fuel: FuelRead | null | undefined }) {
+  const [rsPoints, setRsPoints] = useState<{ d: string; rs: number }[]>([]);
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [showAll, setShowAll] = useState(false);
 
@@ -77,6 +110,11 @@ export function FuelCard({ symbol, fuel }: { symbol: string; fuel: FuelRead | nu
     let live = true;
     setEvents([]);
     setShowAll(false);
+    setRsPoints([]);
+    api
+      .stockSignalHistory(symbol, 252)
+      .then((r) => live && setRsPoints(r?.points ?? []))
+      .catch(() => {});
     api
       .stockTimeline(symbol, 365)
       .then((r) => live && setEvents(r?.events ?? []))
@@ -128,6 +166,7 @@ export function FuelCard({ symbol, fuel }: { symbol: string; fuel: FuelRead | nu
                 title="Average return ÷ average Nifty 500 return on index down-days over 6 months. Under 1 falls less than the market"
               />
             </div>
+            <RsTrend points={rsPoints} />
           </div>
         )}
         <div className="min-w-0">

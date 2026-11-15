@@ -67,6 +67,8 @@ from app.api.v1.schemas import (
     BurstMonitorResponse,
     StockTimelineResponse,
     ShariahSymbolsResponse,
+    SignalHistoryResponse,
+    SignalStudiesResponse,
     RsLinePointSchema,
     PriceHistoryResponse,
     PricePointSchema,
@@ -1566,6 +1568,43 @@ async def get_stock_timeline(
         raise HTTPException(status_code=404, detail=f"{symbol.upper()} not in NSE universe")
     events = await StockTimelineService(session).get(row.id, row.symbol, days=days)
     return StockTimelineResponse(symbol=row.symbol, days=days, events=events)
+
+
+@router.get("/stocks/{symbol}/signal-history", response_model=SignalHistoryResponse)
+async def get_stock_signal_history(
+    symbol: str,
+    sessions: int = Query(252, ge=20, le=2000),
+    session=Depends(get_db_session),
+) -> SignalHistoryResponse:
+    from sqlalchemy import text as sql_text
+
+    from app.infrastructure.persistence.repositories import SqlAlchemySymbolRepository
+
+    row = await SqlAlchemySymbolRepository(session).get_by_symbol(symbol)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"{symbol.upper()} not in NSE universe")
+    points = (
+        await session.execute(
+            sql_text(
+                "SELECT d, rs, rs_1m FROM (SELECT d, rs, rs_1m FROM signal_history "
+                "WHERE symbol_id = :sid ORDER BY d DESC LIMIT :n) t ORDER BY d"
+            ),
+            {"sid": row.id, "n": sessions},
+        )
+    ).all()
+    return SignalHistoryResponse(
+        symbol=row.symbol, points=[{"d": p.d, "rs": p.rs, "rs_1m": p.rs_1m} for p in points]
+    )
+
+
+@router.get("/analytics/signal-studies", response_model=SignalStudiesResponse)
+async def get_signal_studies(
+    years: int = Query(3, ge=1, le=7),
+    session=Depends(get_db_session),
+) -> SignalStudiesResponse:
+    from app.application.services.signal_study_service import SignalStudyService
+
+    return SignalStudiesResponse(**await SignalStudyService(session).get(years=years))
 
 
 @router.get("/shariah/symbols", response_model=ShariahSymbolsResponse)
