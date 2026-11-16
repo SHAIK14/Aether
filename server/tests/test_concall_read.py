@@ -54,3 +54,16 @@ def test_remaining_analyst_and_header_leaks():
     assert clean("capex is in the range Hi-Tech Pipes Limited November 06, 2026 of around INR150 crores") == (
         "capex is in the range of around INR150 crores"
     )
+
+
+def test_order_book_is_the_total_not_a_part():
+    call = FILLER + (
+        "Our international order book stood at INR 927 crores as of September 30, 2026. "
+        "Including these orders, our overall order book visibility stands at approximately INR 2,698 crores. "
+    )
+    assert read_transcript(call)["order_book_cr"] == 2698.0
+
+
+def test_header_spanning_lines_is_removed():
+    raw = "Data Patterns (India) Limited\nNovember 09, 2026\n: Revenue from operations stood at INR133 crores."
+    assert "Limited" not in clean(raw)

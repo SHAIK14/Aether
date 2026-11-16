@@ -60,8 +60,10 @@ _ORDER_BOOK = re.compile(r"order ?book|order backlog|orders? in hand", re.I)
 
 
 def clean(text: str | None) -> str:
-    t = _FURNITURE.sub(" ", text or "")
-    return re.sub(r"\s+", " ", t).replace(" ,", ",").replace(" .", ".").strip()
+    # Collapse line breaks first: page headers span lines in the raw text.
+    t = re.sub(r"\s+", " ", text or "")
+    t = _FURNITURE.sub(" ", t)
+    return re.sub(r"\s+", " ", t).replace(" ,", ",").replace(" .", ".").replace(" :", ":").strip()
 
 
 def sentences(text: str) -> list[str]:
@@ -96,8 +98,11 @@ def read_transcript(raw: str | None) -> dict:
             if pattern.search(s):
                 picked[key].append((_score(s), -pos, s))
                 break
-        if order_book is None and _ORDER_BOOK.search(s) and not re.search(r"inflow|pipeline", s, re.I):
-            order_book = order_value_cr(s)
+        # Calls quote parts of the book too (exports, one segment); the total is the largest.
+        if _ORDER_BOOK.search(s) and not re.search(r"inflow|pipeline|opportunit|target", s, re.I):
+            value = order_value_cr(s)
+            if value is not None and (order_book is None or value > order_book):
+                order_book = value
     highlights: list[dict] = []
     for key, label, _ in TOPICS:
         best = sorted(picked[key], reverse=True)[:PER_TOPIC]
