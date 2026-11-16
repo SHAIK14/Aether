@@ -612,6 +612,7 @@ export const api = {
       withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/timeline`, { days: String(days) })
     ),
   shortlist: () => fetchApi<Shortlist>("/api/v1/analytics/shortlist"),
+  dataHealth: () => fetchApi<DataHealth>("/api/v1/meta/data-health"),
   burstMonitor: (opts?: { sessions?: number; minMcapCr?: number; limit?: number }) =>
     fetchApi<BurstMonitor>(
       withParams("/api/v1/analytics/burst-monitor", {
@@ -1768,3 +1769,7 @@ export type Shortlist = {
   late: ShortlistRow[];
   how: string;
 };
+
+/** What each data source last produced (server: data_health.py). problems = sources that went quiet. */
+export type DataHealthCheck = { key: string; label: string; ok: boolean; latest: string | number | null; message: string };
+export type DataHealth = { ok: boolean; checked_at: string; problems: DataHealthCheck[]; checks: DataHealthCheck[] };

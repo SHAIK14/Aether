@@ -14,6 +14,7 @@ import {
   api,
   type BurstMonitor as BurstMonitorData,
   type Shortlist as ShortlistData,
+  type DataHealth,
   type DealRow,
   type EarningsEvent,
   type FiiDay,
@@ -65,6 +66,7 @@ export default function DashboardPage() {
   const [internals, setInternals] = useState<InternalsResponse | null>(null);
   const [bursts, setBursts] = useState<BurstMonitorData | null>(null);
   const [shortlist, setShortlist] = useState<ShortlistData | null>(null);
+  const [health, setHealth] = useState<DataHealth | null>(null);
   const [asof, setAsof] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +128,7 @@ export default function DashboardPage() {
       }).catch(() => {}),
       api.burstMonitor({ sessions: 30 }).then(setBursts).catch(() => setBursts(null)),
       api.shortlist().then(setShortlist).catch(() => setShortlist(null)),
+      api.dataHealth().then(setHealth).catch(() => setHealth(null)),
       api.internals({ universe: "nifty500", sessions: 63 }).then((r) => {
         setInternals(r);
       }).catch(() => setInternals(null)),
@@ -187,6 +190,21 @@ export default function DashboardPage() {
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           {earnNear.length === 0 && nextLater && (
             <p className="font-data text-xs text-muted">Next filings {fmtDateShort(nextLater.broadcast_date)}</p>
+          )}
+
+          {health && health.problems.length > 0 && (
+            <section className="ui-surface shrink-0 border-l-2 border-down px-3 py-2 text-[12px]" role="alert">
+              <h2 className="font-semibold text-down">
+                Data problem: {health.problems.length} source{health.problems.length > 1 ? "s" : ""} went quiet
+              </h2>
+              <ul className="mt-1 space-y-0.5 text-secondary">
+                {health.problems.map((p) => (
+                  <li key={p.key}>
+                    <span className="font-medium text-primary">{p.label}</span>: {p.message}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
 
           <BurstMonitor data={shownBursts} />

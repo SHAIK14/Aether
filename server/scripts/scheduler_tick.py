@@ -22,66 +22,20 @@ log = logging.getLogger("scheduler_tick")
 
 
 async def stale_reasons() -> list[str]:
-    """Reasons the data is behind. Any reason fails this run, which makes the
-    GitHub Actions job red and emails the repository owner the same day."""
-    from datetime import datetime, timedelta, timezone
+    """Reasons the data is behind (data_health.py). Any reason fails this run,
+    which makes the GitHub Actions job red and emails the repository owner."""
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-    from sqlalchemy import text
-    from sqlalchemy.ext.asyncio import create_async_engine
-
+    from app.application.services.data_health import data_health
     from app.core.config import settings
 
-    ist = timezone(timedelta(hours=5, minutes=30))
-    now = datetime.now(ist)
-    # The last session that should be fully loaded: today after 21:30 IST on a
-    # weekday, otherwise the previous weekday. (Exchange holidays can raise a
-    # false alarm; three calendar days of slack absorbs single holidays.)
-    expected = now.date() if now.weekday() < 5 and (now.hour, now.minute) >= (21, 30) else now.date() - timedelta(days=1)
-    while expected.weekday() >= 5:
-        expected -= timedelta(days=1)
     engine = create_async_engine(settings.database_url)
     try:
-        async with engine.connect() as conn:
-            prices = (await conn.execute(text("SELECT max(trading_date) FROM daily_prices"))).scalar()
-            metrics = (await conn.execute(text("SELECT max(asof_date) FROM daily_metrics"))).scalar()
-            filings = (
-                await conn.execute(
-                    text(
-                        "SELECT max(finished_at) FROM sync_runs "
-                        "WHERE job_type = 'nse_results' AND status = 'success'"
-                    )
-                )
-            ).scalar()
-            # Results filed more than 10 days ago whose numbers never arrived.
-            unread = (
-                await conn.execute(
-                    text(
-                        """
-                        SELECT count(DISTINCT f.symbol) FROM nse_filings f
-                        JOIN symbols s ON s.symbol = f.symbol AND s.is_active
-                        WHERE f.broadcast_at BETWEEN now() - interval '45 days' AND now() - interval '10 days'
-                          AND f.period_end IS NOT NULL
-                          AND NOT EXISTS (
-                              SELECT 1 FROM fundamentals_period p
-                              WHERE p.symbol_id = s.id AND p.period_type = 'Q'
-                                AND p.period_end >= f.period_end AND p.sales_cr IS NOT NULL
-                          )
-                        """
-                    )
-                )
-            ).scalar()
+        async with async_sessionmaker(engine, class_=AsyncSession)() as session:
+            report = await data_health(session)
     finally:
         await engine.dispose()
-    out: list[str] = []
-    if unread and unread > 300:
-        out.append(f"{unread} companies filed results over 10 days ago but their numbers are not loaded")
-    if prices is None or (expected - prices).days > 3:
-        out.append(f"prices last loaded for {prices}, expected {expected}")
-    if prices is not None and metrics is not None and metrics < prices:
-        out.append(f"metrics are for {metrics} but prices go to {prices}")
-    if filings is None or now - filings.astimezone(ist) > timedelta(days=4):
-        out.append(f"filings poll last succeeded {filings}")
-    return out
+    return [f"{p['label']}: {p['message']}" for p in report["problems"]]
 
 
 async def main() -> int:

@@ -1164,6 +1164,14 @@ _JOB_LABELS = (
 )
 
 
+@router.get("/meta/data-health")
+async def get_data_health(session=Depends(get_db_session)) -> dict:
+    """What each data source last produced; problems = sources that went quiet."""
+    from app.application.services.data_health import data_health
+
+    return await data_health(session)
+
+
 @router.get("/meta/jobs", response_model=SyncJobsResponse)
 async def get_sync_jobs(
     service: MarketDataService = Depends(get_market_data_service),
