@@ -42,3 +42,15 @@ def test_cover_letter_is_thin():
     r = read_transcript("Please find enclosed the transcript of the earnings call held on 12 November 2026.")
     assert r == {"status": "thin", "highlights": [], "order_book_cr": None}
     assert read_transcript(None)["status"] == "thin"
+
+
+def test_remaining_analyst_and_header_leaks():
+    call = FILLER + (
+        "You earlier guided that we should reach around INR 900 crores of revenue this year in Africa. "
+        "Our capex this year is planned at about INR 150 crores for the new unit. "
+    )
+    texts = [h["text"] for h in read_transcript(call)["highlights"]]
+    assert texts == ["Our capex this year is planned at about INR 150 crores for the new unit."]
+    assert clean("capex is in the range Hi-Tech Pipes Limited November 06, 2026 of around INR150 crores") == (
+        "capex is in the range of around INR150 crores"
+    )
