@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { heatBg } from "@/lib/heat";
 import Link from "next/link";
 import { BurstMonitor } from "@/components/market/BurstMonitor";
+import { Shortlist } from "@/components/market/Shortlist";
 import { InternalsStrip } from "@/components/market/InternalsStrip";
 import { FlowArea, MoveBar, RotationScatter, TickNum } from "@/components/market/DeskViz";
 import { AppShell } from "@/components/shell/AppShell";
@@ -12,6 +13,7 @@ import { DeskLoader } from "@/components/ui/DeskLoader";
 import {
   api,
   type BurstMonitor as BurstMonitorData,
+  type Shortlist as ShortlistData,
   type DealRow,
   type EarningsEvent,
   type FiiDay,
@@ -62,6 +64,7 @@ export default function DashboardPage() {
   const [rotation, setRotation] = useState<SectorRotation[]>([]);
   const [internals, setInternals] = useState<InternalsResponse | null>(null);
   const [bursts, setBursts] = useState<BurstMonitorData | null>(null);
+  const [shortlist, setShortlist] = useState<ShortlistData | null>(null);
   const [asof, setAsof] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +125,7 @@ export default function DashboardPage() {
         setRotation(rot?.sectors ?? []);
       }).catch(() => {}),
       api.burstMonitor({ sessions: 30 }).then(setBursts).catch(() => setBursts(null)),
+      api.shortlist().then(setShortlist).catch(() => setShortlist(null)),
       api.internals({ universe: "nifty500", sessions: 63 }).then((r) => {
         setInternals(r);
       }).catch(() => setInternals(null)),
@@ -143,6 +147,17 @@ export default function DashboardPage() {
     [gainers, losers, shariah.settings, shariah.statuses],
   );
   const shownDeals = deals.filter((d) => shariah.allowed(d.symbol));
+  const shownShortlist = useMemo(
+    () =>
+      shortlist && {
+        ...shortlist,
+        ready: shortlist.ready.filter((r) => shariah.allowed(r.symbol)),
+        moving: shortlist.moving.filter((r) => shariah.allowed(r.symbol)),
+        late: shortlist.late.filter((r) => shariah.allowed(r.symbol)),
+      },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shortlist, shariah.settings, shariah.statuses],
+  );
   const shownBursts = useMemo(
     () =>
       bursts && {
@@ -175,6 +190,7 @@ export default function DashboardPage() {
           )}
 
           <BurstMonitor data={shownBursts} />
+          <Shortlist data={shownShortlist} />
 
           <div className="grid shrink-0 gap-2 lg:grid-cols-2">
             <div className="min-h-0 [&_section]:h-full">

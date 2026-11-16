@@ -1763,6 +1763,14 @@ async def get_peers(
     )
 
 
+@router.get("/analytics/shortlist")
+async def get_shortlist(session=Depends(get_db_session)) -> dict:
+    """The tested leader-near-high setup, ranked and split into ready / moving / late."""
+    from app.application.services.shortlist_service import ShortlistService
+
+    return await ShortlistService(session).get()
+
+
 @router.get("/scanner/taxonomy", response_model=ScanTaxonomyResponse)
 async def scanner_taxonomy(session=Depends(get_db_session)) -> ScanTaxonomyResponse:
     from app.application.services.scanner_service import ScannerService

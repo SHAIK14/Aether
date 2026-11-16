@@ -611,6 +611,7 @@ export const api = {
     fetchApi<StockTimeline>(
       withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/timeline`, { days: String(days) })
     ),
+  shortlist: () => fetchApi<Shortlist>("/api/v1/analytics/shortlist"),
   burstMonitor: (opts?: { sessions?: number; minMcapCr?: number; limit?: number }) =>
     fetchApi<BurstMonitor>(
       withParams("/api/v1/analytics/burst-monitor", {
@@ -1737,4 +1738,33 @@ export type Concall = {
   order_book_cr: number | null;
   order_book_years: number | null;
   highlights: { topic: string; label: string; text: string }[];
+};
+
+/** One name on today's shortlist (server: shortlist.py). score and why use tested signals only. */
+export type ShortlistRow = {
+  symbol: string;
+  name?: string | null;
+  industry?: string | null;
+  rs_rating?: number | null;
+  pct_from_52w?: string | null;
+  fuel_state?: string | null;
+  group_hot_pct?: string | null;
+  order_book_years?: string | null;
+  score: number;
+  why: string[];
+  catalyst_tag?: string | null;
+  catalyst_date?: string | null;
+  catalyst_title?: string | null;
+  catalyst_url?: string | null;
+  catalyst_note?: string | null;
+  next_results?: string | null;
+};
+
+export type Shortlist = {
+  asof: string | null;
+  matched: number;
+  ready: ShortlistRow[];
+  moving: ShortlistRow[];
+  late: ShortlistRow[];
+  how: string;
 };
