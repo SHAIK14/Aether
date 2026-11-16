@@ -15,6 +15,8 @@ from sqlalchemy import text
 from app.application.services.news import SOURCE_LABEL
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.services.catalyst_quality import order_note, results_growth, results_note
+
 # Ignore industries too small for a cluster to mean anything.
 MIN_INDUSTRY_MEMBERS = 6
 
@@ -83,19 +85,40 @@ _INDUSTRIES = text(
 _MOVERS = text(
     """
     SELECT s.symbol, m.industry, e.value AS pct, c.tag, c.title, c.url, c.event_date,
+           c.value_cr, ys.sales_cr AS yearly_sales, q.sales_cr AS q_sales, q.pat_cr AS q_pat,
+           ql.sales_cr AS ql_sales, ql.pat_cr AS ql_pat,
            n.title AS news_title, n.link AS news_link, n.source AS news_source,
            g.movers AS group_movers, g.members AS group_members
     FROM stock_events e
     JOIN symbols s ON s.id = e.symbol_id AND s.is_active
     JOIN symbol_meta m ON m.symbol_id = e.symbol_id
     LEFT JOIN LATERAL (
-        SELECT tag, title, url, event_date FROM catalysts c
+        SELECT tag, title, url, event_date, value_cr FROM catalysts c
         WHERE c.symbol_id = e.symbol_id
           AND c.event_date BETWEEN e.event_date - 5 AND e.event_date
           AND c.tag NOT IN ('management', 'stake', 'payout')
-        ORDER BY (c.tag = 'press'), c.event_date DESC, c.event_at DESC
+        ORDER BY (c.tag = 'press'), c.event_date DESC, c.value_cr DESC NULLS LAST, c.event_at DESC
         LIMIT 1
     ) c ON TRUE
+    -- Catalyst size: yearly sales for an order, the reported quarter and the
+    -- same quarter a year earlier for results.
+    LEFT JOIN LATERAL (
+        SELECT sales_cr FROM fundamentals_period f
+        WHERE f.symbol_id = e.symbol_id AND f.period_type = 'Y' AND f.sales_cr > 0
+        ORDER BY f.period_end DESC LIMIT 1
+    ) ys ON c.tag = 'order'
+    LEFT JOIN LATERAL (
+        SELECT period_end, sales_cr, pat_cr FROM fundamentals_period f
+        WHERE f.symbol_id = e.symbol_id AND f.period_type = 'Q'
+          AND f.period_end < c.event_date AND f.period_end >= c.event_date - 100
+        ORDER BY f.period_end DESC LIMIT 1
+    ) q ON c.tag = 'results'
+    LEFT JOIN LATERAL (
+        SELECT sales_cr, pat_cr FROM fundamentals_period f
+        WHERE f.symbol_id = e.symbol_id AND f.period_type = 'Q'
+          AND f.period_end BETWEEN q.period_end - 375 AND q.period_end - 355
+        ORDER BY f.period_end DESC LIMIT 1
+    ) ql ON q.period_end IS NOT NULL
     LEFT JOIN LATERAL (
         SELECT n.title, n.link, n.source FROM news n
         JOIN news_symbols x ON x.news_id = n.id
@@ -160,6 +183,7 @@ class BurstMonitorService:
                     "title": r.title,
                     "url": r.url,
                     "catalyst_date": r.event_date,
+                    "note": _note(r),
                     "news_title": r.news_title,
                     "news_link": r.news_link,
                     "news_source": SOURCE_LABEL.get(r.news_source or "", r.news_source),
@@ -193,6 +217,19 @@ class BurstMonitorService:
                 "last 10 sessions."
             ),
         }
+
+
+def _f(v) -> float | None:
+    return float(v) if v is not None else None
+
+
+def _note(r) -> str | None:
+    """Size of the catalyst behind a move, when the numbers exist."""
+    if r.tag == "order":
+        return order_note(_f(r.value_cr), _f(r.yearly_sales))
+    if r.tag == "results" and r.q_sales is not None and r.ql_sales is not None:
+        return results_note(results_growth(_f(r.q_sales), _f(r.ql_sales), _f(r.q_pat), _f(r.ql_pat)))
+    return None
 
 
 def _ratio(up: int, down: int) -> float:

@@ -26,6 +26,8 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
+from app.application.services.catalyst_quality import BIG_ORDER_PCT, SMALL_ORDER_PCT
+
 from app.application.services.fuel import (
     BURST_MAX_PCT,
     BURST_MIN_PCT,
@@ -114,6 +116,8 @@ def _attach_catalysts(df: pd.DataFrame, catalysts: pd.DataFrame | None) -> pd.Da
         df[f"c_{tag}"] = False
     df["c_any"] = False
     df["has_cov"] = False
+    for col in ("c_order_big", "c_order_mid", "c_order_small"):
+        df[col] = False
     if catalysts is None or catalysts.empty:
         return df
     df["_d"] = pd.to_datetime(df["d"])
@@ -134,6 +138,22 @@ def _attach_catalysts(df: pd.DataFrame, catalysts: pd.DataFrame | None) -> pd.Da
         )
         df[f"c_{tag}"] = hit["_e"].notna().values
     df["c_any"] = df[[f"c_{t}" for t in CATALYST_TAGS]].any(axis=1)
+    # Order wins split by size: the stated value as % of yearly sales.
+    if "order_pct" in cats.columns:
+        sized = cats.loc[(cats["tag"] == "order") & cats["order_pct"].notna()]
+        for col, part in (
+            ("c_order_big", sized.loc[sized["order_pct"] >= BIG_ORDER_PCT]),
+            ("c_order_mid", sized.loc[(sized["order_pct"] >= SMALL_ORDER_PCT) & (sized["order_pct"] < BIG_ORDER_PCT)]),
+            ("c_order_small", sized.loc[sized["order_pct"] < SMALL_ORDER_PCT]),
+        ):
+            ev = part[["symbol_id", "_e"]].drop_duplicates().sort_values("_e")
+            if ev.empty:
+                continue
+            hit = pd.merge_asof(
+                df[["symbol_id", "_d"]], ev, left_on="_d", right_on="_e", by="symbol_id",
+                tolerance=pd.Timedelta(days=CATALYST_WINDOW_DAYS),
+            )
+            df[col] = hit["_e"].notna().values
     return df.drop(columns="_d")
 
 
@@ -282,6 +302,10 @@ def _catalyst_rows(df: pd.DataFrame, burst: pd.Series, gap: pd.Series, hi_rs: pd
     return [
         ("why_results", why, "Burst or gap-up on results", "Results filed in the last 5 days", move & df["c_results"]),
         ("why_order", why, "Burst or gap-up on an order win", "Order or contract announced", move & df["c_order"]),
+        ("why_order_big", why, "Burst or gap-up on a large order", "Order worth 10%+ of the company's yearly sales", move & df["c_order_big"]),
+        ("why_order_mid", why, "Burst or gap-up on a mid-size order", "Order worth 2% to 10% of yearly sales", move & df["c_order_mid"]),
+        ("why_order_small", why, "Burst or gap-up on a small order", "Order worth under 2% of yearly sales", move & df["c_order_small"]),
+        ("why_order_big_any", why, "Large order, move or not", "The 5 days after an order worth 10%+ of yearly sales", cov & df["c_order_big"]),
         ("why_capex", why, "Burst or gap-up on expansion", "Capacity addition or new plant announced", move & df["c_capex"]),
         ("why_deal", why, "Burst or gap-up on a deal", "Acquisition, merger or stake announced", move & df["c_acquisition"]),
         ("why_fund", why, "Burst or gap-up on a fund raise", "QIP, preferential or rights issue announced", move & df["c_fund_raise"]),

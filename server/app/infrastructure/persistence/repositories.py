@@ -1362,6 +1362,27 @@ class SqlAlchemyNseFilingRepository:
         start = datetime.combine(since, datetime.min.time(), tzinfo=timezone(timedelta(hours=5, minutes=30)))
         return await self.symbols_since_ts(start)
 
+    async def symbols_missing_quarter(self, since: date, limit: int = 400) -> list[str]:
+        """Companies that filed results since `since` whose reported quarter has
+        no sales figure stored yet. Shrinks as the numbers arrive."""
+        result = await self._session.execute(
+            text(
+                """
+                SELECT f.symbol FROM nse_filings f
+                JOIN symbols s ON s.symbol = f.symbol AND s.is_active
+                WHERE f.broadcast_at >= :since AND f.period_end IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM fundamentals_period p
+                      WHERE p.symbol_id = s.id AND p.period_type = 'Q'
+                        AND p.period_end >= f.period_end AND p.sales_cr IS NOT NULL
+                  )
+                GROUP BY f.symbol ORDER BY max(f.broadcast_at) DESC LIMIT :limit
+                """
+            ),
+            {"since": since, "limit": limit},
+        )
+        return [row[0] for row in result.all()]
+
     async def symbols_since_ts(self, since: datetime) -> list[str]:
         """Minute-precision variant of `symbols_since` -- used by the BSE
         results job, which runs on the same ~15min cadence as NSE detection

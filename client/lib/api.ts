@@ -1210,6 +1210,7 @@ export type ScanHit = {
   shariah_tasis?: ShariahStatus | null;
   shariah_aaoifi?: ShariahStatus | null;
   group_hot_pct?: string | null;
+  order_pct?: string | null;
   conviction_5d?: string | null;
   conviction_22d?: string | null;
   conviction_accel?: boolean;
@@ -1554,6 +1555,8 @@ export type TimelineEvent = {
   value?: string | null;
   detail?: string | null;
   url?: string | null;
+  /** Size of the catalyst: order value against yearly sales, or the quarter's growth. */
+  note?: string | null;
 };
 
 export type StockTimeline = { symbol: string; days: number; events: TimelineEvent[] };
@@ -1596,6 +1599,7 @@ export type BurstMover = {
   title?: string | null;
   url?: string | null;
   catalyst_date?: string | null;
+  note?: string | null;
   news_title?: string | null;
   news_link?: string | null;
   news_source?: string | null;

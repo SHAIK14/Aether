@@ -839,6 +839,7 @@ class ScanHitSchema(BaseModel):
     shariah_tasis: str | None = None
     shariah_aaoifi: str | None = None
     group_hot_pct: Decimal | None = None
+    order_pct: Decimal | None = None
     conviction_5d: Decimal | None = None
     conviction_22d: Decimal | None = None
     conviction_accel: bool = False
@@ -1043,6 +1044,8 @@ class TimelineEventSchema(BaseModel):
     value: Decimal | None = None
     detail: str | None = None
     url: str | None = None
+    # Size of the catalyst: "₹619 Cr · 2.6% of yearly sales (medium)", "Sales +19%, profit +8% vs last year".
+    note: str | None = None
 
 
 class StockTimelineResponse(BaseModel):
@@ -1085,6 +1088,7 @@ class BurstMoverSchema(BaseModel):
     title: str | None = None
     url: str | None = None
     catalyst_date: date | None = None
+    note: str | None = None
     news_title: str | None = None
     news_link: str | None = None
     news_source: str | None = None

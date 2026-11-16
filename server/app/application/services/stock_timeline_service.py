@@ -11,6 +11,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.services.catalysts import catalyst_notes
+
 _SQL = text(
     """
     SELECT event_date AS d, kind, value, NULL::text AS detail, NULL::text AS url
@@ -38,7 +40,7 @@ _SQL = text(
     GROUP BY 1, 2
     UNION ALL
     -- Tagged NSE announcements: the reason behind a move (catalysts.py).
-    SELECT event_date, 'cat_' || tag, NULL,
+    SELECT event_date, 'cat_' || tag, sum(value_cr),
            left(min(title), 160) || CASE WHEN count(*) > 1 THEN ' (+' || count(*) - 1 || ' more)' ELSE '' END,
            min(url)
     FROM catalysts
@@ -85,13 +87,17 @@ class StockTimelineService:
                 "limit": limit,
             },
         )
-        return [
+        events = [
             {
                 "date": r.d,
                 "kind": r.kind,
                 "value": Decimal(str(r.value)) if r.value is not None else None,
                 "detail": r.detail,
                 "url": r.url,
+                "note": None,
             }
             for r in result.all()
         ]
+        # How big the catalyst is: order size against sales, the quarter's growth.
+        await catalyst_notes(self._session, symbol_id, events)
+        return events

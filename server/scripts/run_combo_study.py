@@ -53,8 +53,22 @@ async def main() -> None:
             )
         }
         catalysts = pd.DataFrame(
-            await raw.fetch("SELECT symbol_id, event_date, tag FROM catalysts"),
-            columns=["symbol_id", "event_date", "tag"],
+            await raw.fetch(
+                # order_pct: an order's stated value against the yearly sales
+                # reported nearest before it (nearest after, when none before).
+                """
+                SELECT c.symbol_id, c.event_date, c.tag,
+                       (c.value_cr * 100.0 / ys.sales_cr)::float8 AS order_pct
+                FROM catalysts c
+                LEFT JOIN LATERAL (
+                    SELECT sales_cr FROM fundamentals_period f
+                    WHERE f.symbol_id = c.symbol_id AND f.period_type = 'Y' AND f.sales_cr > 0
+                    ORDER BY (f.period_end <= c.event_date) DESC, abs(f.period_end - c.event_date)
+                    LIMIT 1
+                ) ys ON c.tag = 'order' AND c.value_cr IS NOT NULL
+                """
+            ),
+            columns=["symbol_id", "event_date", "tag", "order_pct"],
         )
         print(f"loaded in {time.time() - t0:.0f}s; building frame …", flush=True)
         result = run(build_frame(prices, signals, industry, catalysts))

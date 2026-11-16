@@ -135,6 +135,7 @@ CLAUSE_IDS = frozenset(
         "down_capture_max",
         "shariah",
         "group_hot_min",
+        "order_pct_min",
         "ma",
     }
 )
@@ -279,6 +280,7 @@ class ScanHit:
     shariah_tasis: str | None = None
     shariah_aaoifi: str | None = None
     group_hot_pct: Decimal | None = None
+    order_pct: Decimal | None = None
     conviction_5d: Decimal | None = None
     conviction_22d: Decimal | None = None
     conviction_accel: bool = False
@@ -646,6 +648,7 @@ class ScannerService:
                 conv, conv.c.sid == SymbolModel.id
             )
         group_hot = await self._group_hot(asof)
+        orders = await self._recent_orders(asof)
         out: list[tuple[UUID, dict]] = []
         for r in (await self._session.execute(stmt)).all():
             close = _d(r.close)
@@ -738,6 +741,7 @@ class ScannerService:
                         "down_capture": _d(r.down_capture),
                         "fuel_state": _fuel_state(r),
                         "group_hot_pct": group_hot.get(r.industry),
+                        "order_pct": orders.get(r.id),
                         "shariah_tasis": r.tasis_status,
                         "shariah_aaoifi": r.aaoifi_status,
                         "updown_vol_ratio": _d(r.updown_vol_ratio_50),
@@ -785,6 +789,30 @@ class ScannerService:
                 )
             )
         return out, windows
+
+    async def _recent_orders(self, asof: date) -> dict[UUID, Decimal]:
+        """symbol -> order wins of the last 30 days as % of yearly sales.
+        Only orders whose value is stated (filing text, letter or headline)."""
+        rows = (
+            await self._session.execute(
+                text(
+                    """
+                    SELECT c.symbol_id, round(sum(c.value_cr) * 100.0 / ys.sales_cr, 1) AS pct
+                    FROM catalysts c
+                    JOIN LATERAL (
+                        SELECT sales_cr FROM fundamentals_period f
+                        WHERE f.symbol_id = c.symbol_id AND f.period_type = 'Y' AND f.sales_cr > 0
+                        ORDER BY f.period_end DESC LIMIT 1
+                    ) ys ON TRUE
+                    WHERE c.tag = 'order' AND c.value_cr IS NOT NULL
+                      AND c.event_date BETWEEN :asof - 30 AND :asof
+                    GROUP BY c.symbol_id, ys.sales_cr
+                    """
+                ),
+                {"asof": asof},
+            )
+        ).all()
+        return {r.symbol_id: Decimal(str(r.pct)) for r in rows}
 
     async def _group_hot(self, asof: date) -> dict[str, Decimal]:
         """industry -> % of members (mcap >= Rs 500 Cr) with an up-burst in the
@@ -1169,6 +1197,8 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             return status == "doubtful" and len(p) > 1 and p[1] == "doubtful"
         case "group_hot_min":
             return row.get("group_hot_pct") is not None and row["group_hot_pct"] >= Decimal(str(v or 0))
+        case "order_pct_min":
+            return row.get("order_pct") is not None and row["order_pct"] >= Decimal(str(v or 0))
         case "rs_1m_min":
             return row.get("rs_1m") is not None and row["rs_1m"] >= int(v or 0)
         case "rs_chg_1m_min":
@@ -1592,6 +1622,7 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         shariah_tasis=row.get("shariah_tasis"),
         shariah_aaoifi=row.get("shariah_aaoifi"),
         group_hot_pct=row.get("group_hot_pct"),
+        order_pct=row.get("order_pct"),
         above_ema20=row.get("above20"),
         sales_yoy=feat.get("sales_yoy"),
         pat_yoy=feat.get("pat_yoy"),

@@ -573,6 +573,21 @@ class DeskScheduler:
                     except Exception:
                         log.exception("scheduler news failed")
                     try:
+                        from app.application.services.catalysts import fill_order_values_from_news
+
+                        from app.application.services.catalysts import fill_order_values_from_pdfs
+
+                        week = since - timedelta(days=7)
+                        read, valued = await fill_order_values_from_pdfs(session, week, limit=10)
+                        filled = await fill_order_values_from_news(session, week)
+                        if read or filled:
+                            log.info(
+                                "scheduler order values pdfs=%s valued=%s headlines=%s", read, valued, filled
+                            )
+                    except Exception:
+                        await session.rollback()
+                        log.exception("scheduler order values failed")
+                    try:
                         from app.application.services.shp_ingest_service import ShpIngestService
 
                         shp = await ShpIngestService(
@@ -759,7 +774,7 @@ class DeskScheduler:
                     latest
                     and latest.status == SyncJobStatus.SUCCESS.value
                     and finished
-                    and now - finished.astimezone(IST) < timedelta(days=20)
+                    and now - finished.astimezone(IST) < timedelta(hours=20)
                 ):
                     return
 
@@ -772,11 +787,14 @@ class DeskScheduler:
                 )
 
                 async with Session() as session:
-                    symbols = await SqlAlchemyNseFilingRepository(session).symbols_since(
+                    # Daily, and only companies whose filed quarter has no numbers
+                    # yet: results reach Yahoo a few days after the filing, and the
+                    # list empties as they arrive.
+                    symbols = await SqlAlchemyNseFilingRepository(session).symbols_missing_quarter(
                         now.date() - timedelta(days=45)
                     )
                 if not symbols:
-                    log.info("scheduler statements catch-up: no recent filers")
+                    log.info("scheduler statements catch-up: every recent filer has its quarter")
                     return
 
                 log.info("scheduler Yahoo statements catch-up n=%s", len(symbols))
@@ -805,7 +823,8 @@ class DeskScheduler:
             engine, Session = await self._sessions()
             try:
                 latest = await self._latest(Session, "bse_results")
-                if self._busy_or_cooling(latest, now, fail_minutes=10, run_hours=1):
+                # A failed run means BSE refused the requests; wait hours, not minutes.
+                if self._busy_or_cooling(latest, now, fail_minutes=360, run_hours=1):
                     return
                 started = _aware(latest.started_at) if latest else None
                 # Same cadence as NSE detection -- earnings-day speed matters,

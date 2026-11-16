@@ -133,6 +133,7 @@ export function BurstMonitor({ data }: { data: BurstMonitorData | null }) {
                 {m.tag ? (
                   <>
                     <span className="shrink-0 font-medium text-primary">{CATALYST_LABEL[m.tag] ?? m.tag}</span>
+                    {m.note && <span className="shrink-0 text-secondary">{m.note}</span>}
                     {m.url ? (
                       <a href={m.url} target="_blank" rel="noreferrer" className="min-w-0 truncate text-muted hover:text-primary hover:underline">
                         {m.title}

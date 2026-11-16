@@ -52,9 +52,29 @@ async def stale_reasons() -> list[str]:
                     )
                 )
             ).scalar()
+            # Results filed more than 10 days ago whose numbers never arrived.
+            unread = (
+                await conn.execute(
+                    text(
+                        """
+                        SELECT count(DISTINCT f.symbol) FROM nse_filings f
+                        JOIN symbols s ON s.symbol = f.symbol AND s.is_active
+                        WHERE f.broadcast_at BETWEEN now() - interval '45 days' AND now() - interval '10 days'
+                          AND f.period_end IS NOT NULL
+                          AND NOT EXISTS (
+                              SELECT 1 FROM fundamentals_period p
+                              WHERE p.symbol_id = s.id AND p.period_type = 'Q'
+                                AND p.period_end >= f.period_end AND p.sales_cr IS NOT NULL
+                          )
+                        """
+                    )
+                )
+            ).scalar()
     finally:
         await engine.dispose()
     out: list[str] = []
+    if unread and unread > 300:
+        out.append(f"{unread} companies filed results over 10 days ago but their numbers are not loaded")
     if prices is None or (expected - prices).days > 3:
         out.append(f"prices last loaded for {prices}, expected {expected}")
     if prices is not None and metrics is not None and metrics < prices:

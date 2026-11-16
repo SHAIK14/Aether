@@ -194,6 +194,7 @@ export function FuelCard({ symbol, fuel }: { symbol: string; fuel: FuelRead | nu
                     ) : (
                       <span className={`shrink-0 font-medium ${v.tone}`}>{v.label}</span>
                     )}
+                    {e.note && <span className="shrink-0 text-secondary">{e.note}</span>}
                     {e.detail && <span className="min-w-0 truncate text-muted">{e.detail}</span>}
                   </li>
                 );

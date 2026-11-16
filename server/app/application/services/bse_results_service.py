@@ -105,6 +105,10 @@ class BseResultsService:
                             not_found += 1
                 except BseResultsError as exc:
                     failed += 1
+                    # BSE refusing every request (HTTP 403) must not look like a
+                    # quiet day: stop early and record the run as failed.
+                    if failed >= 5 and symbols_ok == 0 and not_found == 0:
+                        raise BseResultsError(f"first {failed} symbols all failed: {exc}") from exc
                     if failed <= 15 or failed % 50 == 0:
                         self._progress(f"  fail {sym.symbol}: {exc}")
 
