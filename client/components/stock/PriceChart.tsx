@@ -59,7 +59,7 @@ import {
 import { DrawingsPrimitive } from "@/components/charts/drawingPrimitive";
 import { loadDrawings, newDrawingId, saveDrawings, type Drawing, type DrawingPoint } from "@/components/charts/drawings";
 import { DrawToolbar, type DrawMode } from "@/components/charts/DrawToolbar";
-import { chartPalette, MARKER_CSS } from "@/components/charts/chartTheme";
+import { chartPalette, DEFAULT_DRAW_COLOR, MARKER_CSS } from "@/components/charts/chartTheme";
 import { IconArea, IconBar, IconCandles, IconLine, IconSettings } from "@/components/charts/LayoutIcons";
 
 const RANGES = [
@@ -122,8 +122,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
   const drawModeRef = useRef<DrawMode>("none");
   const magnetRef = useRef(settings.magnetSnap);
   magnetRef.current = settings.magnetSnap;
-  const [drawColor, setDrawColor] = useState("#f59e0b");
-  const drawColorRef = useRef("#f59e0b");
+  const [drawColor, setDrawColor] = useState<string>(DEFAULT_DRAW_COLOR);
+  const drawColorRef = useRef<string>(DEFAULT_DRAW_COLOR);
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   // Always-synchronous mirror of `drawings` -- a mid-drag pointerup handler
   // that read React state (or even drawingsPrimitive.drawings, since that's
@@ -752,7 +752,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
           if (cfg.showLongPeaks && longPeaks[i]) {
             markers.push({ time: toTime(alpha[i].date), position: "aboveBar", color: cfg.longPeakColor, shape: "circle", text: "H" });
           } else if (cfg.showShortPeaks && shortPeaks[i]) {
-            markers.push({ time: toTime(alpha[i].date), position: "aboveBar", color: cfg.shortPeakColor, shape: "circle", text: "" });
+            markers.push({ time: toTime(alpha[i].date), position: "aboveBar", color: cfg.shortPeakColor, shape: "circle", text: "S" });
           }
         }
         markersApi.setMarkers(markers);
@@ -1278,7 +1278,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xs font-semibold text-secondary">Price</h2>
         <div className="flex flex-wrap items-center gap-1.5">
-        <div className="flex overflow-hidden rounded-md border border-border">
+        <div className="ui-segmented">
           {RANGES.map((r) => (
             <button
               key={r.sessions}
@@ -1291,7 +1291,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
             </button>
           ))}
         </div>
-        <div className="flex overflow-hidden rounded-md border border-border">
+        <div className="ui-segmented">
           {(
             [
               ["Candles", IconCandles],
@@ -1319,7 +1319,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
         </div>
         <button
           type="button"
-          className="rounded-md border border-border px-2.5 py-1 text-[12px] font-semibold text-secondary hover:text-primary"
+          className="ui-button"
+          data-variant="secondary"
           onClick={() => {
             setChartModalTab("indicators");
             setChartModal(true);
@@ -1335,7 +1336,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
             setChartModalTab("symbol");
             setChartModal(true);
           }}
-          className="flex items-center justify-center rounded-md border border-border px-2 py-1.5 text-secondary hover:text-primary"
+          className="ui-icon-button"
         >
           <IconSettings />
         </button>
@@ -1353,7 +1354,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
             value={compareInput}
             onChange={(e) => setCompareInput(e.target.value)}
             placeholder="Compare symbol…"
-            className="w-28 rounded-md border border-border bg-page px-1.5 py-1 font-data text-xs text-primary placeholder:text-muted"
+            className="ui-field w-32 font-data text-xs"
           />
           {compareSymbol ? (
             <button
@@ -1362,12 +1363,13 @@ export function PriceChart({ symbol }: { symbol: string }) {
                 setCompareSymbol(null);
                 setCompareInput("");
               }}
-              className="rounded-md border border-border px-2 py-1 text-xs font-semibold text-secondary hover:text-primary"
+              className="ui-button"
+              data-variant="secondary"
             >
               Clear
             </button>
           ) : (
-            <button type="submit" className="rounded-md border border-border px-2 py-1 text-xs font-semibold text-secondary hover:text-primary">
+            <button type="submit" className="ui-button" data-variant="secondary">
               Compare
             </button>
           )}
@@ -1378,7 +1380,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
         <div ref={containerRef} className="h-95 w-full" />
         <div
           ref={tooltipRef}
-          className="pointer-events-none absolute bottom-1 left-1 z-10 rounded bg-surface/90 px-1.5 py-0.5 font-data text-xs"
+          className="ui-tooltip pointer-events-none absolute bottom-1 left-1 z-10 font-data"
           style={{ display: "none" }}
         />
         <IndicatorLegend
@@ -1497,7 +1499,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
             setChartModalTab("symbol");
             setChartModal(true);
           }}
-          className="text-secondary hover:text-primary"
+          className="ui-button"
+          data-variant="ghost"
         >
           Chart settings
         </button>

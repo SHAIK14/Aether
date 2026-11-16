@@ -87,7 +87,7 @@ export function IndicatorLegend({
           type="button"
           title={collapsed ? "Show indicator names" : "Hide indicator names"}
           onClick={() => setCollapsed((v) => !v)}
-          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border bg-surface/90 font-data text-xs text-muted backdrop-blur-sm hover:text-primary"
+          className="ui-badge mt-0.5 h-6 min-h-6 w-6 shrink-0 justify-center p-0 font-data hover:text-primary"
         >
           {collapsed ? "▾" : "▴"}
         </button>
@@ -101,7 +101,7 @@ export function IndicatorLegend({
                   type="button"
                   title={`${m.type}${m.length}`}
                   onClick={() => onToggleMa?.(m.id)}
-                  className="flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs font-semibold text-primary backdrop-blur-sm"
+                  className="ui-badge font-data font-semibold"
                 >
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: m.color }} aria-hidden />
                   {m.type}
@@ -111,7 +111,7 @@ export function IndicatorLegend({
             {instances.map((inst) => (
               <div
                 key={inst.id}
-                className="group flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs backdrop-blur-sm"
+                className="ui-badge group font-data"
                 style={{ opacity: inst.visible ? 1 : 0.45 }}
               >
                 <span className="font-semibold text-primary">{INDICATOR_LABELS[inst.type]}</span>
@@ -135,15 +135,15 @@ export function IndicatorLegend({
                   type="button"
                   title="Add indicator"
                   onClick={() => setAddOpen((v) => !v)}
-                  className="flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs text-muted backdrop-blur-sm hover:text-primary"
+                  className="ui-badge font-data hover:text-primary"
                 >
                   <IconPlus />
                   Add
                 </button>
                 {addOpen && (
-                  <div className="absolute left-0 top-[calc(100%+4px)] z-30 w-56 rounded-lg border border-border bg-surface p-1 shadow-lg">
+                  <div className="ui-panel absolute left-0 top-[calc(100%+4px)] z-30 w-56 p-1 shadow-[var(--shadow-popover)]">
                     {availableToAdd.map((t) => (
-                      <button key={t} type="button" onClick={() => add(t)} className="block w-full rounded px-2 py-1.5 text-left text-[12px] hover:bg-hover">
+                      <button key={t} type="button" onClick={() => add(t)} className="ui-button w-full justify-start" data-variant="ghost">
                         {INDICATOR_LABELS[t]}
                       </button>
                     ))}
@@ -154,7 +154,8 @@ export function IndicatorLegend({
                           onOpenAllSettings();
                           setAddOpen(false);
                         }}
-                        className="mt-0.5 block w-full border-t border-border px-2 py-1.5 text-left text-[12px] font-semibold hover:bg-hover"
+                        className="ui-button mt-0.5 w-full justify-start border-t border-border"
+                        data-variant="ghost"
                       >
                         All settings…
                       </button>
@@ -168,15 +169,16 @@ export function IndicatorLegend({
                 type="button"
                 title="Chart layouts"
                 onClick={() => setLayoutsOpen((v) => !v)}
-                className="flex items-center gap-1 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs text-muted backdrop-blur-sm hover:text-primary"
+                className="ui-badge font-data hover:text-primary"
+                aria-label="Chart layouts"
               >
                 <IconLayers />
               </button>
               {layoutsOpen && (
-                <div className="absolute left-0 top-[calc(100%+4px)] z-30 w-60 rounded-lg border border-border bg-surface p-1.5 shadow-lg">
+                <div className="ui-panel absolute left-0 top-[calc(100%+4px)] z-30 w-60 p-1.5 shadow-[var(--shadow-popover)]">
                   {layouts.map((l) => (
                     <div key={l.id} className="group flex items-center justify-between gap-1 rounded px-1.5 py-1 hover:bg-hover">
-                      <button type="button" onClick={() => applyLayout(l)} className="flex-1 truncate text-left text-[12px]">
+                      <button type="button" onClick={() => applyLayout(l)} className="flex-1 truncate text-left text-xs">
                         {l.name}
                       </button>
                       <button type="button" title="Delete layout" onClick={() => deleteLayout(l.id)} className="hidden text-muted hover:text-down group-hover:block">
@@ -196,9 +198,9 @@ export function IndicatorLegend({
                       value={newLayoutName}
                       onChange={(e) => setNewLayoutName(e.target.value)}
                       placeholder="Save current as…"
-                      className="w-full min-w-0 rounded-md border border-border bg-page px-1.5 py-1 font-data text-xs text-primary placeholder:text-muted"
+                      className="ui-field min-w-0 font-data text-xs"
                     />
-                    <button type="submit" className="shrink-0 rounded-md border border-border px-2 py-1 text-xs font-semibold text-secondary hover:text-primary">
+                    <button type="submit" className="ui-button shrink-0" data-variant="secondary">
                       Save
                     </button>
                   </form>

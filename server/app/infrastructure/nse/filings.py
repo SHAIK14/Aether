@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 WARM_URL = "https://www.nseindia.com/companies-listing/corporate-filings-financial-results"
 RESULTS_URL = "https://www.nseindia.com/api/corporates-financial-results"
 ANN_URL = "https://www.nseindia.com/api/corporate-announcements"
+INTEGRATED_URL = "https://www.nseindia.com/api/integrated-filing-results"
 ANN_WARM = "https://www.nseindia.com/companies-listing/corporate-filings-announcements"
 
 _RESULTS_TEXT = re.compile(r"financial result|quarter ended|un-?audited|audited financial", re.I)
@@ -167,6 +168,56 @@ class NseFilingsClient:
             filing = _row_to_filing(row)
             if filing:
                 out.append(filing)
+        return out
+
+    def list_integrated_results(self, since: date, *, max_pages: int = 80) -> list[NseResultFiling]:
+        """Results filed under 'Integrated Filing- Financials', with their XBRL.
+
+        This is where NSE has published structured results since the March 2025
+        quarter; the older corporates-financial-results index stopped at
+        December 2024. Newest first, paged, read back to `since`.
+        """
+        out: list[NseResultFiling] = []
+        with httpx.Client(
+            headers=self._headers, follow_redirects=True, timeout=self._timeout
+        ) as client:
+            for page in range(1, max_pages + 1):
+                resp = self._get(
+                    client,
+                    f"{INTEGRATED_URL}?index=equities&period_ended=all"
+                    f"&type=Integrated%20Filing-%20Financials&page={page}&size=100",
+                )
+                if resp.status_code != 200:
+                    raise NseFilingsError(f"integrated results HTTP {resp.status_code}")
+                rows = (resp.json() or {}).get("data") or []
+                if not rows:
+                    break
+                older = 0
+                for row in rows:
+                    b_at = _parse_broadcast(row.get("broadcast_Date"))
+                    if b_at is not None and b_at.date() < since:
+                        older += 1
+                        continue
+                    symbol = (row.get("symbol") or "").strip().upper()
+                    xbrl = (row.get("xbrl") or "").strip()
+                    period_end = _parse_period_end(row.get("qe_Date"))
+                    if not symbol or not xbrl.lower().endswith(".xml") or period_end is None:
+                        continue
+                    out.append(
+                        NseResultFiling(
+                            symbol=symbol,
+                            period_end=period_end,
+                            period_type="Q",
+                            broadcast_at=b_at,
+                            xbrl_url=xbrl,
+                            seq_number=str(row["seq_Id"]) if row.get("seq_Id") is not None else None,
+                            consolidated=str(row.get("consolidated") or "").lower().startswith("consol"),
+                            relating_to=row.get("type_Sub"),
+                            source="xbrl",
+                        )
+                    )
+                if older == len(rows):
+                    break
         return out
 
     def list_integrated_announcements(self, since: date) -> list[NseResultFiling]:

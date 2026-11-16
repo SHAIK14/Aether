@@ -8,6 +8,35 @@ export function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+/** Fixed colors used by native color inputs and persisted chart settings.
+ * Keep these as literal hex values: <input type="color"> cannot consume CSS
+ * variables, and localStorage/layout exports must remain theme-independent. */
+export const CHART_COLOR_PRESETS = {
+  blue: "#3b82f6",
+  violet: "#8b5cf6",
+  amber: "#d97706",
+  cyan: "#0891b2",
+  teal: "#0f766e",
+  green: "#16a34a",
+  red: "#dc2626",
+  orange: "#c2410c",
+  pink: "#db2777",
+  slate: "#64748b",
+} as const;
+
+export const CHART_COLOR_PICKER_PRESETS = [
+  CHART_COLOR_PRESETS.blue,
+  CHART_COLOR_PRESETS.slate,
+  CHART_COLOR_PRESETS.teal,
+  CHART_COLOR_PRESETS.amber,
+  CHART_COLOR_PRESETS.violet,
+  CHART_COLOR_PRESETS.orange,
+  CHART_COLOR_PRESETS.cyan,
+  CHART_COLOR_PRESETS.pink,
+] as const;
+
+export const DEFAULT_DRAW_COLOR = CHART_COLOR_PRESETS.amber;
+
 const FALLBACK = {
   up: "#11713a",
   down: "#c42020",

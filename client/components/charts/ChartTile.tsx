@@ -42,7 +42,7 @@ import { snapToBar, toPriceScaleMode } from "@/components/charts/chartScale";
 import { DrawingsPrimitive } from "@/components/charts/drawingPrimitive";
 import { loadDrawings, newDrawingId, saveDrawings, type Drawing, type DrawingPoint } from "@/components/charts/drawings";
 import { DrawToolbar, type DrawMode } from "@/components/charts/DrawToolbar";
-import { chartPalette, MARKER_CSS } from "@/components/charts/chartTheme";
+import { chartPalette, DEFAULT_DRAW_COLOR, MARKER_CSS } from "@/components/charts/chartTheme";
 import { useTheme } from "@/lib/theme";
 
 function toTime(d: string): UTCTimestamp {
@@ -186,8 +186,8 @@ export function ChartTile({
   const [priceHeight, setPriceHeight] = useState<number | null>(null);
   const [drawMode, setDrawMode] = useState<DrawMode>("none");
   const drawModeRef = useRef<DrawMode>("none");
-  const [drawColor, setDrawColor] = useState("#f59e0b");
-  const drawColorRef = useRef("#f59e0b");
+  const [drawColor, setDrawColor] = useState<string>(DEFAULT_DRAW_COLOR);
+  const drawColorRef = useRef<string>(DEFAULT_DRAW_COLOR);
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   // Always-synchronous mirror of `drawings` -- a mid-drag pointerup handler
   // that read React state (or drawingsPrimitive.drawings, since that's only
@@ -1103,7 +1103,7 @@ export function ChartTile({
           if (cfg2.showLongPeaks && longPeaks[i]) {
             markers.push({ time: toTime(alpha[i].date), position: "aboveBar", color: cfg2.longPeakColor, shape: "circle", text: "H" });
           } else if (cfg2.showShortPeaks && shortPeaks[i]) {
-            markers.push({ time: toTime(alpha[i].date), position: "aboveBar", color: cfg2.shortPeakColor, shape: "circle", text: "" });
+            markers.push({ time: toTime(alpha[i].date), position: "aboveBar", color: cfg2.shortPeakColor, shape: "circle", text: "S" });
           }
         }
         markersApi.setMarkers(markers);
@@ -1342,7 +1342,7 @@ export function ChartTile({
   return (
     <div
       ref={outerRef}
-      className={`rounded-lg border bg-surface p-2 ${
+      className={`ui-surface p-2 ${
         selected ? "border-active-mark shadow-[0_0_0_1px_var(--active-mark)]" : "border-border"
       }`}
       style={{
@@ -1373,7 +1373,7 @@ export function ChartTile({
               type="button"
               title={`Fullscreen ${symbol}`}
               onClick={onExpand}
-              className="flex items-center justify-center rounded p-0.5 text-muted hover:text-primary"
+              className="ui-icon-button"
             >
               <IconExpand />
             </button>
@@ -1392,7 +1392,7 @@ export function ChartTile({
         <div ref={containerRef} className="h-full w-full" />
         <div
           ref={tooltipRef}
-          className="pointer-events-none absolute bottom-1 left-1 z-10 rounded bg-surface/90 px-1.5 py-0.5 font-data text-xs"
+          className="ui-tooltip pointer-events-none absolute bottom-1 left-1 z-10 font-data"
           style={{ display: "none" }}
         />
         {(loaded || visible) && (
@@ -1424,7 +1424,7 @@ export function ChartTile({
         )}
         {alphaConfig && beta != null && (
           <span
-            className="pointer-events-none absolute right-1 top-1 z-10 rounded bg-surface/85 px-1.5 py-0.5 font-data text-xs text-muted backdrop-blur-sm"
+            className="ui-badge pointer-events-none absolute right-1 top-1 z-10 font-data"
             title="Real beta vs benchmark — full CAPM alpha still needs a risk-free rate"
           >
             β {beta.toFixed(2)}

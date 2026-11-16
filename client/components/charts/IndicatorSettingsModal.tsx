@@ -44,7 +44,7 @@ const SIZES: TableSize[] = ["tiny", "small", "normal"];
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex items-center justify-between gap-3 py-1 text-[12px]">
+    <label className="flex items-center justify-between gap-3 py-1 text-xs">
       <span className="text-secondary">{label}</span>
       {children}
     </label>
@@ -64,7 +64,7 @@ function Num({ value, onChange, min, max, step }: { value: number; onChange: (v:
       max={max}
       step={step}
       onChange={(e) => onChange(Number(e.target.value) || 0)}
-      className="w-20 rounded-md border border-border bg-page px-1.5 py-0.5 font-data text-[12px] text-primary"
+      className="ui-field w-20 py-1 font-data text-xs"
     />
   );
 }
@@ -75,7 +75,7 @@ function Color({ value, onChange }: { value: string; onChange: (v: string) => vo
 
 function Sel<T extends string>({ value, options, onChange }: { value: T; options: readonly T[]; onChange: (v: T) => void }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value as T)} className="rounded-md border border-border bg-page px-1.5 py-0.5 font-data text-[12px] text-primary">
+    <select value={value} onChange={(e) => onChange(e.target.value as T)} className="ui-field w-auto py-1 font-data text-xs">
       {options.map((o) => (
         <option key={o} value={o}>
           {o}
@@ -353,7 +353,7 @@ export function IndicatorSettingsModal({
     <>
         <div className="flex items-center justify-between border-b border-border px-3 py-2">
           <h3 className="text-[13px] font-semibold">{INDICATOR_LABELS[instance.type]}</h3>
-          <button type="button" onClick={onClose} className="text-muted hover:text-primary">
+          <button type="button" onClick={onClose} className="ui-icon-button" aria-label="Close indicator settings">
             ✕
           </button>
         </div>
@@ -363,11 +363,10 @@ export function IndicatorSettingsModal({
               key={t}
               type="button"
               onClick={() => setTab(t)}
-              className="px-2.5 py-1.5 text-[12px] font-semibold"
-              style={{
-                color: tab === t ? "var(--text-primary)" : "var(--text-secondary)",
-                borderBottom: tab === t ? "2px solid var(--text-primary)" : "2px solid transparent",
-              }}
+              className={`ui-button rounded-none border-b-2 text-xs ${
+                tab === t ? "border-active-mark text-primary" : "border-transparent text-secondary"
+              }`}
+              data-variant="ghost"
             >
               {t}
             </button>
@@ -394,7 +393,7 @@ export function IndicatorSettingsModal({
         </div>
         {!embedded && (
           <div className="flex justify-end gap-2 border-t border-border px-3 py-2">
-            <button type="button" onClick={onClose} className="rounded-md border border-border px-3 py-1 text-[12px] font-semibold hover:border-primary">
+            <button type="button" onClick={onClose} className="ui-button" data-variant="secondary">
               Ok
             </button>
           </div>
@@ -409,7 +408,7 @@ export function IndicatorSettingsModal({
   return (
     <div className="fixed inset-0 z-999 flex items-center justify-center bg-[var(--overlay)]" onClick={onClose}>
       <div
-        className="max-h-[85vh] w-[420px] overflow-hidden rounded-xl border border-border bg-surface shadow-2xl"
+        className="ui-panel max-h-[85vh] w-[420px] overflow-hidden shadow-[var(--shadow-popover)]"
         onClick={(e) => e.stopPropagation()}
       >
         {inner}

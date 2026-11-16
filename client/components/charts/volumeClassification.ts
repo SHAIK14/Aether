@@ -1,3 +1,5 @@
+import { CHART_COLOR_PRESETS } from "@/components/charts/chartTheme";
+
 /** Port of the "Simple Volume with Pocket Pivots" scheme: strip the volume
  * histogram down to a handful of actionable bar types (the rest is "noise"):
  *   - PPV (blue)  -- an up-day whose volume beats every down-day in the last
@@ -91,10 +93,10 @@ export function classifyVolume(
 }
 
 export const VOLUME_CATEGORY_COLORS: Record<VolumeCategory, string> = {
-  ppv: "#3b82f6",
-  power: "#86efac",
-  rgv: "#22c55e",
-  rrv: "#ef4444",
-  dry: "#f59e0b",
-  noise: "#3a3f47",
+  ppv: CHART_COLOR_PRESETS.blue,
+  power: CHART_COLOR_PRESETS.teal,
+  rgv: CHART_COLOR_PRESETS.green,
+  rrv: CHART_COLOR_PRESETS.red,
+  dry: CHART_COLOR_PRESETS.amber,
+  noise: CHART_COLOR_PRESETS.slate,
 };

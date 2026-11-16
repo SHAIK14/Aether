@@ -4,6 +4,8 @@
  * not one flat global settings page. See docs/FEATURES.md for the reference
  * screenshots this is built from (VCPSwing / Simple Volume / OutperformX). */
 
+import { CHART_COLOR_PRESETS } from "@/components/charts/chartTheme";
+
 export type Corner =
   | "top-left"
   | "top-center"
@@ -168,15 +170,15 @@ export const DEFAULT_POCKET_PIVOT_VOLUME_CONFIG: PocketPivotVolumeConfig = {
   paintHvq: true,
   paintPower: false,
   paintDry: false,
-  colorPocketPivot: "#3b82f6",
-  colorDry: "#f59e0b",
-  colorHighUp: "#22c55e",
-  colorHighDown: "#ef4444",
-  colorPowerUp: "#86efac",
-  colorPowerDown: "#fca5a5",
-  colorHve: "#3b82f6",
-  colorHvy: "#3b82f6",
-  colorHvq: "#3b82f6",
+  colorPocketPivot: CHART_COLOR_PRESETS.blue,
+  colorDry: CHART_COLOR_PRESETS.amber,
+  colorHighUp: CHART_COLOR_PRESETS.green,
+  colorHighDown: CHART_COLOR_PRESETS.red,
+  colorPowerUp: CHART_COLOR_PRESETS.teal,
+  colorPowerDown: CHART_COLOR_PRESETS.orange,
+  colorHve: CHART_COLOR_PRESETS.blue,
+  colorHvy: CHART_COLOR_PRESETS.violet,
+  colorHvq: CHART_COLOR_PRESETS.cyan,
   showTable: false,
   tablePosition: "bottom-right",
   tableSize: "small",
@@ -190,7 +192,7 @@ export const DEFAULT_POCKET_PIVOT_VOLUME_CONFIG: PocketPivotVolumeConfig = {
   bullSnortVolMaLength: 50,
   snortVolumeMultiple: 3,
   closingRangePct: 35,
-  colorBullSnort: "#a855f7",
+  colorBullSnort: CHART_COLOR_PRESETS.pink,
 };
 
 export const DEFAULT_ALPHA_CONFIG: AlphaConfig = {
@@ -202,10 +204,10 @@ export const DEFAULT_ALPHA_CONFIG: AlphaConfig = {
   showLongPeaks: true,
   showThresholdLine: true,
   thresholdWindow: 252,
-  positiveColor: "#22c55e",
-  negativeColor: "#ef4444",
-  shortPeakColor: "#f59e0b",
-  longPeakColor: "#22d3ee",
+  positiveColor: CHART_COLOR_PRESETS.green,
+  negativeColor: CHART_COLOR_PRESETS.red,
+  shortPeakColor: CHART_COLOR_PRESETS.amber,
+  longPeakColor: CHART_COLOR_PRESETS.cyan,
 };
 
 export const DEFAULT_EPS_TABLE_CONFIG: EpsTableConfig = {
@@ -220,19 +222,19 @@ export const DEFAULT_RSI_CONFIG: RsiConfig = {
   overboughtLevel: 70,
   oversoldLevel: 30,
   showLevels: true,
-  lineColor: "#a855f7",
-  overboughtColor: "#ef4444",
-  oversoldColor: "#22c55e",
+  lineColor: CHART_COLOR_PRESETS.violet,
+  overboughtColor: CHART_COLOR_PRESETS.red,
+  oversoldColor: CHART_COLOR_PRESETS.green,
 };
 
 export const DEFAULT_MACD_CONFIG: MacdConfig = {
   fastLength: 12,
   slowLength: 26,
   signalLength: 9,
-  macdColor: "#3b82f6",
-  signalColor: "#f59e0b",
-  histUpColor: "#22c55e",
-  histDownColor: "#ef4444",
+  macdColor: CHART_COLOR_PRESETS.blue,
+  signalColor: CHART_COLOR_PRESETS.amber,
+  histUpColor: CHART_COLOR_PRESETS.green,
+  histDownColor: CHART_COLOR_PRESETS.red,
   showHistogram: true,
   showSignal: true,
 };
@@ -241,9 +243,9 @@ export const DEFAULT_BOLLINGER_CONFIG: BollingerConfig = {
   length: 20,
   stdDevMultiplier: 2,
   showMid: true,
-  upperColor: "#3fa9d1",
-  midColor: "#7a828c",
-  lowerColor: "#3fa9d1",
+  upperColor: CHART_COLOR_PRESETS.cyan,
+  midColor: CHART_COLOR_PRESETS.slate,
+  lowerColor: CHART_COLOR_PRESETS.cyan,
 };
 
 export function defaultConfigFor(type: IndicatorType) {

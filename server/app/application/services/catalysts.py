@@ -309,9 +309,12 @@ async def fill_order_values_from_pdfs(
     return len(rows), valued
 
 
+# One row per quarter; when several sources hold it, same preference as the
+# dossier: exchange figures (bse, nse) before yahoo.
 _QUARTERS = text(
-    "SELECT period_end, sales_cr, pat_cr FROM fundamentals_period "
-    "WHERE symbol_id = :sid AND period_type = 'Q' ORDER BY period_end"
+    "SELECT DISTINCT ON (period_end) period_end, sales_cr, pat_cr FROM fundamentals_period "
+    "WHERE symbol_id = :sid AND period_type = 'Q' AND sales_cr IS NOT NULL "
+    "ORDER BY period_end, CASE source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END"
 )
 _YEARLY_SALES = text(
     "SELECT sales_cr FROM fundamentals_period WHERE symbol_id = :sid AND period_type = 'Y' "

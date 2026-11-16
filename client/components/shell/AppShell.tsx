@@ -255,7 +255,7 @@ export function AppShell({
 
           <nav
             aria-label="Primary navigation"
-            className="hidden min-w-0 flex-1 flex-wrap items-center gap-0.5 overflow-visible md:flex"
+            className="hidden min-w-0 flex-1 items-center gap-0.5 overflow-visible lg:flex"
             onKeyDown={(e) => {
               if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur();
             }}
@@ -284,14 +284,14 @@ export function AppShell({
             aria-label={mobileOpen ? "Close menu" : "Open menu"}
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((v) => !v)}
-            className="ui-icon-button ml-auto md:hidden"
+            className="ui-icon-button ml-auto lg:hidden"
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
               {mobileOpen ? <path d="M3 3l10 10M13 3 3 13" /> : <path d="M2 4.5h12M2 8h12M2 11.5h12" />}
             </svg>
           </button>
 
-          <div className="hidden shrink-0 items-center gap-2 border-l border-border pl-3 md:flex">
+          <div className="hidden shrink-0 items-center gap-2 border-l border-border pl-3 lg:flex">
             <SyncStamp />
             {dates && dates.length > 0 && onDateChange && (
               <DateDropdown value={tradingDate ?? dates[0]} dates={dates} onChange={onDateChange} />
@@ -324,7 +324,7 @@ export function AppShell({
         </div>
 
         {mobileOpen && (
-          <div className="border-t border-border bg-surface shadow-[var(--shadow-popover)] md:hidden">
+          <div className="border-t border-border bg-surface shadow-[var(--shadow-popover)] lg:hidden">
             <nav
               className="max-h-[calc(100vh-var(--header-h))] overflow-y-auto px-3 py-2"
               onKeyDown={(e) => {

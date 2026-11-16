@@ -49,7 +49,7 @@ export function VolumeStatsBadges({ config, stats }: { config: PocketPivotVolume
       {items.map((t) => (
         <span
           key={t}
-          className={`rounded bg-surface/85 px-1.5 py-0.5 font-data text-muted backdrop-blur-sm ${SIZE_TEXT[config.tableSize]}`}
+          className={`ui-badge font-data ${SIZE_TEXT[config.tableSize]}`}
         >
           {t}
         </span>

@@ -51,7 +51,7 @@ const TYPES: { type: ChartType; Icon: typeof IconCandles; title: string }[] = [
 ];
 
 const pagerBtn =
-  "flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 font-data text-[12px] font-semibold text-secondary hover:text-primary disabled:opacity-30 disabled:hover:text-secondary";
+  "ui-button font-data text-xs";
 
 function isTypingTarget(el: EventTarget | null): boolean {
   const tag = (el as HTMLElement | null)?.tagName;
@@ -172,7 +172,7 @@ export function ChartGrid({
   const toolbar = (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <div className="flex overflow-hidden rounded-md border border-border">
+        <div className="ui-segmented">
           {RANGES.map((r) => (
             <button
               key={r.sessions}
@@ -185,7 +185,7 @@ export function ChartGrid({
             </button>
           ))}
         </div>
-        <div className="flex overflow-hidden rounded-md border border-border">
+        <div className="ui-segmented">
           {TYPES.map((t) => {
             const Icon = t.Icon;
             return (
@@ -206,7 +206,8 @@ export function ChartGrid({
         <button
           type="button"
           onClick={() => openSettings("indicators")}
-          className="rounded-md border border-border px-2.5 py-1 text-[12px] font-semibold text-secondary hover:text-primary"
+          className="ui-button"
+          data-variant="secondary"
         >
           Indicators
         </button>
@@ -223,7 +224,7 @@ export function ChartGrid({
             value={compareInput}
             onChange={(e) => setCompareInput(e.target.value)}
             placeholder="Compare…"
-            className="w-24 rounded-md border border-border bg-page px-1.5 py-1 font-data text-xs text-primary placeholder:text-muted"
+            className="ui-field w-28 font-data text-xs"
           />
           {compareSymbol ? (
             <button
@@ -232,7 +233,8 @@ export function ChartGrid({
                 setCompareSymbol(null);
                 setCompareInput("");
               }}
-              className="text-xs font-semibold text-secondary hover:text-primary"
+              className="ui-button"
+              data-variant="ghost"
             >
               Clear
             </button>
@@ -241,13 +243,13 @@ export function ChartGrid({
         {/* Pager is fullscreen-only — the windowed grid just scrolls. */}
         {fullscreen && items.length > cols && (
           <span className="flex items-center gap-1.5">
-            <button type="button" onClick={goPrev} disabled={from <= 1} className={pagerBtn}>
+            <button type="button" onClick={goPrev} disabled={from <= 1} className={pagerBtn} data-variant="secondary">
               ‹ Prev
             </button>
             <span className="font-data text-xs text-muted">
               {from}-{to} of {items.length}
             </span>
-            <button type="button" onClick={goNext} disabled={to >= items.length} className={pagerBtn}>
+            <button type="button" onClick={goNext} disabled={to >= items.length} className={pagerBtn} data-variant="secondary">
               Next ›
             </button>
           </span>
@@ -257,7 +259,7 @@ export function ChartGrid({
         )}
       </div>
       <div className="flex items-center gap-1.5">
-        <div className="flex overflow-hidden rounded-md border border-border">
+        <div className="ui-segmented">
           {PANES.map((l) => {
             const Icon = l.icon;
             return (
@@ -279,7 +281,8 @@ export function ChartGrid({
           type="button"
           title="Chart settings"
           onClick={() => openSettings("symbol")}
-          className="flex items-center justify-center rounded-md border border-border px-2 py-1.5 text-secondary hover:text-primary"
+          className="ui-icon-button"
+          aria-label="Chart settings"
         >
           <IconSettings />
         </button>
@@ -287,7 +290,8 @@ export function ChartGrid({
           type="button"
           title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
           onClick={toggleFullscreen}
-          className="flex items-center justify-center rounded-md border border-border px-2 py-1.5 text-secondary hover:text-primary"
+          className="ui-icon-button"
+          aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
         >
           {fullscreen ? <IconCollapse /> : <IconExpand />}
         </button>

@@ -76,13 +76,13 @@ export function EpsRevenueTable({ symbol, config }: { symbol: string; config: Ep
 
   return (
     <div
-      className={`pointer-events-auto absolute z-10 overflow-hidden rounded border font-data ${CORNER_CLASS[config.position]} ${SIZE_TEXT[config.size]}`}
-      style={{ background: "var(--bg-surface)", borderColor: "var(--border)", opacity: 0.95 }}
+      className={`ui-panel pointer-events-auto absolute z-10 overflow-hidden font-data opacity-95 ${CORNER_CLASS[config.position]} ${SIZE_TEXT[config.size]}`}
     >
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-1 border-b border-border px-1.5 py-0.5 text-left text-muted hover:text-primary"
+        className="ui-button w-full justify-start rounded-none border-b border-border"
+        data-variant="ghost"
       >
         <span>{open ? "▾" : "▸"}</span>
         <span>{data.rows.length}</span>

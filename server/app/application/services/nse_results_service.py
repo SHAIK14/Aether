@@ -75,6 +75,13 @@ class NseResultsService:
         try:
             listed_rows = await asyncio.to_thread(self._client.list_quarterly)
             fresh = broadcast_on_or_after(listed_rows, since)
+            # The live source of structured results (XBRL) since March 2025.
+            try:
+                structured = await asyncio.to_thread(self._client.list_integrated_results, since)
+                fresh = fresh + structured
+                self._progress(f"  integrated results with XBRL: {len(structured)}")
+            except Exception as exc:  # noqa: BLE001
+                self._progress(f"  integrated results miss: {exc}")
             try:
                 integ = await asyncio.to_thread(self._client.list_integrated_announcements, since)
                 fresh = fresh + integ
@@ -214,7 +221,9 @@ def _period_row(symbol_id: UUID, filing: NseResultFiling, parsed, asof: datetime
     }
 
 
-_SOURCE_RANK = {"index": 0, "integrated": 1, "board": 2}
+# "xbrl" = integrated-filing results that carry a real XBRL file; the
+# "integrated" and "board" announcement wires only ever link a PDF.
+_SOURCE_RANK = {"index": 0, "xbrl": 0, "integrated": 1, "board": 2}
 
 
 def _prefer_best(filings: list[NseResultFiling]) -> list[NseResultFiling]:

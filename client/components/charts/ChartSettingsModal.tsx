@@ -17,7 +17,7 @@ import {
   type IndicatorType,
 } from "@/components/charts/indicatorInstances";
 import { IndicatorSettingsModal } from "@/components/charts/IndicatorSettingsModal";
-import { chartPalette, MARKER_CSS } from "@/components/charts/chartTheme";
+import { chartPalette, CHART_COLOR_PICKER_PRESETS, MARKER_CSS } from "@/components/charts/chartTheme";
 import { loadLayouts, newLayoutId, saveLayouts, type ChartLayout } from "@/components/charts/chartLayouts";
 
 const TABS = [
@@ -39,7 +39,6 @@ const RANGE_OPTIONS = [
   { sessions: 252, label: "1Y" },
   { sessions: 756, label: "3Y" },
 ];
-const PALETTE = ["#6b6cf0", "#8a91a8", "#13a37a", "#e0a020", "#a855f7", "#ea7a1c", "#2fa6d8", "#e04f78"];
 const ALL_STUDY: IndicatorType[] = ["pocketPivotVolume", "alphaOutperform", "epsTable", "rsi", "macd", "bollinger"];
 
 const MARKER_ROWS: { key: keyof ChartSettings; label: string; hint: string; color: string }[] = [
@@ -204,12 +203,12 @@ export function ChartSettingsModal({
         aria-modal="true"
         aria-labelledby="chart-settings-title"
         tabIndex={-1}
-        className="flex h-[min(92vh,720px)] w-full max-w-[860px] flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-2xl outline-none sm:h-[min(86vh,680px)] sm:rounded-2xl"
+        className="ui-panel flex h-[min(92vh,720px)] w-full max-w-[860px] flex-col overflow-hidden rounded-t-2xl shadow-[var(--shadow-popover)] outline-none sm:h-[min(86vh,680px)] sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2.5">
           <h2 id="chart-settings-title" className="text-[15px] font-semibold tracking-tight">Chart settings</h2>
-          <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-[13px] text-muted hover:text-primary" aria-label="Close">
+          <button type="button" onClick={onClose} className="ui-icon-button" aria-label="Close">
             ✕
           </button>
         </div>
@@ -223,7 +222,8 @@ export function ChartSettingsModal({
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`shrink-0 rounded-lg px-3 py-2 text-left text-[13px] font-semibold whitespace-nowrap ${on ? "is-selected-slab" : ""}`}
+                  className={`ui-button shrink-0 justify-start whitespace-nowrap ${on ? "is-selected-slab" : ""}`}
+                  data-variant="ghost"
                   style={on ? undefined : { color: "var(--text-secondary)" }}
                 >
                   {t.label}
@@ -240,7 +240,7 @@ export function ChartSettingsModal({
                   <select
                     value={settings.chartType}
                     onChange={(e) => patch("chartType", e.target.value as ChartType)}
-                    className="rounded-md border border-border bg-page px-2 py-1 font-data text-[12px]"
+                    className="ui-field w-auto font-data text-xs"
                   >
                     {CHART_TYPES.map((t) => (
                       <option key={t}>{t}</option>
@@ -252,7 +252,7 @@ export function ChartSettingsModal({
                   <select
                     value={settings.defaultSessions}
                     onChange={(e) => patch("defaultSessions", parseInt(e.target.value, 10))}
-                    className="rounded-md border border-border bg-page px-2 py-1 font-data text-[12px]"
+                    className="ui-field w-auto font-data text-xs"
                   >
                     {RANGE_OPTIONS.map((r) => (
                       <option key={r.sessions} value={r.sessions}>
@@ -263,7 +263,7 @@ export function ChartSettingsModal({
                 </label>
                 <div className="flex items-center justify-between text-[13px]">
                   Grid layout
-                  <span className="flex overflow-hidden rounded-md border border-border">
+                  <span className="ui-segmented">
                     {([1, 2, 4] as const).map((c) => (
                       <button
                         key={c}
@@ -305,7 +305,7 @@ export function ChartSettingsModal({
                   <select
                     value={settings.priceScaleMode}
                     onChange={(e) => patch("priceScaleMode", e.target.value as ChartSettings["priceScaleMode"])}
-                    className="rounded-md border border-border bg-page px-2 py-1 font-data text-[12px]"
+                    className="ui-field w-auto font-data text-xs"
                   >
                     <option value="normal">Normal</option>
                     <option value="log">Logarithmic</option>
@@ -372,12 +372,13 @@ export function ChartSettingsModal({
                             id: newIndicatorId(),
                             type: "SMA",
                             length: 20,
-                            color: PALETTE[settings.indicators.length % PALETTE.length],
+                            color: CHART_COLOR_PICKER_PRESETS[settings.indicators.length % CHART_COLOR_PICKER_PRESETS.length],
                             visible: true,
                           },
                         ])
                       }
-                      className="is-cta-charcoal rounded-md px-2 py-1 text-xs font-semibold"
+                      className="ui-button"
+                      data-variant="primary"
                     >
                       + MA
                     </button>
@@ -389,7 +390,7 @@ export function ChartSettingsModal({
                         <select
                           value={ind.type}
                           onChange={(e) => updateMa(ind.id, { type: e.target.value as MaType })}
-                          className="rounded border border-border bg-page px-1.5 py-0.5 font-data text-[12px]"
+                          className="ui-field w-auto py-1 font-data text-xs"
                         >
                           <option value="SMA">SMA</option>
                           <option value="EMA">EMA</option>
@@ -402,7 +403,7 @@ export function ChartSettingsModal({
                           onChange={(e) =>
                             updateMa(ind.id, { length: Math.max(2, Math.min(400, parseInt(e.target.value, 10) || 2)) })
                           }
-                          className="w-14 rounded border border-border bg-page px-1.5 py-0.5 font-data text-[12px]"
+                          className="ui-field w-16 py-1 font-data text-xs"
                         />
                         <input
                           type="color"
@@ -410,7 +411,12 @@ export function ChartSettingsModal({
                           onChange={(e) => updateMa(ind.id, { color: e.target.value })}
                           className="h-6 w-8 cursor-pointer rounded border border-border"
                         />
-                        <button type="button" onClick={() => patch("indicators", settings.indicators.filter((x) => x.id !== ind.id))} className="ml-auto text-xs text-muted hover:text-down">
+                        <button
+                          type="button"
+                          onClick={() => patch("indicators", settings.indicators.filter((x) => x.id !== ind.id))}
+                          className="ui-button ml-auto hover:text-down"
+                          data-variant="ghost"
+                        >
                           Remove
                         </button>
                       </div>
@@ -422,7 +428,8 @@ export function ChartSettingsModal({
                     <button
                       type="button"
                       onClick={() => setStudiesOpen((v) => !v)}
-                      className="flex w-full items-center justify-between rounded-lg border border-border bg-page px-3 py-2 text-left text-[13px] font-semibold"
+                      className="ui-button w-full justify-between"
+                      data-variant="secondary"
                     >
                       <span>
                         {instances.filter((i) => i.visible).length
@@ -435,14 +442,14 @@ export function ChartSettingsModal({
                       <span className="text-xs text-muted">{studiesOpen ? "▴" : "▾"}</span>
                     </button>
                     {studiesOpen && (
-                      <div className="mt-1 rounded-lg border border-border bg-surface p-1 shadow-lg">
+                      <div className="ui-panel mt-1 p-1 shadow-[var(--shadow-popover)]">
                         {ALL_STUDY.map((t) => {
                           const inst = instances.find((i) => i.type === t);
                           const checked = !!inst?.visible;
                           return (
                             <label
                               key={t}
-                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-hover"
+                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-hover"
                             >
                               <input
                                 type="checkbox"
@@ -537,7 +544,7 @@ export function ChartSettingsModal({
 
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-4 py-2.5">
           <select
-            className="rounded-md border border-border bg-page px-2 py-1.5 font-data text-[12px]"
+            className="ui-field w-auto font-data text-xs"
             defaultValue=""
             onChange={(e) => {
               const id = e.target.value;
@@ -569,7 +576,7 @@ export function ChartSettingsModal({
               value={layoutName}
               onChange={(e) => setLayoutName(e.target.value)}
               placeholder="Save as…"
-              className="w-28 rounded-md border border-border bg-page px-2 py-1 font-data text-xs sm:w-36"
+              className="ui-field w-28 font-data text-xs sm:w-36"
             />
             <button type="submit" className="text-xs font-semibold text-secondary hover:text-primary">
               Save
@@ -581,14 +588,16 @@ export function ChartSettingsModal({
               onSettingsChange(DEFAULT_CHART_SETTINGS);
               saveChartSettings(DEFAULT_CHART_SETTINGS);
             }}
-            className="text-[12px] font-semibold text-secondary hover:text-primary"
+            className="ui-button"
+            data-variant="ghost"
           >
             Reset
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="is-cta-charcoal ml-auto rounded-lg px-4 py-1.5 text-[13px] font-semibold"
+            className="ui-button ml-auto"
+            data-variant="primary"
           >
             Done
           </button>

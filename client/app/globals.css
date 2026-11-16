@@ -1,48 +1,46 @@
 @import "tailwindcss";
 
-/* Aether tokens — neutral surfaces + one accent, modelled on the BoardUI
-   reference: dark mode is neutral grey (no colour tint), cards separate by
-   fill rather than borders, and colour is reserved for meaning:
-   accent = interactive, up/down = signed change, cat-* = categories.
-   Every text pair below is measured ≥ 4.5:1 on page/surface/raised/hover/selected. */
+/* Signal Spectrum — a mist-blue light canvas and midnight-navy dark canvas.
+   Components consume semantic roles; market and category colors stay
+   independent from the blue-violet interaction accent. */
 :root,
 html[data-theme="light"] {
-  --bg-page: #ffffff;
-  --bg-surface: #f5f5f5;
-  --bg-raised: #ffffff;
-  --bg-hover: #ebebeb;
-  --bg-selected: #e7efff;
+  --bg-page: #f3f5fa;
+  --bg-surface: #ffffff;
+  --bg-raised: #f8f9ff;
+  --bg-hover: #eceffe;
+  --bg-selected: #e4e6ff;
   --select-surface-bg: var(--bg-selected);
-  --select-surface-ring: #c3d5fb;
+  --select-surface-ring: #c9cbff;
   --select-surface-fg: var(--text-primary);
-  --border: #e5e5e5;
-  --border-strong: #d4d4d4;
-  --surface-edge: transparent;
-  --text-primary: #0a0a0a;
-  --text-secondary: #525252;
-  --text-muted: #666666;
-  --accent: #1d5fd6;
-  --accent-hover: #174fb4;
-  --accent-soft: #e7efff;
+  --border: #dde1ee;
+  --border-strong: #c5cadb;
+  --surface-edge: #dde1ee;
+  --text-primary: #171a2b;
+  --text-secondary: #4b5168;
+  --text-muted: #686e84;
+  --accent: #5b5ce2;
+  --accent-hover: #4b4ccb;
+  --accent-soft: #e8e8ff;
   --accent-ink: #ffffff;
-  --charcoal: #171717;
-  --up: #11713a;
-  --down: #c42020;
-  --up-soft: #dcf5e4;
-  --down-soft: #fde4e4;
-  --warning: #95510a;
-  --track: #e5e5e5;
-  --series-focus: #1d5fd6;
-  --series-bench: #8a8a8a;
-  --series-rs: #0f766e;
-  --series-alt: #c2680c;
-  --series-violet: #7c3aed;
-  --series-crosshair: color-mix(in srgb, #0a0a0a 32%, transparent);
-  --series-draw: #c2680c;
-  --marker-pocket-pivot: #7c3aed;
-  --marker-gap-up: #c2680c;
-  --marker-earnings: #1d5fd6;
-  --marker-corp-action: #666666;
+  --charcoal: #242a49;
+  --up: #087a55;
+  --down: #c62c52;
+  --up-soft: #dcf5e9;
+  --down-soft: #fde5eb;
+  --warning: #a96100;
+  --track: #e4e7f1;
+  --series-focus: #5b5ce2;
+  --series-bench: #687189;
+  --series-rs: #07836b;
+  --series-alt: #d97706;
+  --series-violet: #9333ea;
+  --series-crosshair: color-mix(in srgb, #171a2b 36%, transparent);
+  --series-draw: #d97706;
+  --marker-pocket-pivot: #7c5ce2;
+  --marker-gap-up: #d97706;
+  --marker-earnings: #5b5ce2;
+  --marker-corp-action: #687189;
   /* Category palette (sectors, macro groups). Never green/red — those mean gain/loss. */
   --cat-1: #2563eb;
   --cat-2: #7c3aed;
@@ -56,50 +54,50 @@ html[data-theme="light"] {
   --cat-10: #737373;
   --active-wash: var(--accent-soft);
   --active-mark: var(--accent);
-  --overlay: color-mix(in srgb, #0a0a0a 50%, transparent);
-  --shadow-card: none;
-  --shadow-popover: 0 12px 40px rgb(0 0 0 / 14%), 0 2px 6px rgb(0 0 0 / 6%);
+  --overlay: color-mix(in srgb, #11152b 58%, transparent);
+  --shadow-card: 0 1px 2px rgb(34 42 73 / 7%), 0 8px 24px rgb(34 42 73 / 5%);
+  --shadow-popover: 0 16px 48px rgb(25 31 58 / 16%);
   --header-h: 64px;
   color-scheme: light;
 }
 
 html[data-theme="dark"] {
-  --bg-page: #0e0e0e;
-  --bg-surface: #181818;
-  --bg-raised: #222222;
-  --bg-hover: #2a2a2a;
-  --bg-selected: #1b2940;
+  --bg-page: #0d1020;
+  --bg-surface: #15192d;
+  --bg-raised: #1c213a;
+  --bg-hover: #222846;
+  --bg-selected: #292f57;
   --select-surface-bg: var(--bg-selected);
-  --select-surface-ring: #2c4573;
+  --select-surface-ring: #444b83;
   --select-surface-fg: var(--text-primary);
-  --border: #2a2a2a;
-  --border-strong: #3d3d3d;
-  --surface-edge: transparent;
-  --text-primary: #f5f5f5;
-  --text-secondary: #b4b4b4;
-  --text-muted: #929292;
-  --accent: #6ea2ff;
-  --accent-hover: #8fb7ff;
-  --accent-soft: #1b2940;
-  --accent-ink: #0a0a0a;
-  --charcoal: #0a0a0a;
-  --up: #4ade80;
-  --down: #f87171;
-  --up-soft: #14301f;
-  --down-soft: #3a1b1b;
-  --warning: #fbbf24;
-  --track: #2a2a2a;
-  --series-focus: #6ea2ff;
-  --series-bench: #8f8f8f;
-  --series-rs: #2dd4bf;
-  --series-alt: #fbbf24;
-  --series-violet: #a78bfa;
-  --series-crosshair: color-mix(in srgb, #f5f5f5 40%, transparent);
-  --series-draw: #fbbf24;
-  --marker-pocket-pivot: #a78bfa;
-  --marker-gap-up: #fbbf24;
-  --marker-earnings: #6ea2ff;
-  --marker-corp-action: #929292;
+  --border: #2b3151;
+  --border-strong: #3b436b;
+  --surface-edge: #2b3151;
+  --text-primary: #f3f5ff;
+  --text-secondary: #b2b8d0;
+  --text-muted: #8f96b2;
+  --accent: #8b8dff;
+  --accent-hover: #a7a8ff;
+  --accent-soft: #252a54;
+  --accent-ink: #0d1020;
+  --charcoal: #11152b;
+  --up: #38d39f;
+  --down: #ff6684;
+  --up-soft: #14382f;
+  --down-soft: #421e31;
+  --warning: #f5b84b;
+  --track: #242a45;
+  --series-focus: #8b8dff;
+  --series-bench: #a4acc6;
+  --series-rs: #38d39f;
+  --series-alt: #f5b84b;
+  --series-violet: #c084fc;
+  --series-crosshair: color-mix(in srgb, #f3f5ff 52%, transparent);
+  --series-draw: #f5b84b;
+  --marker-pocket-pivot: #c084fc;
+  --marker-gap-up: #f5b84b;
+  --marker-earnings: #8b8dff;
+  --marker-corp-action: #a4acc6;
   --cat-1: #60a5fa;
   --cat-2: #a78bfa;
   --cat-3: #e879f9;
@@ -112,9 +110,9 @@ html[data-theme="dark"] {
   --cat-10: #a3a3a3;
   --active-wash: var(--accent-soft);
   --active-mark: var(--accent);
-  --overlay: color-mix(in srgb, #000000 64%, transparent);
-  --shadow-card: none;
-  --shadow-popover: 0 16px 48px rgb(0 0 0 / 55%), 0 0 0 1px #2e2e2e;
+  --overlay: color-mix(in srgb, #050713 72%, transparent);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 24%), 0 10px 30px rgb(0 0 0 / 18%);
+  --shadow-popover: 0 20px 56px rgb(0 0 0 / 42%);
   color-scheme: dark;
 }
 
@@ -147,9 +145,13 @@ html[data-theme="dark"] {
   --color-series-rs: var(--series-rs);
   --color-series-alt: var(--series-alt);
   --color-series-violet: var(--series-violet);
-  /* One sans family for UI and data; numbers get tabular figures via .font-data. */
-  --font-body: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-data: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-series-draw: var(--series-draw);
+  --color-marker-pocket-pivot: var(--marker-pocket-pivot);
+  --color-marker-gap-up: var(--marker-gap-up);
+  --color-marker-earnings: var(--marker-earnings);
+  --color-marker-corp-action: var(--marker-corp-action);
+  --font-body: "Manrope Variable", "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, monospace;
   --font-sans: var(--font-body);
 }
 

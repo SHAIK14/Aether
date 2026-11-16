@@ -111,13 +111,15 @@ _MOVERS = text(
         SELECT period_end, sales_cr, pat_cr FROM fundamentals_period f
         WHERE f.symbol_id = e.symbol_id AND f.period_type = 'Q'
           AND f.period_end < c.event_date AND f.period_end >= c.event_date - 100
-        ORDER BY f.period_end DESC LIMIT 1
+          AND f.sales_cr IS NOT NULL
+        ORDER BY f.period_end DESC, CASE f.source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END LIMIT 1
     ) q ON c.tag = 'results'
     LEFT JOIN LATERAL (
         SELECT sales_cr, pat_cr FROM fundamentals_period f
         WHERE f.symbol_id = e.symbol_id AND f.period_type = 'Q'
           AND f.period_end BETWEEN q.period_end - 375 AND q.period_end - 355
-        ORDER BY f.period_end DESC LIMIT 1
+          AND f.sales_cr IS NOT NULL
+        ORDER BY f.period_end DESC, CASE f.source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END LIMIT 1
     ) ql ON q.period_end IS NOT NULL
     LEFT JOIN LATERAL (
         SELECT n.title, n.link, n.source FROM news n

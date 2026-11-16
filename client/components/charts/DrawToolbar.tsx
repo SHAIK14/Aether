@@ -26,10 +26,10 @@ export function DrawToolbar({
   hasDrawings: boolean;
 }) {
   const btn = (active: boolean) =>
-    `flex items-center justify-center rounded px-1.5 py-1 ${active ? "is-selected-slab" : "text-muted hover:text-primary"}`;
+    `ui-icon-button ${active ? "is-selected-slab" : ""}`;
 
   return (
-    <div className="pointer-events-auto absolute right-1 top-1 z-20 flex items-center gap-0.5 rounded bg-surface/85 px-1 py-0.5 backdrop-blur-sm">
+    <div className="ui-panel pointer-events-auto absolute right-1 top-1 z-20 flex items-center gap-0.5 p-1 shadow-[var(--shadow-popover)]">
       <button type="button" title="Cursor (no drawing)" onClick={() => onModeChange("none")} className={btn(mode === "none")}>
         <IconCursor />
       </button>
@@ -49,11 +49,11 @@ export function DrawToolbar({
         />
       </label>
       {hasDrawings && (
-        <button type="button" title="Clear all drawings" onClick={onClear} className="flex items-center justify-center rounded px-1.5 py-1 text-muted hover:text-down">
+        <button type="button" title="Clear all drawings" aria-label="Clear all drawings" onClick={onClear} className="ui-icon-button hover:text-down">
           <IconTrash />
         </button>
       )}
-      <button type="button" title="Export chart as PNG" onClick={onExport} className="flex items-center justify-center rounded px-1.5 py-1 text-muted hover:text-primary">
+      <button type="button" title="Export chart as PNG" aria-label="Export chart as PNG" onClick={onExport} className="ui-icon-button">
         <IconDownload />
       </button>
     </div>

@@ -1,4 +1,5 @@
 import type { IndicatorType } from "@/components/charts/indicatorMath";
+import { CHART_COLOR_PRESETS } from "@/components/charts/chartTheme";
 
 export type IndicatorSlot = {
   id: string;
@@ -66,9 +67,9 @@ export type ChartSettings = {
 // never collide with the gain-green / loss-red candles. Stored as hex because users can repaint any slot
 // and saved layouts keep whatever they picked.
 export const DEFAULT_INDICATORS: IndicatorSlot[] = [
-  { id: "sma50", type: "SMA", length: 50, color: "#3b82f6", visible: true },
-  { id: "sma150", type: "SMA", length: 150, color: "#a855f7", visible: true },
-  { id: "sma200", type: "SMA", length: 200, color: "#d97706", visible: true },
+  { id: "sma50", type: "SMA", length: 50, color: CHART_COLOR_PRESETS.blue, visible: true },
+  { id: "sma150", type: "SMA", length: 150, color: CHART_COLOR_PRESETS.violet, visible: true },
+  { id: "sma200", type: "SMA", length: 200, color: CHART_COLOR_PRESETS.amber, visible: true },
 ];
 
 export const DEFAULT_CHART_SETTINGS: ChartSettings = {
