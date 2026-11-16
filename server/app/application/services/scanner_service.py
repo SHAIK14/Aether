@@ -833,7 +833,7 @@ class ScannerService:
                         ORDER BY f.period_end DESC LIMIT 1
                     ) ys ON TRUE
                     WHERE c.tag = 'order' AND c.value_cr IS NOT NULL
-                      AND c.event_date BETWEEN :asof - 30 AND :asof
+                      AND c.event_date BETWEEN CAST(:asof AS date) - 30 AND CAST(:asof AS date)
                     GROUP BY c.symbol_id, ys.sales_cr
                     """
                 ),
