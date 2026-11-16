@@ -840,6 +840,7 @@ class ScanHitSchema(BaseModel):
     shariah_aaoifi: str | None = None
     group_hot_pct: Decimal | None = None
     order_pct: Decimal | None = None
+    order_book_years: Decimal | None = None
     conviction_5d: Decimal | None = None
     conviction_22d: Decimal | None = None
     conviction_accel: bool = False
@@ -1177,6 +1178,7 @@ class StockDossierResponse(BaseModel):
     fuel: FuelSchema | None = None
     shariah: ShariahSchema | None = None
     fundamentals_read: dict | None = None
+    concall: dict | None = None
     next_board_meeting_date: date | None = None
     next_board_meeting_purpose: str | None = None
     insider_buy_value_90d: Decimal | None = None

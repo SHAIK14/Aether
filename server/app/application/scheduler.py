@@ -572,6 +572,16 @@ class DeskScheduler:
                         )
                     except Exception:
                         log.exception("scheduler news failed")
+                    # Own try block: read a few new concall transcripts each poll.
+                    try:
+                        from app.application.services.concall_service import read_transcripts
+
+                        n_read, n_good = await read_transcripts(session, since - timedelta(days=14), limit=5)
+                        if n_read:
+                            log.info("scheduler transcripts read=%s with_highlights=%s", n_read, n_good)
+                    except Exception:
+                        await session.rollback()
+                        log.exception("scheduler transcripts failed")
                     try:
                         from app.application.services.catalysts import fill_order_values_from_news
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import { FuelCard } from "@/components/stock/FuelCard";
+import { ConcallCard } from "@/components/stock/ConcallCard";
 import { FundamentalsCard } from "@/components/stock/FundamentalsCard";
 import { PriceChart } from "@/components/stock/PriceChart";
 import { ShariahCard } from "@/components/stock/ShariahCard";
@@ -169,6 +170,7 @@ export default function StockPage() {
           <HeaderStrip d={data} />
           <FuelCard symbol={symbol} fuel={data.fuel} />
           <FundamentalsCard data={data.fundamentals_read} />
+          <ConcallCard data={data.concall} />
           <PriceChart symbol={symbol} />
           {rsLine && rsLine.points.length > 10 && (
             <RsLinePanel

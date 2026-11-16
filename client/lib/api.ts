@@ -1002,6 +1002,7 @@ export type StockDossier = {
   fuel?: FuelRead | null;
   shariah?: ShariahScreen | null;
   fundamentals_read?: FundamentalsRead | null;
+  concall?: Concall | null;
   next_board_meeting_date?: string | null;
   next_board_meeting_purpose?: string | null;
   insider_buy_value_90d?: string | null;
@@ -1211,6 +1212,7 @@ export type ScanHit = {
   shariah_aaoifi?: ShariahStatus | null;
   group_hot_pct?: string | null;
   order_pct?: string | null;
+  order_book_years?: string | null;
   conviction_5d?: string | null;
   conviction_22d?: string | null;
   conviction_accel?: boolean;
@@ -1726,4 +1728,13 @@ export type FundamentalsRead = {
   year_end: string | null;
   checks: FundamentalsCheck[];
   urgency: string[];
+};
+
+/** What management said on the latest readable concall (server: concall_read.py). Quotes, not a summary. */
+export type Concall = {
+  date: string;
+  url: string | null;
+  order_book_cr: number | null;
+  order_book_years: number | null;
+  highlights: { topic: string; label: string; text: string }[];
 };

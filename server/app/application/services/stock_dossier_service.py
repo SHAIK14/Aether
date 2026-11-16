@@ -197,6 +197,8 @@ class StockDossier:
     shariah: dict | None = None
     # Six plain-language checks (fundamentals_read.py) + reasons to act now.
     fundamentals_read: dict | None = None
+    # What management said on the latest readable concall (concall_service.py).
+    concall: dict | None = None
     next_board_meeting_date: date | None = None
     next_board_meeting_purpose: str | None = None
     insider_buy_value_90d: Decimal | None = None
@@ -413,6 +415,7 @@ class StockDossierService:
             fundamentals_read=await self._fundamentals_read(
                 symbol.id, quarters, annuals, meta, next_bm.meeting_date if next_bm else None
             ),
+            concall=await self._concall(symbol.id),
             next_board_meeting_date=next_bm.meeting_date if next_bm else None,
             next_board_meeting_purpose=next_bm.purpose if next_bm else None,
             insider_buy_value_90d=insider_buy_val,
@@ -496,6 +499,11 @@ class StockDossierService:
         out = [_to_period(r) for r in best.values()]
         out.sort(key=lambda p: (p.period_type, p.period_end))
         return out
+
+    async def _concall(self, symbol_id) -> dict | None:
+        from app.application.services.concall_service import latest_concall
+
+        return await latest_concall(self._session, symbol_id)
 
     async def _fundamentals_read(self, symbol_id, quarters, annuals, meta, next_results) -> dict:
         from sqlalchemy import text as sql_text
