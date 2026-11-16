@@ -58,6 +58,18 @@ _SQL = text(
         WHERE x.symbol_id = :sid AND n.published_at >= :start
     ) t WHERE rn <= 2
     UNION ALL
+    -- Headlines about this stock's sector that name no company; one a day, last 30 days.
+    SELECT d, 'news_sector', NULL, title, link FROM (
+        SELECT (n.published_at AT TIME ZONE 'Asia/Kolkata')::date AS d, n.title, n.link,
+               row_number() OVER (
+                   PARTITION BY (n.published_at AT TIME ZONE 'Asia/Kolkata')::date
+                   ORDER BY n.published_at DESC
+               ) AS rn
+        FROM news n JOIN news_sectors x ON x.news_id = n.id
+        WHERE x.sector = (SELECT sector FROM symbol_meta WHERE symbol_id = :sid)
+          AND n.published_at >= GREATEST(:start, :today - 30)
+    ) t WHERE rn <= 1
+    UNION ALL
     SELECT (broadcast_at AT TIME ZONE 'Asia/Kolkata')::date, 'doc_' || kind, NULL,
            left(min(title), 160), min(nse_url)
     FROM corp_documents

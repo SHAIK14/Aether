@@ -1603,6 +1603,10 @@ export type BurstMover = {
   news_title?: string | null;
   news_link?: string | null;
   news_source?: string | null;
+  sector?: string | null;
+  sector_news_title?: string | null;
+  sector_news_link?: string | null;
+  sector_news_source?: string | null;
   group_move?: string | null;
 };
 

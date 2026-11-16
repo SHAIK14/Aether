@@ -150,6 +150,14 @@ export function BurstMonitor({ data }: { data: BurstMonitorData | null }) {
                       {m.news_source ? ` · ${m.news_source}` : ""}
                     </a>
                   </>
+                ) : m.sector_news_title && m.sector_news_link ? (
+                  <>
+                    <span className="shrink-0 font-medium text-primary">Sector news</span>
+                    <a href={m.sector_news_link} target="_blank" rel="noreferrer" className="min-w-0 truncate text-muted hover:text-primary hover:underline">
+                      {m.sector_news_title}
+                      {m.sector_news_source ? ` · ${m.sector_news_source}` : ""}
+                    </a>
+                  </>
                 ) : m.group_move ? (
                   <>
                     <span className="shrink-0 font-medium text-primary">Group move</span>

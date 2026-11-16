@@ -88,6 +88,7 @@ _MOVERS = text(
            c.value_cr, ys.sales_cr AS yearly_sales, q.sales_cr AS q_sales, q.pat_cr AS q_pat,
            ql.sales_cr AS ql_sales, ql.pat_cr AS ql_pat,
            n.title AS news_title, n.link AS news_link, n.source AS news_source,
+           sn.title AS sector_title, sn.link AS sector_link, sn.source AS sector_source, m.sector,
            g.movers AS group_movers, g.members AS group_members
     FROM stock_events e
     JOIN symbols s ON s.id = e.symbol_id AND s.is_active
@@ -128,6 +129,14 @@ _MOVERS = text(
           AND n.published_at >= e.event_date - 3 AND n.published_at < e.event_date + 2
         ORDER BY n.published_at DESC LIMIT 1
     ) n ON TRUE
+    LEFT JOIN LATERAL (
+        -- A headline about the stock's sector that names no company.
+        SELECT n.title, n.link, n.source FROM news n
+        JOIN news_sectors x ON x.news_id = n.id
+        WHERE x.sector = m.sector
+          AND n.published_at >= e.event_date - 2 AND n.published_at < e.event_date + 2
+        ORDER BY n.published_at DESC LIMIT 1
+    ) sn ON TRUE
     LEFT JOIN LATERAL (
         -- How many of the stock's industry also burst today.
         SELECT count(*) FILTER (WHERE e2.symbol_id IS NOT NULL) AS movers, count(*) AS members
@@ -189,6 +198,10 @@ class BurstMonitorService:
                     "news_title": r.news_title,
                     "news_link": r.news_link,
                     "news_source": SOURCE_LABEL.get(r.news_source or "", r.news_source),
+                    "sector": r.sector,
+                    "sector_news_title": r.sector_title,
+                    "sector_news_link": r.sector_link,
+                    "sector_news_source": SOURCE_LABEL.get(r.sector_source or "", r.sector_source),
                     # A group move: 4+ of the industry, and at least a fifth of it, burst today.
                     "group_move": (
                         f"{r.group_movers} of {r.group_members} in {r.industry} moved today"

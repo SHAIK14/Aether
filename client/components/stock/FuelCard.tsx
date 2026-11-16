@@ -40,6 +40,8 @@ function viewOf(e: TimelineEvent): EventView {
       return { label: `Bulk / block sell ${crore(e.value)}`, tone: "text-down" };
     case "news":
       return { label: "News", tone: "text-secondary" };
+    case "news_sector":
+      return { label: "Sector news", tone: "text-secondary" };
     case "doc_transcript":
       return { label: "Call transcript", tone: "text-secondary" };
     case "doc_ppt":

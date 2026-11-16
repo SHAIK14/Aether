@@ -25,6 +25,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.services.news_sectors import sectors_for
 from app.domain.entities import SyncJobType
 from app.domain.repositories import SyncRunRepository
 
@@ -212,6 +213,22 @@ class NewsIngestService:
                         "ON CONFLICT DO NOTHING"
                     ),
                     links,
+                )
+            # Headlines that name no company may still be about a sector.
+            named = {l["news_id"] for l in links}
+            sector_rows = [
+                {"news_id": i.id, "sector": sec}
+                for i in fresh
+                if i.id not in named
+                for sec in sectors_for(i.title)
+            ]
+            if sector_rows:
+                await self._session.execute(
+                    text(
+                        "INSERT INTO news_sectors (news_id, sector) VALUES (:news_id, :sector) "
+                        "ON CONFLICT DO NOTHING"
+                    ),
+                    sector_rows,
                 )
             if run:
                 await self._sync_runs.complete_success(run.id, len(fresh))
