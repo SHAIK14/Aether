@@ -39,7 +39,7 @@ _WE = re.compile(r"\b(?:we|our|us)\b", re.I)
 _MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
 _FURNITURE = re.compile(
     r"\bPage \d+ of \d+\b|"
-    rf"\b[A-Z][A-Za-z&.'()\- ]{{3,60}} (?:Limited|Ltd\.?) (?:{_MONTHS}) \d{{1,2}} ?, ?\d[\d ]{{3,4}}(?!\d)",
+    rf"\b[A-Z][A-Za-z&.'()\- ]{{3,60}} (?:Limited|Ltd\.?) (?:{_MONTHS}) \d{{1,2}} ?, ?\d[\d ]{{3,4}}(?!\d)(?: ?:)?",
 )
 # Safe-harbour boilerplate and call logistics.
 _BOILER = re.compile(
@@ -63,7 +63,7 @@ def clean(text: str | None) -> str:
     # Collapse line breaks first: page headers span lines in the raw text.
     t = re.sub(r"\s+", " ", text or "")
     t = _FURNITURE.sub(" ", t)
-    return re.sub(r"\s+", " ", t).replace(" ,", ",").replace(" .", ".").replace(" :", ":").strip()
+    return re.sub(r"\s+", " ", t).replace(" ,", ",").replace(" .", ".").strip()
 
 
 def sentences(text: str) -> list[str]:
