@@ -1094,6 +1094,11 @@ class BurstMoverSchema(BaseModel):
     news_link: str | None = None
     news_source: str | None = None
     sector: str | None = None
+    prior_tag: str | None = None
+    prior_title: str | None = None
+    prior_url: str | None = None
+    prior_date: date | None = None
+    prior_days: int | None = None
     sector_news_title: str | None = None
     sector_news_link: str | None = None
     sector_news_source: str | None = None

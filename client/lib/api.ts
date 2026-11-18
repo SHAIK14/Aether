@@ -1608,6 +1608,11 @@ export type BurstMover = {
   news_link?: string | null;
   news_source?: string | null;
   sector?: string | null;
+  prior_tag?: string | null;
+  prior_title?: string | null;
+  prior_url?: string | null;
+  prior_date?: string | null;
+  prior_days?: number | null;
   sector_news_title?: string | null;
   sector_news_link?: string | null;
   sector_news_source?: string | null;

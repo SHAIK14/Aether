@@ -1,5 +1,9 @@
 """Ingest NSE PIT Regulation 7 disclosures -> insider_trades.
 
+Source since 3 May 2026: the corporates-pit-gg filings list plus one XBRL file
+per filing (the older corporates-pit endpoint returns an empty list). Each
+file is read once; at most `max_files` per run.
+
 Filings are immutable once broadcast (a disclosure is never re-filed under
 the same `did`), so this is effectively insert-only; the upsert only guards
 against re-polling an overlapping date window.
@@ -12,12 +16,13 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import uuid4
 
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.entities import SyncJobType
 from app.domain.repositories import SymbolRepository, SyncRunRepository
-from app.infrastructure.nse.insider_trading import NseInsiderTradingClient
+from app.infrastructure.nse.insider_trading import NseInsiderTradingClient, parse_insider_xbrl
 from app.infrastructure.persistence.models import InsiderTradeModel
 
 
@@ -35,18 +40,55 @@ class InsiderTradingIngestService:
         symbols: SymbolRepository,
         sync_runs: SyncRunRepository,
         client: NseInsiderTradingClient | None = None,
+        max_files: int = 60,
+        delay: float = 0.3,
     ) -> None:
+        self._max_files = max_files
+        self._delay = delay
+        self.listed = self.pending = 0
         self._session = session
         self._symbols = symbols
         self._sync_runs = sync_runs
         self._client = client or NseInsiderTradingClient()
 
-    async def ingest(self, from_date: date, to_date: date) -> InsiderTradingIngestResult:
+    async def _fetch_new_filings(self, from_date: date | None, to_date: date | None, id_map: dict) -> list:
+        """List filings, then read the XBRL of those not stored yet. A filing
+        that revises an earlier one replaces that one's rows. One unreadable
+        file is skipped, not fatal."""
+        filings = await asyncio.to_thread(self._client.list_filings, from_date, to_date)
+        known = {
+            r[0]
+            for r in (
+                await self._session.execute(
+                    text("SELECT DISTINCT xbrl_url FROM insider_trades WHERE xbrl_url = ANY(:urls)"),
+                    {"urls": [f.xbrl_url for f in filings]},
+                )
+            ).all()
+        }
+        todo = [f for f in filings if f.xbrl_url not in known and f.symbol in id_map][: self._max_files]
+        out: list = []
+        for f in todo:
+            try:
+                xml = await asyncio.to_thread(self._client.download_xml, f.xbrl_url)
+                trades = parse_insider_xbrl(xml, f)
+            except Exception:  # noqa: BLE001
+                continue
+            if f.prev_app_id and trades:
+                await self._session.execute(
+                    text("DELETE FROM insider_trades WHERE nse_disclosure_id LIKE :p"),
+                    {"p": f"g{f.prev_app_id}-%"},
+                )
+            out.extend(trades)
+            await asyncio.sleep(self._delay)
+        self.listed, self.pending = len(filings), max(0, len([f for f in filings if f.xbrl_url not in known and f.symbol in id_map]) - len(todo))
+        return out
+
+    async def ingest(self, from_date: date | None, to_date: date | None) -> InsiderTradingIngestResult:
         run = await self._sync_runs.create(SyncJobType.NSE_INSIDER_TRADING.value)
         await self._session.commit()
         try:
-            rows = await asyncio.to_thread(self._client.fetch, from_date, to_date)
             id_map = await self._symbols.get_active_symbol_id_map()
+            rows = await self._fetch_new_filings(from_date, to_date, id_map)
 
             matched = 0
             upserted = 0

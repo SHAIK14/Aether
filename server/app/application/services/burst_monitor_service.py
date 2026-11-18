@@ -88,6 +88,8 @@ _MOVERS = text(
            c.value_cr, ys.sales_cr AS yearly_sales, q.sales_cr AS q_sales, q.pat_cr AS q_pat,
            ql.sales_cr AS ql_sales, ql.pat_cr AS ql_pat,
            n.title AS news_title, n.link AS news_link, n.source AS news_source,
+           pc.tag AS prior_tag, pc.title AS prior_title, pc.url AS prior_url,
+           pc.event_date AS prior_date, pc.value_cr AS prior_value,
            sn.title AS sector_title, sn.link AS sector_link, sn.source AS sector_source, m.sector,
            g.movers AS group_movers, g.members AS group_members
     FROM stock_events e
@@ -129,6 +131,15 @@ _MOVERS = text(
           AND n.published_at >= e.event_date - 3 AND n.published_at < e.event_date + 2
         ORDER BY n.published_at DESC LIMIT 1
     ) n ON TRUE
+    LEFT JOIN LATERAL (
+        -- Story memory: the last material catalyst in the 90 days before the
+        -- recent window. A move often continues an older story.
+        SELECT tag, title, url, event_date, value_cr FROM catalysts p
+        WHERE p.symbol_id = e.symbol_id
+          AND p.event_date BETWEEN e.event_date - 90 AND e.event_date - 6
+          AND p.tag IN ('results', 'order', 'capex', 'acquisition', 'approval', 'fund_raise')
+        ORDER BY p.event_date DESC, p.value_cr DESC NULLS LAST LIMIT 1
+    ) pc ON c.tag IS NULL
     LEFT JOIN LATERAL (
         -- A headline about the stock's sector that names no company.
         SELECT n.title, n.link, n.source FROM news n
@@ -198,6 +209,11 @@ class BurstMonitorService:
                     "news_title": r.news_title,
                     "news_link": r.news_link,
                     "news_source": SOURCE_LABEL.get(r.news_source or "", r.news_source),
+                    "prior_tag": r.prior_tag,
+                    "prior_title": r.prior_title,
+                    "prior_url": r.prior_url,
+                    "prior_date": r.prior_date,
+                    "prior_days": (asof - r.prior_date).days if r.prior_date else None,
                     "sector": r.sector,
                     "sector_news_title": r.sector_title,
                     "sector_news_link": r.sector_link,

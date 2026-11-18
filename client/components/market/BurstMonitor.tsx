@@ -163,6 +163,19 @@ export function BurstMonitor({ data }: { data: BurstMonitorData | null }) {
                     <span className="shrink-0 font-medium text-primary">Group move</span>
                     <span className="min-w-0 truncate text-muted">{m.group_move}</span>
                   </>
+                ) : m.prior_tag ? (
+                  <>
+                    <span className="shrink-0 font-medium text-secondary">
+                      Earlier: {CATALYST_LABEL[m.prior_tag] ?? m.prior_tag} · {m.prior_days}d ago
+                    </span>
+                    {m.prior_url ? (
+                      <a href={m.prior_url} target="_blank" rel="noreferrer" className="min-w-0 truncate text-muted hover:text-primary hover:underline">
+                        {m.prior_title}
+                      </a>
+                    ) : (
+                      <span className="min-w-0 truncate text-muted">{m.prior_title}</span>
+                    )}
+                  </>
                 ) : (
                   <span className="min-w-0 truncate text-muted">No filing or headline found · {m.industry}</span>
                 )}

@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 WARM_URL = "https://www.nseindia.com/companies-listing/corporate-filings-insider-trading"
 PIT_URL = "https://www.nseindia.com/api/corporates-pit"
+# Since 3 May 2026 NSE lists insider disclosures here, one row per filing with
+# its XBRL file; the older corporates-pit endpoint answers with an empty list.
+PIT_FILINGS_URL = "https://www.nseindia.com/api/corporates-pit-gg"
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -62,6 +65,10 @@ def _parse_filed_at(raw: str | None) -> datetime | None:
         return None
     try:
         return datetime.strptime(raw.strip(), "%d-%b-%Y %H:%M").replace(tzinfo=IST)
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(raw.strip(), "%d-%b-%Y %H:%M:%S").replace(tzinfo=IST)
     except ValueError:
         return None
 
@@ -162,3 +169,117 @@ class NseInsiderTradingClient:
                 )
             )
         return out
+
+    def list_filings(self, from_date: date | None, to_date: date | None) -> list[InsiderFiling]:
+        qs = "index=equities"
+        if from_date and to_date:
+            qs += f"&from_date={from_date.strftime('%d-%m-%Y')}&to_date={to_date.strftime('%d-%m-%Y')}"
+        with httpx.Client(headers=self._headers, follow_redirects=True, timeout=self._timeout) as client:
+            resp = self._get(client, f"{PIT_FILINGS_URL}?{qs}")
+            if resp.status_code != 200:
+                raise NseInsiderTradingError(f"corporates-pit-gg HTTP {resp.status_code}")
+            raw = resp.json()
+        if not isinstance(raw, dict) or "data" not in raw:
+            raise NseInsiderTradingError("corporates-pit-gg unexpected shape")
+        out: list[InsiderFiling] = []
+        for row in raw["data"]:
+            app_id = str(row.get("appId") or "").strip()
+            symbol = (row.get("symbol") or "").strip().upper()
+            url = (row.get("xmlFileName") or "").strip()
+            if not app_id or not symbol or not url.lower().endswith(".xml"):
+                continue
+            out.append(
+                InsiderFiling(
+                    app_id=app_id,
+                    prev_app_id=str(row["prevAppId"]).strip() if row.get("prevAppId") else None,
+                    symbol=symbol,
+                    xbrl_url=url,
+                    broadcast_at=_parse_filed_at(row.get("broadcastDateTime")),
+                )
+            )
+        return out
+
+
+    def download_xml(self, url: str) -> str:
+        with httpx.Client(headers=self._headers, follow_redirects=True, timeout=self._timeout) as client:
+            resp = client.get(url)
+            if resp.status_code != 200:
+                raise NseInsiderTradingError(f"insider xbrl HTTP {resp.status_code}")
+            return resp.text
+
+
+@dataclass(frozen=True, slots=True)
+class InsiderFiling:
+    app_id: str
+    prev_app_id: str | None
+    symbol: str
+    xbrl_url: str
+    broadcast_at: datetime | None
+
+
+_X = {
+    "name": "NameOfThePerson",
+    "category": "CategoryOfPerson",
+    "security": "TypeOfInstrument",
+    "txn": "SecuritiesAcquiredOrDisposedTransactionType",
+    "mode": "ModeOfAcquisitionOrDisposal",
+    "qty": "SecuritiesAcquiredOrDisposedNumberOfSecurity",
+    "value": "SecuritiesAcquiredOrDisposedValueOfSecurity",
+    "before_no": "SecuritiesHeldPriorToAcquisitionOrDisposalNumberOfSecurity",
+    "before_pct": "SecuritiesHeldPriorToAcquisitionOrDisposalPercentageOfShareholding",
+    "after_no": "SecuritiesHeldPostAcquistionOrDisposalNumberOfSecurity",  # NSE's spelling
+    "after_pct": "SecuritiesHeldPostAcquistionOrDisposalPercentageOfShareholding",
+    "intimated": "DateOfIntimationToCompany",
+}
+
+
+def _pct(raw) -> float | None:  # noqa: ANN001
+    """The XBRL states holdings as a fraction (0.2975); the table holds percent."""
+    v = _num(raw)
+    return round(v * 100, 4) if v is not None else None
+
+
+def parse_insider_xbrl(xml_text: str, filing: InsiderFiling) -> list[InsiderTrade]:
+    """One InsiderTrade per person disclosed in the filing (contexts Disclosure1..n)."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(xml_text)
+    by_ctx: dict[str, dict[str, str]] = {}
+    for el in root.iter():
+        ctx = el.attrib.get("contextRef")
+        if not ctx or not ctx.startswith("Disclosure"):
+            continue
+        by_ctx.setdefault(ctx, {})[el.tag.rsplit("}", 1)[-1]] = (el.text or "").strip()
+    out: list[InsiderTrade] = []
+    for ctx, f in by_ctx.items():
+        name = f.get(_X["name"], "")
+        intim = None
+        try:
+            intim = date.fromisoformat(f.get(_X["intimated"], "")[:10])
+        except ValueError:
+            pass
+        if intim is None and filing.broadcast_at is not None:
+            intim = filing.broadcast_at.date()
+        if not name or intim is None:
+            continue
+        out.append(
+            InsiderTrade(
+                disclosure_id=f"g{filing.app_id}-{ctx.removeprefix('Disclosure')}"[:32],
+                symbol=filing.symbol,
+                acquirer_name=name[:256],
+                person_category=f.get(_X["category"]) or None,
+                transaction_type=f.get(_X["txn"]) or None,
+                acq_mode=f.get(_X["mode"]) or None,
+                security_type=f.get(_X["security"]) or None,
+                security_quantity=_num(f.get(_X["qty"])),
+                security_value=_num(f.get(_X["value"])),
+                before_shares_no=_num(f.get(_X["before_no"])),
+                before_shares_pct=_pct(f.get(_X["before_pct"])),
+                after_shares_no=_num(f.get(_X["after_no"])),
+                after_shares_pct=_pct(f.get(_X["after_pct"])),
+                intimation_date=intim,
+                filed_at=filing.broadcast_at,
+                xbrl_url=filing.xbrl_url,
+            )
+        )
+    return out
