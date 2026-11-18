@@ -199,6 +199,8 @@ class StockDossier:
     fundamentals_read: dict | None = None
     # What management said on the latest readable concall (concall_service.py).
     concall: dict | None = None
+    # Tested setups this stock matches today, with their track record (setup_match.py).
+    setups: list | None = None
     next_board_meeting_date: date | None = None
     next_board_meeting_purpose: str | None = None
     insider_buy_value_90d: Decimal | None = None
@@ -416,6 +418,7 @@ class StockDossierService:
                 symbol.id, quarters, annuals, meta, next_bm.meeting_date if next_bm else None
             ),
             concall=await self._concall(symbol.id),
+            setups=await self._setups(symbol.id, metrics, meta, pct_52w, adj_close, sma50),
             next_board_meeting_date=next_bm.meeting_date if next_bm else None,
             next_board_meeting_purpose=next_bm.purpose if next_bm else None,
             insider_buy_value_90d=insider_buy_val,
@@ -499,6 +502,23 @@ class StockDossierService:
         out = [_to_period(r) for r in best.values()]
         out.sort(key=lambda p: (p.period_type, p.period_end))
         return out
+
+    async def _setups(self, symbol_id, metrics, meta, pct_52w, close, sma50) -> list:
+        from app.application.services.scanner_service import ScannerService
+        from app.application.services.setup_match import setup_matches
+
+        if metrics is None:
+            return []
+        hot = (await ScannerService(self._session)._group_hot(metrics.asof_date)).get(meta.industry) if meta else None
+        return await setup_matches(
+            self._session,
+            symbol_id,
+            metrics.asof_date,
+            rs=metrics.rs_rating,
+            pct_from_high=float(pct_52w) if pct_52w is not None else None,
+            above_sma50=close is not None and sma50 is not None and close > sma50,
+            group_hot_pct=float(hot) if hot is not None else None,
+        )
 
     async def _concall(self, symbol_id) -> dict | None:
         from app.application.services.concall_service import latest_concall

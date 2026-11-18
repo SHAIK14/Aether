@@ -1530,6 +1530,7 @@ async def get_stock_dossier(
         shariah=d.shariah,
         fundamentals_read=d.fundamentals_read,
         concall=d.concall,
+        setups=d.setups,
         next_board_meeting_date=d.next_board_meeting_date,
         next_board_meeting_purpose=d.next_board_meeting_purpose,
         insider_buy_value_90d=d.insider_buy_value_90d,

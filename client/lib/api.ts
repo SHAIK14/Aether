@@ -1005,6 +1005,7 @@ export type StockDossier = {
   shariah?: ShariahScreen | null;
   fundamentals_read?: FundamentalsRead | null;
   concall?: Concall | null;
+  setups?: SetupMatch[] | null;
   next_board_meeting_date?: string | null;
   next_board_meeting_purpose?: string | null;
   insider_buy_value_90d?: string | null;
@@ -1778,3 +1779,14 @@ export type Shortlist = {
 /** What each data source last produced (server: data_health.py). problems = sources that went quiet. */
 export type DataHealthCheck = { key: string; label: string; ok: boolean; latest: string | number | null; message: string };
 export type DataHealth = { ok: boolean; checked_at: string; problems: DataHealthCheck[]; checks: DataHealthCheck[] };
+
+/** A tested setup this stock matches today, with its track record (server: setup_match.py). */
+export type SetupMatch = {
+  key: string;
+  label: string;
+  edge60: number | null;
+  win20: number | null;
+  cases: number | null;
+  verdict: string | null;
+  tone: "good" | "bad" | "neutral";
+};

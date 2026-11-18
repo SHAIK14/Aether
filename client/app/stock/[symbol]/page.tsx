@@ -7,6 +7,7 @@ import { FuelCard } from "@/components/stock/FuelCard";
 import { ConcallCard } from "@/components/stock/ConcallCard";
 import { FundamentalsCard } from "@/components/stock/FundamentalsCard";
 import { PriceChart } from "@/components/stock/PriceChart";
+import { SetupMatches } from "@/components/stock/SetupMatches";
 import { ShariahCard } from "@/components/stock/ShariahCard";
 import { StockLink } from "@/components/stock/StockLink";
 import { TickerJump } from "@/components/stock/TickerJump";
@@ -168,6 +169,7 @@ export default function StockPage() {
       {data && (
         <div className="flex flex-col gap-3">
           <HeaderStrip d={data} />
+          <SetupMatches data={data.setups} />
           <FuelCard symbol={symbol} fuel={data.fuel} />
           <FundamentalsCard data={data.fundamentals_read} />
           <ConcallCard data={data.concall} />
