@@ -4,7 +4,10 @@
       "Bash(npx tsc --noEmit *)",
       "Bash(npx tsc -b --noEmit *)",
       "Bash(npm run build)",
-      "Bash(npm run dev)"
+      "Bash(npm run dev)",
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "ClaudeInChromeDomain(www.stockscans.in)",
+      "ClaudeInChromeDomain(localhost:3000)"
     ]
   }
 }
