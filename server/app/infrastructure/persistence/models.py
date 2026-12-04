@@ -6,6 +6,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -17,7 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -610,3 +611,59 @@ class ApiKeyModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UserStoreModel(Base):
+    """Per-user JSON values for the chart workspace (migration 034)."""
+
+    __tablename__ = "user_store"
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[object] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class OptionChainModel(Base):
+    """Per-strike option rows from the F&O bhavcopy, nearest two expiries (migration 035)."""
+
+    __tablename__ = "option_chain"
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    expiry: Mapped[date] = mapped_column(Date, primary_key=True)
+    strike: Mapped[float] = mapped_column(Numeric(12, 2), primary_key=True)
+    opt: Mapped[str] = mapped_column(String(2), primary_key=True)
+    close: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    settle: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    oi: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    oi_chg: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    volume: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    underlying: Mapped[float | None] = mapped_column(Numeric(14, 2), nullable=True)
+    lot: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    iv: Mapped[float | None] = mapped_column(Float, nullable=True)
+    delta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gamma: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class OptionDailyModel(Base):
+    """One row per underlying per day: ATM IV, straddle, walls, gamma (migration 035)."""
+
+    __tablename__ = "option_daily"
+
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    spot: Mapped[float | None] = mapped_column(Numeric(14, 2), nullable=True)
+    expiry: Mapped[date | None] = mapped_column(Date, nullable=True)
+    dte: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    atm_strike: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    atm_iv: Mapped[float | None] = mapped_column(Float, nullable=True)
+    straddle: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    call_wall: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    put_wall: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    gamma_strike: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    net_gex_cr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pcr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_pain: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)

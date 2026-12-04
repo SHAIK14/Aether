@@ -7,6 +7,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.health import router as health_router
+from app.api.v1.chart_routes import router as chart_router
+from app.api.v1.insight_routes import router as insight_router
+from app.api.v1.script_routes import router as script_router
+from app.api.v1.options_routes import router as options_router
+from app.api.v1.news_routes import router as news_router
 from app.api.v1.router import router as v1_router
 from app.core.config import settings
 from app.core.logging import configure_logging
@@ -53,6 +58,13 @@ async def lifespan(app: FastAPI):
 
         sched = DeskScheduler()
         task = asyncio.create_task(sched.run_forever(), name="desk-scheduler")
+    news_task = None
+    news = None
+    if settings.scheduler_enabled and settings.news_engine_enabled:
+        from app.news_plugs import runner as news_runner
+
+        news = news_runner.start()
+        news_task = asyncio.create_task(news.run_forever(), name="news-engine")
     async with AsyncExitStack() as stack:
         # The MCP sub-app owns its own session-manager lifespan (needed for
         # the streamable-HTTP transport) -- Starlette's Mount does not start
@@ -60,6 +72,10 @@ async def lifespan(app: FastAPI):
         # explicitly here, nested inside our own.
         await stack.enter_async_context(mcp_app.router.lifespan_context(mcp_app))
         yield
+    if news is not None:
+        news.stop()
+    if news_task is not None:
+        news_task.cancel()
     if sched is not None:
         sched.stop()
     if task is not None:
@@ -114,4 +130,9 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 app.include_router(health_router)
 app.include_router(v1_router)
+app.include_router(chart_router)
+app.include_router(insight_router)
+app.include_router(script_router)
+app.include_router(options_router)
+app.include_router(news_router)
 app.mount("/mcp", McpAuthMiddleware(mcp_app))

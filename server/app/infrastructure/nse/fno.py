@@ -110,6 +110,11 @@ class NseFnoClient:
         }
 
     def fetch_day(self, trading_date: date) -> list[FnoOiRow] | None:
+        blob = self.fetch_zip(trading_date)
+        return None if blob is None else _parse_zip(blob, trading_date)
+
+    def fetch_zip(self, trading_date: date) -> bytes | None:
+        """The raw UDiFF zip (also parsed for option chains, see services/options)."""
         if trading_date.weekday() >= 5:
             return None
         url = URL.format(yyyymmdd=trading_date.strftime("%Y%m%d"))
@@ -124,7 +129,7 @@ class NseFnoClient:
                 return None
             if resp.status_code != 200:
                 raise NseFnoError(f"F&O HTTP {resp.status_code} for {trading_date}")
-            return _parse_zip(resp.content, trading_date)
+            return resp.content
 
 
 def _parse_zip(blob: bytes, expected: date) -> list[FnoOiRow]:

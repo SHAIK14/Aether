@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { InternalsStrip } from "@/components/market/InternalsStrip";
 import { AppShell } from "@/components/shell/AppShell";
-import { ChartGrid } from "@/components/charts/ChartGrid";
+import { EngineGrid } from "@/components/charts/EngineGrid";
 import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { Feedback, SegmentedControl } from "@/components/ui/primitives";
@@ -328,7 +328,7 @@ export default function IndicesPage() {
             </div>
             {memberView === "charts" ? (
               <div className="min-h-[280px] lg:h-[calc(100vh-var(--header-h)-260px)]">
-                <ChartGrid items={members.map((m) => ({ symbol: m.symbol, label: m.rs_rating != null ? `RS ${m.rs_rating}` : undefined }))} />
+                <EngineGrid items={members.map((m) => ({ symbol: m.symbol, label: m.rs_rating != null ? `RS ${m.rs_rating}` : undefined }))} />
               </div>
             ) : (
               <div className="max-h-[70vh] min-h-[280px] overflow-auto lg:h-[calc(100vh-var(--header-h)-260px)] lg:max-h-none">

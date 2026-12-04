@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, or_, select, text, update
+from sqlalchemy import case, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -78,7 +78,17 @@ class SqlAlchemySymbolRepository:
             .where(
                 (SymbolModel.symbol.startswith(up)) | (SymbolModel.name.ilike(f"%{needle}%"))
             )
-            .order_by(SymbolModel.symbol)
+            # Exact ticker, then tickers starting with the text (shortest first), then names.
+            .order_by(
+                case(
+                    (SymbolModel.symbol == up, 0),
+                    (SymbolModel.symbol.startswith(up), 1),
+                    (SymbolModel.name.ilike(f"{needle}%"), 2),
+                    else_=3,
+                ),
+                func.length(SymbolModel.symbol),
+                SymbolModel.symbol,
+            )
             .limit(limit)
         )
         result = await self._session.execute(stmt)

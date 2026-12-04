@@ -3,11 +3,11 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-/** Chart settings live in a modal on the chart — this route only existed as a page. */
+/** Old chart settings route: charts now live in the chart workspace. */
 export default function ChartSettingsRedirect() {
   const router = useRouter();
   useEffect(() => {
-    router.replace("/scan?view=charts");
+    router.replace("/chart");
   }, [router]);
   return null;
 }

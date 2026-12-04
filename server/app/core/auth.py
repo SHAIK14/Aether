@@ -25,13 +25,10 @@ def _jwks_client() -> jwt.PyJWKClient:
     return jwt.PyJWKClient(settings.clerk_jwks_url, cache_keys=True, lifespan=3600)
 
 
-async def get_current_user_id(authorization: str | None = Header(default=None)) -> str:
-    """FastAPI dependency — 401s unless a valid Clerk session JWT is present."""
+def verify_session_token(token: str) -> str:
+    """Clerk session JWT → user id. Raises HTTPException 401/503."""
     if not settings.clerk_jwks_url:
         raise HTTPException(status_code=503, detail="Auth not configured")
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="Missing bearer token")
-    token = authorization.split(" ", 1)[1].strip()
     try:
         signing_key = _jwks_client().get_signing_key_from_jwt(token)
         claims = jwt.decode(
@@ -46,6 +43,25 @@ async def get_current_user_id(authorization: str | None = Header(default=None)) 
     if not sub:
         raise HTTPException(status_code=401, detail="Invalid session: no subject")
     return sub
+
+
+async def get_current_user_id(authorization: str | None = Header(default=None)) -> str:
+    """FastAPI dependency — 401s unless a valid Clerk session JWT is present."""
+    if not settings.clerk_jwks_url:
+        raise HTTPException(status_code=503, detail="Auth not configured")
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+    return verify_session_token(authorization.split(" ", 1)[1].strip())
+
+
+async def optional_admin(authorization: str | None = Header(default=None)) -> bool:
+    """True when the request carries a valid admin session; never raises."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return False
+    try:
+        return verify_session_token(authorization.split(" ", 1)[1].strip()) in settings.admin_user_id_set
+    except HTTPException:
+        return False
 
 
 async def require_admin(user_id: str = Depends(get_current_user_id)) -> str:

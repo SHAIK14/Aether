@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
-import { ChartGrid } from "@/components/charts/ChartGrid";
+import { EngineGrid } from "@/components/charts/EngineGrid";
 import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskLoader } from "@/components/ui/DeskLoader";
@@ -171,7 +171,7 @@ export default function MoversPage() {
             </div>
             {viewMode === "charts" ? (
               <div className="min-h-0 flex-1 overflow-hidden">
-                <ChartGrid items={list.map((m) => ({ symbol: m.symbol, label: fmtPct(m.change_pct) }))} />
+                <EngineGrid items={list.map((m) => ({ symbol: m.symbol, label: fmtPct(m.change_pct) }))} />
               </div>
             ) : (
               <div className="min-h-0 flex-1 overflow-auto">

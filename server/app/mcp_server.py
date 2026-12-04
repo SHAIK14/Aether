@@ -23,7 +23,7 @@ from app.core.database import SessionLocal
 
 mcp = FastMCP(
     name="aether",
-    instructions="Read-only NSE/BSE market data: stock dossiers, fundamentals, technicals.",
+    instructions="NSE market data (stock dossiers, fundamentals, technicals, quotes) and the chart workspace watchlists.",
 )
 # We mount the returned Starlette app at /mcp ourselves (app/main.py) — its
 # own internal route would otherwise ALSO default to /mcp, doubling up to
@@ -68,6 +68,187 @@ async def get_stock_dossier(symbol: str) -> dict[str, Any]:
             "above_sma50": d.above_sma50,
             "above_sma200": d.above_sma200,
         }
+
+
+# ---- chart workspace -----------------------------------------------------------
+# The workspace stores the owner's watchlists under this key (client/lib/chartEngine/aetherStorage.ts).
+# Aether is a personal desk: the owner is the first admin user id.
+WATCHLISTS_KEY = "chart.watchlists"
+
+
+def _owner() -> str | None:
+    from app.core.config import settings
+
+    ids = [u.strip() for u in settings.admin_user_ids.split(",") if u.strip()]
+    return ids[0] if ids else None
+
+
+@mcp.tool()
+async def get_quotes(symbols: list[str]) -> list[dict[str, Any]]:
+    """Latest end-of-day close and day change for up to 500 NSE symbols.
+
+    Args:
+        symbols: NSE trading symbols, e.g. ["RELIANCE", "TCS"].
+    """
+    from app.application.services.quotes_service import QuotesService
+
+    async with SessionLocal() as session:
+        rows = await QuotesService(session).quotes(symbols)
+    return [{"symbol": q.symbol, "last": q.last, "change_pct": round(q.change_pct, 2), "volume": q.volume} for q in rows]
+
+
+@mcp.tool()
+async def list_watchlists() -> list[dict[str, Any]]:
+    """The chart workspace's watchlists: name and symbols of each."""
+    from app.application.services.user_store_service import UserStoreService
+
+    owner = _owner()
+    if not owner:
+        return []
+    async with SessionLocal() as session:
+        lists = await UserStoreService(session).get(owner, WATCHLISTS_KEY) or []
+    return [{"name": w.get("name"), "symbols": w.get("symbols", [])} for w in lists]
+
+
+@mcp.tool()
+async def add_to_watchlist(name: str, symbols: list[str]) -> dict[str, Any]:
+    """Add NSE symbols to a chart workspace watchlist, creating the list if needed.
+    Unknown symbols are skipped and reported.
+
+    Args:
+        name: Watchlist name, e.g. "Breakouts".
+        symbols: NSE trading symbols to add.
+    """
+    import time
+
+    from app.application.services.quotes_service import QuotesService
+    from app.application.services.user_store_service import UserStoreService
+
+    owner = _owner()
+    if not owner:
+        return {"error": "No admin user configured (ADMIN_USER_IDS)"}
+    wanted = [s.strip().upper() for s in symbols if s.strip()]
+    async with SessionLocal() as session:
+        known = {q.symbol for q in await QuotesService(session).quotes(wanted)}
+        store = UserStoreService(session)
+        lists = await store.get(owner, WATCHLISTS_KEY) or []
+        target = next((w for w in lists if str(w.get("name", "")).lower() == name.lower()), None)
+        if target is None:
+            target = {"id": f"w{int(time.time() * 1000):x}", "name": name, "symbols": []}
+            lists.append(target)
+        added = [s for s in wanted if s in known and s not in target["symbols"]]
+        target["symbols"] = [*target["symbols"], *added]
+        await store.put(owner, WATCHLISTS_KEY, lists)
+    return {"watchlist": target["name"], "added": added, "unknown": [s for s in wanted if s not in known], "size": len(target["symbols"])}
+
+
+# ---- news engine (docs/NEWS_ENGINE.md §14) --------------------------------------
+
+
+def _clean(v: Any) -> Any:
+    """JSON-safe: dates to ISO strings, Decimals to floats."""
+    from datetime import date, datetime
+
+    if isinstance(v, dict):
+        return {k: _clean(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple, set)):
+        return [_clean(x) for x in v]
+    if isinstance(v, (date, datetime)):
+        return v.isoformat()
+    if isinstance(v, Decimal):
+        return float(v)
+    return v
+
+
+@mcp.tool()
+async def news_events(symbol: str | None = None, types: list[str] | None = None, min_priority: int = 40, days: int = 7, limit: int = 50) -> list[dict[str, Any]]:
+    """News engine events: one per story (filings, orders, deals, ratings, results, headlines),
+    newest first, each with its priority, size, reaction and base rate.
+
+    Args:
+        symbol: NSE symbol to filter on, or None for the whole market.
+        types: event type codes (see news_taxonomy), e.g. ["order_win", "rating_down"].
+        min_priority: 0-100; 50+ is usually worth reading.
+        days: how far back.
+        limit: at most this many (max 200).
+    """
+    from datetime import datetime, timedelta
+
+    from app.news_plugs import queries as Q
+    from news_engine.clock import IST
+
+    async with SessionLocal() as session:
+        rows = await Q.feed(session, symbols=[symbol] if symbol else None, types=types, min_priority=min_priority, since=datetime.now(IST) - timedelta(days=days), limit=min(limit, 200))
+    keep = ("story_id", "symbol", "type", "type_label", "direction", "priority", "size_tier", "size_pct", "line", "published_at", "confirmed", "story", "reaction", "base_rate", "url", "facts")
+    return _clean([{k: r.get(k) for k in keep} for r in rows])
+
+
+@mcp.tool()
+async def news_story(story_id: str) -> dict[str, Any]:
+    """One story with every source that reported it, its events and links (news → filing, order → concall ...)."""
+    from app.news_plugs import queries as Q
+
+    async with SessionLocal() as session:
+        out = await Q.story(session, story_id)
+    return _clean(out or {"error": "No such story"})
+
+
+@mcp.tool()
+async def news_calendar(symbols: list[str] | None = None, days: int = 14) -> list[dict[str, Any]]:
+    """What is coming: results dates, ex-dates, F&O expiry, bans. Results items carry the stock's last four day-1 reactions."""
+    from datetime import datetime, timedelta
+
+    from app.news_plugs import queries as Q
+    from news_engine.clock import IST
+
+    today = datetime.now(IST).date()
+    async with SessionLocal() as session:
+        return _clean(await Q.calendar(session, symbols=symbols, start=today, end=today + timedelta(days=days)))
+
+
+@mcp.tool()
+async def news_base_rate(type: str, size: str | None = None, cap: str | None = None) -> list[dict[str, Any]]:
+    """What this kind of event has done to prices before: count, average and median return against the
+    market at day 0/1/5/20/60, and the share that were positive.
+
+    Args:
+        type: event type code, e.g. "order_win".
+        size: small | medium | large | none, or None for all.
+        cap: large | mid | small | micro, or None for all.
+    """
+    from app.news_plugs import queries as Q
+
+    async with SessionLocal() as session:
+        rows = await Q.base_rates(session, type=type, size=size or "*", cap=cap or "*", dir="*", window="*")
+    return _clean(rows)
+
+
+@mcp.tool()
+async def news_promises(symbol: str) -> dict[str, Any]:
+    """Management guidance from concalls and whether it was kept (met, beat, missed, raised, cut, open), with a credibility score."""
+    from app.news_plugs import queries as Q
+
+    async with SessionLocal() as session:
+        return _clean(await Q.promises(session, symbol))
+
+
+@mcp.tool()
+async def news_earnings(symbol: str) -> dict[str, Any]:
+    """The earnings chain for the latest results: run-up, quality flags and grade, surprise against
+    the company's own trend, guidance credibility, reaction, and where the readings disagree."""
+    from app.news_plugs import queries as Q
+
+    async with SessionLocal() as session:
+        out = await Q.cockpit(session, symbol)
+    return _clean(out or {"error": "No results event for this stock yet"})
+
+
+@mcp.tool()
+async def news_taxonomy() -> list[dict[str, Any]]:
+    """The news engine's event types: code, group, label, default direction and base priority."""
+    from news_engine import taxonomy
+
+    return [{"code": t.code, "group": t.group, "label": t.label, "direction": t.direction, "base": t.base} for t in taxonomy.TYPES.values()]
 
 
 class McpAuthMiddleware:

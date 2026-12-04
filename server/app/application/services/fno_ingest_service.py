@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from dataclasses import dataclass
 from datetime import date, timedelta
 from uuid import UUID
@@ -12,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.entities import SyncJobType
 from app.domain.repositories import SymbolRepository, SyncRunRepository
-from app.infrastructure.nse.fno import NseFnoClient
+from app.infrastructure.nse.fno import NseFnoClient, _parse_zip
 from app.infrastructure.persistence.models import FnoDailyModel, SymbolMetaModel
 
 
@@ -48,7 +50,16 @@ class FnoIngestService:
             day = from_date
             while day <= to_date:
                 if day.weekday() < 5:
-                    batch = await asyncio.to_thread(self._client.fetch_day, day)
+                    blob = await asyncio.to_thread(self._client.fetch_zip, day)
+                    batch = _parse_zip(blob, day) if blob else None
+                    if blob:
+                        try:
+                            from app.application.services.options.service import store_chain
+
+                            await store_chain(self._session, blob, day)
+                        except Exception:  # noqa: BLE001 - option chains must not block OI
+                            logging.getLogger(__name__).exception("option chain ingest failed for %s", day)
+                            await self._session.rollback()
                     if batch:
                         sessions += 1
                         payload = []

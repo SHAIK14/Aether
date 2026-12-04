@@ -47,8 +47,20 @@ class Settings(BaseSettings):
     kite_api_key: str = ""
     kite_access_token: str = ""
 
+    # Web push for chart alerts (scripts/generate_vapid_keys.py). Empty = push off.
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:alerts@localhost"
+
+    # Angel One SmartAPI: live prices for the private chart workspace (admin only).
+    angel_api_key: str = ""
+    angel_client_id: str = ""
+    angel_pin: str = ""
+    angel_totp_secret: str = ""
+
     # In-process desk jobs (API lifespan). Not a system cron.
     scheduler_enabled: bool = True
+    news_engine_enabled: bool = True
     scheduler_eod_after: str = "19:30"  # IST, weekdays
     scheduler_nse_interval_minutes: int = 15
 
@@ -73,6 +85,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def angel_configured(self) -> bool:
+        return bool(self.angel_api_key and self.angel_client_id and self.angel_pin and self.angel_totp_secret)
 
     @property
     def kite_configured(self) -> bool:

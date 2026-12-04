@@ -313,6 +313,20 @@ class DeskScheduler:
                         )
                     except Exception:
                         log.exception("scheduler sector-index failed")
+                    try:
+                        from app.application.services.alert_service import run_eod_alerts
+
+                        fired = await run_eod_alerts(session)
+                        log.info("scheduler chart alerts fired=%s", fired)
+                    except Exception:
+                        log.exception("scheduler chart alerts failed")
+                    try:
+                        from app.application.services.script.alerts import run_all_script_alerts
+
+                        fired = await run_all_script_alerts(session)
+                        log.info("scheduler script alerts and scans fired=%s", fired)
+                    except Exception:
+                        log.exception("scheduler script alerts failed")
                     from app.application.services.index_ingest_service import IndexIngestService
 
                     idx = await IndexIngestService(

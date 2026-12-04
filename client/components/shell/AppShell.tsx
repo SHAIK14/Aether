@@ -266,10 +266,13 @@ export function AppShell({
 
             <NavLink href="/indices" label="Indices" on={pathOn(pathname, "/indices")} />
             <NavLink href="/movers" label="Movers" on={pathOn(pathname, "/movers")} />
+            <NavLink href="/chart" label="Chart" on={pathOn(pathname, "/chart")} />
 
             <NavMenu label="Flows" active={flowsActive} items={FLOWS} />
 
             <NavLink href="/earnings" label="Earnings" on={pathOn(pathname, "/earnings")} />
+
+            <NavLink href="/news" label="News" on={pathOn(pathname, "/news")} />
 
             <NavMenu label="Screener" active={screenerActive} items={SCREENER} />
 
@@ -337,11 +340,12 @@ export function AppShell({
                 items={[
                   { href: "/indices", label: "Indices", blurb: "" },
                   { href: "/movers", label: "Movers", blurb: "" },
+                  { href: "/chart", label: "Chart", blurb: "" },
                 ]}
                 pathname={pathname}
               />
               <MobileNavSection heading="Flows" items={FLOWS} pathname={pathname} />
-              <MobileNavSection items={[{ href: "/earnings", label: "Earnings", blurb: "" }]} pathname={pathname} />
+              <MobileNavSection items={[{ href: "/earnings", label: "Earnings", blurb: "" }, { href: "/news", label: "News", blurb: "" }]} pathname={pathname} />
               <MobileNavSection heading="Screener" items={SCREENER} pathname={pathname} />
               <MobileNavSection
                 items={[

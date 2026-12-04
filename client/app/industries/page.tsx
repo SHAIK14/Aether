@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { heatBg } from "@/lib/heat";
 import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
-import { ChartGrid } from "@/components/charts/ChartGrid";
+import { EngineGrid } from "@/components/charts/EngineGrid";
 import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
@@ -851,7 +851,7 @@ function PulseStockBlotter({
             {active.empty}
           </p>
         ) : view === "charts" ? (
-          <ChartGrid items={active.rows.map((r) => ({ symbol: r.symbol, label: fmtPct(r.change_pct) }))} />
+          <EngineGrid items={active.rows.map((r) => ({ symbol: r.symbol, label: fmtPct(r.change_pct) }))} />
         ) : (
           <StockBlotterTable retLabel={retLabel} rows={active.rows} rowKey={tab} />
         )}

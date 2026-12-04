@@ -6,7 +6,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { FuelCard } from "@/components/stock/FuelCard";
 import { ConcallCard } from "@/components/stock/ConcallCard";
 import { FundamentalsCard } from "@/components/stock/FundamentalsCard";
-import { PriceChart } from "@/components/stock/PriceChart";
+import { StockChart } from "@/components/stock/StockChart";
 import { SetupMatches } from "@/components/stock/SetupMatches";
 import { ShariahCard } from "@/components/stock/ShariahCard";
 import { StockLink } from "@/components/stock/StockLink";
@@ -160,7 +160,19 @@ export default function StockPage() {
           <h1 className="font-data text-xl font-semibold tracking-tight">{symbol}</h1>
           <p className="text-xs text-muted">{data?.name ?? "…"}</p>
         </div>
-        <TickerJump initial={symbol} />
+        <div className="flex items-center gap-2">
+          <a
+            href={`/chart?symbol=${encodeURIComponent(symbol)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="ui-button"
+            data-variant="secondary"
+            title="Open in the chart workspace (new tab)"
+          >
+            Open in chart ↗
+          </a>
+          <TickerJump initial={symbol} />
+        </div>
       </div>
 
       {error && <p className="ui-feedback text-down" data-tone="error">{error}</p>}
@@ -173,7 +185,7 @@ export default function StockPage() {
           <FuelCard symbol={symbol} fuel={data.fuel} />
           <FundamentalsCard data={data.fundamentals_read} />
           <ConcallCard data={data.concall} />
-          <PriceChart symbol={symbol} />
+          <StockChart symbol={symbol} />
           {rsLine && rsLine.points.length > 10 && (
             <RsLinePanel
               series={rsLine}

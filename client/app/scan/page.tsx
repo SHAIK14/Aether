@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
-import { ChartGrid } from "@/components/charts/ChartGrid";
+import { EngineGrid } from "@/components/charts/EngineGrid";
 import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { api, type ScanHit, type ScanSlice } from "@/lib/api";
 import { downloadCsv } from "@/lib/exportDesk";
+import { openInChart } from "@/lib/chartEngine/handoff";
 import { ScanChrome, useFlash } from "@/components/scan/ScanChrome";
 import { ScanOverview } from "@/components/scan/ScanOverview";
 import { ScreenSheet } from "@/components/scan/ScreenSheet";
@@ -692,6 +693,19 @@ export default function ScanPage() {
               <IconCandles />
             </button>
           </div>
+          <button
+            type="button"
+            className="ui-button shrink-0"
+            data-variant="secondary"
+            disabled={!view.length}
+            title="Open these results in the chart workspace (new tab). Selected rows only, when some are selected."
+            onClick={() => {
+              const picked = view.filter((r) => selected.has(r.symbol)).map((r) => r.symbol);
+              openInChart(picked.length ? `${name} · selected` : name, picked.length ? picked : view.map((r) => r.symbol));
+            }}
+          >
+            Open in chart ↗
+          </button>
         </header>
 
         {error && <p className="ui-feedback m-2 shrink-0 text-down" data-tone="error">{error}</p>}
@@ -714,10 +728,12 @@ export default function ScanPage() {
                   loading && !view.length ? (
                     <DeskLoader variant="fill" label="Scanning" />
                   ) : (
-                    <ChartGrid
+                    <EngineGrid
                       items={view.map((r) => ({ symbol: r.symbol, label: r.rs_rating != null ? `RS ${r.rs_rating}` : undefined }))}
                       selected={selected}
                       onToggleSelect={toggleRow}
+                      listName={name}
+                      hideOpenAll
                     />
                   )
                 ) : loading && !rows.length ? (
