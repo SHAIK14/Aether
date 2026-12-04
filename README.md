@@ -1,135 +1,239 @@
 # Aether
 
-India NSE market intelligence — **sector → industry → stock** explorer.
+Open-source market intelligence for Indian equities (NSE): sector map, EOD analytics, FastAPI + Next.js.
 
-**Stack:** PostgreSQL 16 · FastAPI · Next.js 15  
-**Start here:** [`docs/README.md`](docs/README.md) · **Features:** [`docs/FEATURES.md`](docs/FEATURES.md) · **UI:** [`docs/UI_V3.md`](docs/UI_V3.md) · **Data:** [`docs/DATA.md`](docs/DATA.md)
+## Why this exists
 
-## What’s working now
+Most open-source market tools are built for US markets. Indian traders and developers mostly get closed platforms or paid broker APIs.
+Aether is self-hostable and runs on free, official data: NSE archives (bhavcopy, indices, deals, filings) and the public
+[tejhq/indian-markets](https://huggingface.co/datasets/tejhq/indian-markets) Hugging Face dataset.
 
-| Area | Status |
-|------|--------|
-| Universe (~2.3k NSE symbols) | ✅ `EQUITY_L.csv` → `symbols` |
-| Sector / industry map | ✅ Screener.in export → `symbol_meta` (~2.3k mapped) |
-| NSE taxonomy rollup | ✅ Official NSE Indices hierarchy → `config/nse_taxonomy.csv` |
-| Explore UI | ✅ Sector → Industry → Stocks (`/` · NSE 22 or Fine 58) |
-| Map UI | ✅ Readable taxonomy map (`/map` · donut + lists) |
-| EOD prices | ✅ NSE CM-UDiFF + TejHQ → `daily_prices` (not a stub) |
-| RS / MA / Pulse / Groups / Scan | ✅ nightly metrics on those prices |
-| Breadth / Indices / Earnings / Deals / FII | ✅ see `docs/FEATURES.md` |
+## Features
 
-**Not using Dhan.** Kite MCP = Cursor only. Paid Connect not required for EOD. Yahoo is never OHLC. Live ticks not built.
+- **Universe:** about 2.3k NSE equity symbols, seeded from NSE's `EQUITY_L.csv`.
+- **Sector map:** symbol → industry → NSE sector → macro sector, following the NSE Indices Industry Classification.
+- **Explore and Map:** drill from sector to industry to stocks, or view the whole taxonomy at once.
+- **EOD prices:** NSE CM-UDiFF bhavcopy as the primary source, with the Tej dataset filling gaps and backfilling history.
+- **Nightly metrics:** relative strength, moving averages, industry pulse, rotation groups, sector rotation quadrants.
+- **Breadth and indices:** advance/decline, new highs/lows, % above moving averages, NSE index tape and members.
+- **Scan:** filter the universe with a clause-based scanner, with an optional Shariah filter.
+- **Earnings, deals, flows:** NSE results and filings calendar, bulk/block deals, FII/DII cash flows, delivery data.
+- **Stock page:** price history, RS line, quarterly snapshot, peers, event timeline, signal history.
+- **Track record:** how past signals played out afterwards.
+- **Scheduler:** an in-process job runner that ingests EOD data after market close and polls NSE filings during the day.
+- **MCP server:** read-only market data tools for AI agents at `/mcp`, authenticated with API keys.
 
-## Quick start (macOS)
+## Screenshots
+
+![Dashboard](docs/images/dashboard.png)
+![Explore](docs/images/explore.png)
+![Map](docs/images/map.png)
+![Scan](docs/images/scan.png)
+![Stock page](docs/images/stock.png)
+
+## Quick start
+
+Works on macOS and Linux.
+
+**Prerequisites**
+
+- Python 3.12
+- Node.js 22 and npm
+- Docker with Compose, which runs PostgreSQL 16. A local PostgreSQL 16 also works; see [Without Docker](#without-docker).
+
+**1. Clone and configure**
 
 ```bash
-cd ~/Documents/Projects/aether
-chmod +x scripts/*.sh
+git clone https://github.com/SHAIK14/Aether.git && cd Aether
 cp .env.example .env
-# Set POSTGRES_PASSWORD and use the same value in DATABASE_URL.
 cp client/.env.example client/.env.local
-# Add Clerk keys to client/.env.local; set CLERK_JWKS_URL and
-# ADMIN_USER_IDS in .env to enable admin and ingest controls.
-bash scripts/setup.sh          # once: Postgres + venv + migrate + seed
 ```
 
-**Terminal 1 — API (port 8001):**
+Generate a database password and put it in **both** `POSTGRES_PASSWORD` and `DATABASE_URL` (replace `CHANGE_ME`) in `.env`:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"
+```
+
+**2. Set up the database and backend (once)**
+
+```bash
+bash scripts/setup.sh
+```
+
+This starts Postgres in Docker, creates `server/.venv`, installs Python dependencies, runs migrations and seeds the symbol universe.
+
+**3. Run**
+
+Terminal 1, the API on port 8001:
 
 ```bash
 bash scripts/start-api.sh
-# or: cd server && source .venv/bin/activate && uvicorn app.main:app --reload --port 8001
 ```
 
-**Terminal 2 — Client:**
+Terminal 2, the web app on port 3000:
 
 ```bash
 bash scripts/start-client.sh
-# or: cd client && npm run dev
 ```
 
 | Service | URL |
 |---------|-----|
-| UI | http://localhost:3000 |
-| API docs | http://localhost:8001/docs |
-| Explore | http://localhost:3000/ |
-| Map | http://localhost:3000/map |
+| Web app | http://localhost:3000 |
+| API docs (Swagger) | http://localhost:8001/docs |
 
-## Screens
+A fresh install has symbols but no prices. Load some with the [EOD ingest](#eod-prices) step below.
 
-| Route | Job |
-|-------|-----|
-| `/` | Dashboard (cockpit) |
-| `/industries` `/groups` `/analytics` | Pulse · 6m Groups · Sector structure |
-| `/movers` `/breadth` `/indices` | Session names · internals · Nifty tape |
-| `/scan` `/stock` `/explore` | Scan · one name · taxonomy drill |
-| `/earnings` `/deals` `/flows` | Filings + PPT · bulk/block · FII/DII |
+### Without Docker
 
-Full list: [`docs/FEATURES.md`](docs/FEATURES.md).
+Create a PostgreSQL 16 database and user called `aether`, set `DATABASE_URL` in `.env` to match, then:
 
-## Classification (the big piece)
-
-Screener exports already match **NSE Indices Industry Classification** (July 2023):
-
-```
-Macro (12)
-  → NSE Sector (~22)     ← Explore view=nse · Map donut
-    → Industry (~58)     ← Screener "sector" · Explore view=screener
-      → Basic (~180+)    ← Screener "industry" · stock drill
+```bash
+cd server
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head
+python scripts/seed_universe.py
+uvicorn app.main:app --reload --port 8001
 ```
 
-- Symbol assignments: Screener Excel → `scripts/refresh_sectors.py` → `symbol_meta` + `config/sector_map.csv`
-- Parent rollup: `config/nse_taxonomy.csv` (see [`config/README.md`](config/README.md))
+In another terminal: `cd client && npm install && npm run dev`.
 
-## Key API
+## Configuration
 
-| Endpoint | Notes |
-|----------|-------|
-| `GET /api/v1/explore/sectors?view=nse\|screener` | Sector list |
-| `GET /api/v1/explore/industries?sector=…&view=…` | Query params (handles `/` in names) |
-| `GET /api/v1/explore/stocks?sector=…&industry=…&view=…` | Stocks in cell |
-| `GET /api/v1/explore/taxonomy` | Full tree for Map |
+### Backend: `.env` (repo root)
 
-## Refresh sector map
+| Variable | Meaning |
+|----------|---------|
+| `POSTGRES_PASSWORD` | Password for the Docker Postgres container. Must match the one in `DATABASE_URL`. |
+| `DATABASE_URL` | Async SQLAlchemy URL, e.g. `postgresql+asyncpg://aether:<password>@localhost:5432/aether`. |
+| `API_HOST` | Interface the API binds to. |
+| `API_PORT` | API port (default `8001`). |
+| `CORS_ORIGINS` | Comma-separated origins allowed to call the API (the web app URL). |
+| `LOG_LEVEL` | Python log level, e.g. `INFO`. |
+| `ENVIRONMENT` | `development` or `production`. |
+| `KITE_API_KEY` | Optional. Zerodha Kite Connect key. Not needed for EOD data. |
+| `KITE_ACCESS_TOKEN` | Optional. Daily Kite Connect access token. |
+| `SCHEDULER_ENABLED` | `true` runs ingest jobs inside the API process. `false` means you run the scripts yourself. |
+| `SCHEDULER_EOD_AFTER` | IST time (HH:MM) after which the EOD job runs on weekdays. |
+| `SCHEDULER_NSE_INTERVAL_MINUTES` | How often the scheduler polls NSE filings during the day. |
+| `REDIS_URL` | Optional `redis://` or `rediss://` URL. Empty disables rate limiting and the response cache. |
+| `RATE_LIMIT_PER_MINUTE` | Per-client request limit when Redis is set. |
+| `CLERK_JWKS_URL` | Optional. Clerk JWKS URL used to verify admin sessions. |
+| `ADMIN_USER_IDS` | Comma-separated Clerk user IDs allowed to use admin and ingest endpoints. Empty means no admins. |
 
-1. Export from [screener.in/market/](https://www.screener.in/market/) (Stock Scraper & Export)
-2. Save `data/raw/screener/sectors.xlsx` + `industries.xlsx`
-3. `cd server && source .venv/bin/activate && python scripts/refresh_sectors.py`
+### Frontend: `client/.env.local`
+
+| Variable | Meaning |
+|----------|---------|
+| `NEXT_PUBLIC_API_URL` | Base URL of the API, e.g. `http://localhost:8001`. |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Optional. Clerk publishable key. |
+| `CLERK_SECRET_KEY` | Optional. Clerk secret key. |
+| `NEXT_PUBLIC_CLERK_SIGN_IN_URL` | Sign-in route (default `/sign-in`). |
+| `NEXT_PUBLIC_CLERK_SIGN_UP_URL` | Sign-up route (default `/sign-up`). |
+
+**Clerk is only needed for admin features:** the `/admin` pages, the `POST .../ingest` endpoints and API key management.
+All market pages are public. Without `CLERK_JWKS_URL` the admin endpoints return 503. You can still load data with the
+command-line scripts below. Leave the Clerk keys empty for local development and `@clerk/nextjs` runs in its keyless development mode.
+
+## Data sources
+
+| Data | Source |
+|------|--------|
+| Symbol universe | NSE `EQUITY_L.csv` (in `data/raw/`) |
+| Daily OHLCV | NSE CM-UDiFF Common Bhavcopy (archives). Backup and history: [tejhq/indian-markets](https://huggingface.co/datasets/tejhq/indian-markets) |
+| Indices, delivery, bulk/block deals, FII/DII, results and filings | NSE public archives and endpoints |
+| Sector and industry per symbol | Your own Screener.in export (see below) |
+| Sector hierarchy | NSE Indices Industry Classification, curated in `config/nse_taxonomy.csv` |
+| Market cap and fundamentals | Yahoo Finance via `yfinance` |
+| Kite Connect | Optional, not used for EOD data |
+
+There is no live tick data. Everything is end of day or polled filings.
+
+### EOD prices
+
+From `server/` with the venv active:
+
+```bash
+# Recommended: NSE first, Tej fills any missing days
+python scripts/ingest_daily_prices.py --source auto --days 14
+
+# Official NSE only, for a date range
+python scripts/ingest_nse_eod.py --from 2026-08-01 --to 2026-08-07
+
+# Backfill history from the Tej dataset
+python scripts/ingest_tej_eod.py --from 2025-08-01 --to 2026-08-06
+
+# Recompute the nightly metrics (RS, MAs, breadth) on the loaded prices
+python scripts/compute_daily_metrics.py
+```
+
+With `SCHEDULER_ENABLED=true` the API does this on its own every weekday after `SCHEDULER_EOD_AFTER`.
+
+### Sector map
+
+Screener.in exports can't be redistributed, so the raw `.xlsx` files are not in the repo. `config/sector_map.csv` holds the
+generated mapping. To refresh it with your own export:
+
+1. Export the sector and industry lists from [screener.in/market](https://www.screener.in/market/).
+2. Save them as `data/raw/screener/sectors.xlsx` and `data/raw/screener/industries.xlsx`.
+3. From `server/`: `python scripts/refresh_sectors.py`
+
+This updates the database and rewrites `config/sector_map.csv`. More detail is in [`config/README.md`](config/README.md).
 
 ## Architecture
 
 ```
-server/app/
-  domain/                 entities + repository Protocols
-  application/services/   MarketDataService, SectorMapService, EOD ingest
-  infrastructure/
-    persistence/          SQLAlchemy
-    screener/             xlsx → sector map
-    nse/                  taxonomy rollup loader
-    kite/                 instruments + historical (needs Connect)
-  api/v1/                 REST
-client/                   Next.js (desk — see FEATURES.md)
+server/                   FastAPI backend (Python 3.12)
+  app/
+    domain/               entities + repository protocols
+    application/          services (market data, sector map, ingest, scanner) + scheduler
+    infrastructure/
+      persistence/        SQLAlchemy models and repositories
+      nse/                NSE archives, filings, taxonomy loader
+      screener/           xlsx → sector map
+      kite/               optional Kite Connect client
+    api/v1/               REST routes
+    mcp_server.py         MCP server mounted at /mcp
+  alembic/                database migrations
+  scripts/                ingest and maintenance scripts
+  tests/                  pytest
+client/                   Next.js 15 web app (React 19, Tailwind 4, lightweight-charts)
+config/                   sector map, NSE taxonomy, Shariah screen, other curated CSVs
+data/raw/                 NSE symbol lists; local ingest dumps (gitignored)
+scripts/                  setup and start scripts
 ```
 
-Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/SETUP.md`](docs/SETUP.md)
+## API
 
-## Later (not missing EOD)
+Full interactive docs are at http://localhost:8001/docs. Main endpoint groups, all under `/api/v1`:
 
-Watchlist · delivery % · Telegram · shareholding · adjusted close · live ticks (Kite paid). See FEATURES “Explicitly later.”
+| Endpoint | Notes |
+|----------|-------|
+| `GET /explore/sectors?view=nse\|screener` | Sector list |
+| `GET /explore/industries?sector=…&view=…` | Industries in a sector (query params handle `/` in names) |
+| `GET /explore/stocks?sector=…&industry=…&view=…` | Stocks in an industry |
+| `GET /explore/taxonomy` | Full tree for the Map page |
+| `GET /stocks/{symbol}` | Stock dossier. Also `/price-history`, `/rs-line`, `/peers`, `/timeline` |
+| `GET /movers`, `GET /indices`, `GET /screener` | Session movers, index tape, scanner |
+| `GET /analytics/...` | Breadth, sector rotation, group rank, structure, signal studies |
+| `GET /earnings/calendar`, `GET /deals`, `GET /flows` | Results, bulk/block deals, FII/DII |
+| `POST /.../ingest` | Admin only. Trigger an ingest job |
 
-## EOD ingest (NSE primary + Tej backup)
+## Roadmap
 
-```bash
-cd server && source .venv/bin/activate
-# Recommended: NSE first, Tej fills gaps
-python scripts/ingest_daily_prices.py --source auto --days 14
-# Official NSE only
-python scripts/ingest_nse_eod.py --from 2026-08-01 --to 2026-08-07
-# Tej history backfill
-python scripts/ingest_tej_eod.py --from 2025-08-01 --to 2026-08-06
-```
+- Watchlist
+- Telegram alerts
+- Live ticks (would need a paid broker feed)
 
-NSE: CM-UDiFF Common Bhavcopy Final (archives). Tej: [tejhq/indian-markets](https://huggingface.co/datasets/tejhq/indian-markets).
+## Contributing
 
-## Permissions in Cursor
+See [CONTRIBUTING.md](CONTRIBUTING.md). Small starter tasks are listed in [GOOD_FIRST_ISSUES.md](GOOD_FIRST_ISSUES.md).
 
-If Agent asks to approve shell/docker — that’s Cursor security, not the app. Enable **Auto-run** in Cursor Settings → Agent to reduce clicks.
+## License
+
+[MIT](LICENSE)
+
+## Disclaimer
+
+For research and education only. Not investment advice.

@@ -5,7 +5,8 @@
 server/.env
 
 # Product docs stay local (not on GitHub)
-docs/
+docs/*
+!docs/images/
 
 # Local / generated
 .DS_Store
