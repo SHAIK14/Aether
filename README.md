@@ -20,16 +20,14 @@ Aether is self-hostable and runs on free, official data: NSE archives (bhavcopy,
 - **Earnings, deals, flows:** NSE results and filings calendar, bulk/block deals, FII/DII cash flows, delivery data.
 - **Stock page:** price history, RS line, quarterly snapshot, peers, event timeline, signal history.
 - **Track record:** how past signals played out afterwards.
+- **Chart workspace (`/chart`):** multi-chart layouts, indicators, drawings, a watchlist, insight layers (fundamentals, filings),
+  and AetherScript, a small formula language for scans, backtests and alerts.
+- **Price alerts:** checked on the server after EOD and while live prices stream, delivered as web push notifications.
+- **Options:** end-of-day option chains and history from the NSE F&O bhavcopy.
+- **News (`/news`):** NSE filings and headlines grouped into stories, classified, and linked to symbols, with an events calendar.
+- **Live prices (optional, admin only):** an Angel One SmartAPI adapter streams ticks to the chart workspace. Not stored.
 - **Scheduler:** an in-process job runner that ingests EOD data after market close and polls NSE filings during the day.
 - **MCP server:** read-only market data tools for AI agents at `/mcp`, authenticated with API keys.
-
-## Screenshots
-
-![Dashboard](docs/images/dashboard.png)
-![Explore](docs/images/explore.png)
-![Map](docs/images/map.png)
-![Scan](docs/images/scan.png)
-![Stock page](docs/images/stock.png)
 
 ## Quick start
 
@@ -121,6 +119,10 @@ In another terminal: `cd client && npm install && npm run dev`.
 | `RATE_LIMIT_PER_MINUTE` | Per-client request limit when Redis is set. |
 | `CLERK_JWKS_URL` | Optional. Clerk JWKS URL used to verify admin sessions. |
 | `ADMIN_USER_IDS` | Comma-separated Clerk user IDs allowed to use admin and ingest endpoints. Empty means no admins. |
+| `NEWS_ENGINE_ENABLED` | `true` runs the news engine jobs inside the API process. |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Optional. Web push keys for alerts; generate with `python server/scripts/generate_vapid_keys.py`. Empty turns push off. |
+| `VAPID_SUBJECT` | Contact URI sent with web push, e.g. `mailto:you@example.com`. |
+| `ANGEL_API_KEY` / `ANGEL_CLIENT_ID` / `ANGEL_PIN` / `ANGEL_TOTP_SECRET` | Optional. Angel One SmartAPI login for live prices. Empty turns live prices off. |
 
 ### Frontend: `client/.env.local`
 
@@ -132,8 +134,8 @@ In another terminal: `cd client && npm install && npm run dev`.
 | `NEXT_PUBLIC_CLERK_SIGN_IN_URL` | Sign-in route (default `/sign-in`). |
 | `NEXT_PUBLIC_CLERK_SIGN_UP_URL` | Sign-up route (default `/sign-up`). |
 
-**Clerk is only needed for admin features:** the `/admin` pages, the `POST .../ingest` endpoints and API key management.
-All market pages are public. Without `CLERK_JWKS_URL` the admin endpoints return 503. You can still load data with the
+**Clerk is only needed for sign-in features:** the `/admin` pages, ingest endpoints, API key management, live prices,
+and per-user data (saved chart workspace, alerts, push, news digest). All market pages are public. Without `CLERK_JWKS_URL` the admin endpoints return 503. You can still load data with the
 command-line scripts below. Leave the Clerk keys empty for local development and `@clerk/nextjs` runs in its keyless development mode.
 
 ## Data sources
@@ -146,9 +148,10 @@ command-line scripts below. Leave the Clerk keys empty for local development and
 | Sector and industry per symbol | Your own Screener.in export (see below) |
 | Sector hierarchy | NSE Indices Industry Classification, curated in `config/nse_taxonomy.csv` |
 | Market cap and fundamentals | Yahoo Finance via `yfinance` |
+| Live prices | Optional: Angel One SmartAPI (free plan), admin only, not stored |
 | Kite Connect | Optional, not used for EOD data |
 
-There is no live tick data. Everything is end of day or polled filings.
+Without Angel One credentials everything is end of day or polled filings.
 
 ### EOD prices
 
@@ -218,13 +221,16 @@ Full interactive docs are at http://localhost:8001/docs. Main endpoint groups, a
 | `GET /movers`, `GET /indices`, `GET /screener` | Session movers, index tape, scanner |
 | `GET /analytics/...` | Breadth, sector rotation, group rank, structure, signal studies |
 | `GET /earnings/calendar`, `GET /deals`, `GET /flows` | Results, bulk/block deals, FII/DII |
+| `GET /options/{symbol}/chain` | EOD option chain |
+| `GET /news/feed`, `GET /news/calendar` | News stories and events |
+| `GET /insight/{symbol}`, `POST /script/scan` | Chart insight layers, AetherScript scans |
+| `WS /live/ws` | Admin only. Live ticks for the chart workspace |
 | `POST /.../ingest` | Admin only. Trigger an ingest job |
 
 ## Roadmap
 
-- Watchlist
 - Telegram alerts
-- Live ticks (would need a paid broker feed)
+- More broker adapters for live prices (only Angel One today)
 
 ## Contributing
 

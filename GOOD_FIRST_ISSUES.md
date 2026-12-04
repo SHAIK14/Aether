@@ -2,13 +2,13 @@
 
 Small, self-contained tasks for new contributors. Each one can be done without knowing the whole codebase.
 
-## 1. Watchlist (client only)
+## 1. Pin tool versions for contributors
 
-Let users star a stock and see their starred stocks in one place. No backend needed for a first version.
+The project needs Python 3.12 and Node 22, but nothing in the repo says so to version managers.
 
-- Add a star button on the stock page (`client/app/stock/[symbol]/page.tsx`).
-- Save starred symbols in `localStorage`.
-- Add a `/watchlist` page that lists them, using the existing `GET /api/v1/stocks/{symbol}` endpoint for last price and change.
+- Add `.python-version` (3.12) at the repo root and `client/.nvmrc` (22).
+- Add `"engines": { "node": ">=22" }` to `client/package.json`.
+- Mention both files in `CONTRIBUTING.md`.
 
 ## 2. Make `scripts/setup.sh` friendlier on Linux
 
