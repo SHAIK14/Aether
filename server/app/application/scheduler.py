@@ -329,17 +329,22 @@ class DeskScheduler:
                         log.exception("scheduler script alerts failed")
                     from app.application.services.index_ingest_service import IndexIngestService
 
-                    idx = await IndexIngestService(
-                        session,
-                        SqlAlchemySymbolRepository(session),
-                        sync,
-                    ).ingest(from_date, target, members=True)
-                    log.info(
-                        "scheduler indices sessions=%s closes=%s members=%s",
-                        idx.sessions,
-                        idx.closes,
-                        idx.members,
-                    )
+                    # NSE often drops this download; a failure here must not skip
+                    # deals, FII, delivery and F&O below.
+                    try:
+                        idx = await IndexIngestService(
+                            session,
+                            SqlAlchemySymbolRepository(session),
+                            sync,
+                        ).ingest(from_date, target, members=True)
+                        log.info(
+                            "scheduler indices sessions=%s closes=%s members=%s",
+                            idx.sessions,
+                            idx.closes,
+                            idx.members,
+                        )
+                    except Exception:
+                        log.exception("scheduler indices failed")
                     from app.application.services.fii_flow_service import FiiFlowService
                     from app.application.services.nse_deals_service import NseDealsService
 
