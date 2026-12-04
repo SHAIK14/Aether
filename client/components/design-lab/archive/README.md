@@ -1,7 +1,6 @@
 # Design lab archives
 
 **Studio route removed** from the product nav (`/design-lab` redirects home).  
-Living product UI: [`docs/UI_V3.md`](../../../../docs/UI_V3.md) · journey: [`docs/DESIGN_JOURNEY.md`](../../../../docs/DESIGN_JOURNEY.md)
 
 These folders are **history only** — not imported by the app.
 
