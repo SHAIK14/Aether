@@ -15,7 +15,10 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 server/.venv/
+.venv/
+venv/
 client/node_modules/
+node_modules/
 client/.next/
 client/tsconfig.tsbuildinfo
 
@@ -29,7 +32,8 @@ data/raw/screener/
 # DB backups — real data, never committed
 backups/
 
-# Editor
+# Editor / local tool settings
+.claude/settings.local.json
 .cursor/
 .idea/
 .vscode/
