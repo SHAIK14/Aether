@@ -10,6 +10,7 @@ import { FlowArea, MoveBar, RotationScatter, TickNum } from "@/components/market
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
 import { DeskLoader } from "@/components/ui/DeskLoader";
+import type { LoadState } from "@/components/ui/SectionState";
 import {
   api,
   type BurstMonitor as BurstMonitorData,
@@ -66,10 +67,40 @@ export default function DashboardPage() {
   const [internals, setInternals] = useState<InternalsResponse | null>(null);
   const [bursts, setBursts] = useState<BurstMonitorData | null>(null);
   const [shortlist, setShortlist] = useState<ShortlistData | null>(null);
+  const [shortlistState, setShortlistState] = useState<LoadState>("loading");
+  const [burstState, setBurstState] = useState<LoadState>("loading");
   const [health, setHealth] = useState<DataHealth | null>(null);
   const [asof, setAsof] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const loadShortlist = useCallback(() => {
+    setShortlistState("loading");
+    return api
+      .shortlist()
+      .then((d) => {
+        setShortlist(d);
+        setShortlistState("ok");
+      })
+      .catch(() => {
+        setShortlist(null);
+        setShortlistState("error");
+      });
+  }, []);
+
+  const loadBursts = useCallback(() => {
+    setBurstState("loading");
+    return api
+      .burstMonitor({ sessions: 30 })
+      .then((d) => {
+        setBursts(d);
+        setBurstState("ok");
+      })
+      .catch(() => {
+        setBursts(null);
+        setBurstState("error");
+      });
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -126,8 +157,8 @@ export default function DashboardPage() {
       api.sectorRotation({ windowSessions: 60, level: "sector" }).then((rot) => {
         setRotation(rot?.sectors ?? []);
       }).catch(() => {}),
-      api.burstMonitor({ sessions: 30 }).then(setBursts).catch(() => setBursts(null)),
-      api.shortlist().then(setShortlist).catch(() => setShortlist(null)),
+      loadBursts(),
+      loadShortlist(),
       api.dataHealth().then(setHealth).catch(() => setHealth(null)),
       api.internals({ universe: "nifty500", sessions: 63 }).then((r) => {
         setInternals(r);
@@ -136,7 +167,7 @@ export default function DashboardPage() {
 
     await Promise.allSettled(jobs);
     setLoading(false);
-  }, []);
+  }, [loadBursts, loadShortlist]);
 
   useEffect(() => {
     void load();
@@ -207,8 +238,8 @@ export default function DashboardPage() {
             </section>
           )}
 
-          <BurstMonitor data={shownBursts} />
-          <Shortlist data={shownShortlist} />
+          <BurstMonitor data={shownBursts} state={burstState} onRetry={() => void loadBursts()} />
+          <Shortlist data={shownShortlist} state={shortlistState} onRetry={() => void loadShortlist()} />
 
           <div className="grid shrink-0 gap-2 lg:grid-cols-2">
             <div className="min-h-0 [&_section]:h-full">

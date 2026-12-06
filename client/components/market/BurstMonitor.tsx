@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { StoryLine } from "@/components/market/Shortlist";
 import { StockLink } from "@/components/stock/StockLink";
-import { CATALYST_LABEL, type BurstMonitor as BurstMonitorData } from "@/lib/api";
+import { ListActions, type ListItem } from "@/components/ui/ListActions";
+import { SectionState, type LoadState } from "@/components/ui/SectionState";
+import { CATALYST_LABEL, type BurstMonitor as BurstMonitorData, type BurstMover } from "@/lib/api";
 import { fmtDateShort } from "@/lib/format";
 
 // Neutral on purpose: the track record shows a crowded tape was followed by
@@ -38,7 +41,27 @@ function BurstBars({ days }: { days: BurstMonitorData["days"] }) {
   );
 }
 
-export function BurstMonitor({ data }: { data: BurstMonitorData | null }) {
+/** One line saying why a stock moved, for copying. */
+function why(m: BurstMover): string {
+  const pct = m.pct != null ? `+${m.pct.toFixed(1)}%` : "";
+  const r = m.story
+    ? `${m.story.label}: ${m.story.line}`
+    : m.tag
+      ? `${CATALYST_LABEL[m.tag] ?? m.tag}: ${m.note ?? m.title ?? ""}`
+      : m.news_title
+        ? `News: ${m.news_title}`
+        : m.sector_news_title
+          ? `Sector news: ${m.sector_news_title}`
+          : m.group_move
+            ? `Group move: ${m.group_move}`
+            : m.prior_tag
+              ? `Earlier (${m.prior_days}d ago): ${m.prior_title ?? ""}`
+              : `No filing or headline found · ${m.industry ?? ""}`;
+  return [pct, r].filter(Boolean).join(" · ");
+}
+
+export function BurstMonitor({ data, state = "ok", onRetry }: { data: BurstMonitorData | null; state?: LoadState; onRetry?: () => void }) {
+  if (state !== "ok") return <SectionState title="4% movers" state={state} onRetry={onRetry} height="h-44" />;
   if (!data || data.days.length === 0) return null;
   const today = data.days[data.days.length - 1];
   const regime = data.regime;
@@ -122,7 +145,10 @@ export function BurstMonitor({ data }: { data: BurstMonitorData | null }) {
 
       {data.movers && data.movers.length > 0 && (
         <div className="mt-3 border-t border-border pt-2">
-          <h2 className="text-[12px] font-medium text-muted">Today&apos;s 4% movers and why</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[12px] font-medium text-muted">Today&apos;s 4% movers and why</h2>
+            <ListActions name="Today's 4% movers" items={data.movers.map((m): ListItem => ({ symbol: m.symbol, line: why(m) }))} />
+          </div>
           <ul className="mt-1.5 grid gap-x-6 gap-y-1 text-[12px] lg:grid-cols-2">
             {data.movers.map((m) => (
               <li key={m.symbol} className="flex min-w-0 items-baseline gap-2">
@@ -130,7 +156,14 @@ export function BurstMonitor({ data }: { data: BurstMonitorData | null }) {
                 <span className="w-12 shrink-0 font-data tabular-nums text-up">
                   {m.pct != null ? `+${m.pct.toFixed(1)}%` : ""}
                 </span>
-                {m.tag ? (
+                <a href={`/chart?symbol=${encodeURIComponent(m.symbol)}`} target="_blank" rel="noreferrer" className="shrink-0 text-xs text-muted hover:text-primary" title="Open in chart">
+                  ↗
+                </a>
+                {m.story ? (
+                  <div className="min-w-0 flex-1 [&>div]:mt-0">
+                    <StoryLine s={m.story} />
+                  </div>
+                ) : m.tag ? (
                   <>
                     <span className="shrink-0 font-medium text-primary">{CATALYST_LABEL[m.tag] ?? m.tag}</span>
                     {m.note && <span className="shrink-0 text-secondary">{m.note}</span>}

@@ -346,3 +346,38 @@ async def send_digests(session: AsyncSession, now: datetime) -> int:
             pass
         n += 1
     return n
+
+
+async def stories_for_symbols(session: AsyncSession, symbols: list[str], *, days: int = 30, min_priority: int = 35) -> dict[str, dict[str, Any]]:
+    """Each stock's most important story (news engine) in the last `days`, with what
+    that kind of event usually does. For the dashboard's "why" lines."""
+    if not symbols:
+        return {}
+    since = datetime.now(IST) - timedelta(days=days)
+    rows = (await session.execute(text(
+        f"SELECT DISTINCT ON (s.symbol) {EVENT_COLS} {EVENT_FROM} "
+        "WHERE s.symbol = ANY(:syms) AND e.novelty AND e.priority >= :mp AND e.published_at >= :since AND e.type <> 'routine' "
+        "ORDER BY s.symbol, e.priority DESC, e.published_at DESC"
+    ), {"syms": [x.upper() for x in symbols], "mp": min_priority, "since": since})).mappings().all()
+    evs = [event_json(r) for r in rows]
+    await _rates_for(session, evs)
+    out: dict[str, dict[str, Any]] = {}
+    for e in evs:
+        br = e.get("base_rate") or {}
+        h20 = (br.get("stats") or {}).get("h20") or {}
+        line = e["story"]["title"] or e["line"]
+        if e["symbol"] and line.startswith(f"{e['symbol']} · "):
+            line = line[len(e["symbol"]) + 3 :]
+        line = line.replace(" · unconfirmed, news only", "").replace("unconfirmed, news only: ", "").replace("unconfirmed, news only", "").strip(" ·:")
+        for lead in (f"{e['type_label']}: ", f"{e['type_label']} · ", e["type_label"]):
+            if line.startswith(lead):  # the label is shown on its own; don't repeat it
+                line = line[len(lead):].lstrip(" ·:")
+                break
+        if not line:  # nothing beyond the type: show the headline or filing subject
+            line = (e["title"] or e["type_label"])[:200]
+        out[e["symbol"]] = {
+            "story_id": e["story_id"], "type": e["type"], "label": e["type_label"], "line": line, "priority": e["priority"],
+            "direction": e["direction"], "url": e["url"], "published_at": e["published_at"], "confirmed": e["story"]["confirmed"],
+            "sources": len(e["story"]["sources"]), "base_rate": br.get("text"), "usual_20d": h20.get("mean"), "usual_n": h20.get("n"),
+        }
+    return out

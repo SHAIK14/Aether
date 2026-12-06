@@ -67,11 +67,35 @@ _CONTEXT = text(
 )
 
 
+# The ranked list changes only with the nightly data; keep it per trading date.
+_CACHE: dict[str, object] = {}
+
+
 class ShortlistService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
     async def get(self) -> dict:
+        """The ranked list (cached for the trading date) plus each stock's latest news
+        engine story (fresh on every call)."""
+        asof = (await self._session.execute(text("SELECT max(trading_date) FROM daily_prices"))).scalar()
+        base = _CACHE.get("data") if _CACHE.get("asof") == asof else None
+        if base is None:
+            base = await self._build()
+            _CACHE.update(asof=asof, data=base)
+        out = {**base}
+        try:
+            from app.news_plugs.queries import stories_for_symbols
+
+            syms = [r["symbol"] for k in ("ready", "moving", "late") for r in base[k]]
+            stories = await stories_for_symbols(self._session, syms, days=30)
+            for k in ("ready", "moving", "late"):
+                out[k] = [{**r, "story": stories.get(r["symbol"])} for r in base[k]]
+        except Exception:  # noqa: BLE001 -- the list still works without the news engine
+            await self._session.rollback()
+        return out
+
+    async def _build(self) -> dict:
         result = await ScannerService(self._session).run([ScanGroup(mode="all", clauses=SETUP)], limit=500)
         buckets = rank([asdict(h) for h in result.rows])
         symbols = [h["symbol"] for rows in buckets.values() for h in rows]

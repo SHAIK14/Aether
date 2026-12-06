@@ -1673,6 +1673,14 @@ async def get_burst_monitor(
     data = await BurstMonitorService(session).get(
         sessions=sessions, min_mcap_cr=min_mcap_cr, limit=limit
     )
+    try:
+        from app.news_plugs.queries import stories_for_symbols
+
+        stories = await stories_for_symbols(session, [m["symbol"] for m in data.get("movers", [])], days=4)
+        for m in data.get("movers", []):
+            m["story"] = stories.get(m["symbol"])
+    except Exception:  # noqa: BLE001 -- the movers still show without the news engine
+        await session.rollback()
     return BurstMonitorResponse(**data)
 
 

@@ -1596,7 +1596,25 @@ export const CATALYST_LABEL: Record<string, string> = {
   press: "Press release",
 };
 
+/** A stock's latest important story from the news engine (server: news_plugs/queries.py). */
+export type NewsStory = {
+  story_id: string;
+  type: string;
+  label: string;
+  line: string;
+  priority: number;
+  direction: number;
+  url: string | null;
+  published_at: string;
+  confirmed: boolean;
+  sources: number;
+  base_rate: string | null;
+  usual_20d: number | null;
+  usual_n: number | null;
+};
+
 export type BurstMover = {
+  story?: NewsStory | null;
   symbol: string;
   industry?: string | null;
   pct?: number | null;
@@ -1765,6 +1783,7 @@ export type ShortlistRow = {
   catalyst_url?: string | null;
   catalyst_note?: string | null;
   next_results?: string | null;
+  story?: NewsStory | null;
 };
 
 export type Shortlist = {

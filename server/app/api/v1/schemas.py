@@ -1103,6 +1103,7 @@ class BurstMoverSchema(BaseModel):
     sector_news_link: str | None = None
     sector_news_source: str | None = None
     group_move: str | None = None
+    story: dict | None = None  # the news engine's latest story for this stock
 
 
 class BurstMonitorResponse(BaseModel):
