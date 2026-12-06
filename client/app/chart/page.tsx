@@ -11,6 +11,7 @@ import { DepthPanel } from "@/lib/chartEngine/DepthPanel";
 import { LiveHeatPanel } from "@/lib/chartEngine/LiveHeatPanel";
 import { OptionsPanel } from "@/lib/chartEngine/OptionsPanel";
 import { NewsTab } from "@/lib/newsEngine/NewsTab";
+import { StatsTable } from "@/lib/chartEngine/StatsTable";
 import { createAetherNotesFeed } from "@/lib/newsEngine/aetherNewsFeed";
 import { ScriptAlertsCheck } from "@/lib/chartEngine/ScriptAlertsCheck";
 import { PushControl } from "@/lib/chartEngine/PushControl";
@@ -47,6 +48,7 @@ export default function ChartPage() {
         {...plugs}
         marketFeed={marketFeed}
         notesFeed={notesFeed}
+        bottomPanel={{ title: "Earnings stats", render: (sym) => <StatsTable symbol={sym} /> }}
         initialSymbol={boot.symbol}
         handoffList={boot.handoff}
         serverPush={pushOn}

@@ -12,6 +12,7 @@ from app.api.v1.insight_routes import router as insight_router
 from app.api.v1.script_routes import router as script_router
 from app.api.v1.options_routes import router as options_router
 from app.api.v1.news_routes import router as news_router
+from app.api.v1.datapanel_routes import router as datapanel_router
 from app.api.v1.router import router as v1_router
 from app.core.config import settings
 from app.core.logging import configure_logging
@@ -135,4 +136,5 @@ app.include_router(insight_router)
 app.include_router(script_router)
 app.include_router(options_router)
 app.include_router(news_router)
+app.include_router(datapanel_router)
 app.mount("/mcp", McpAuthMiddleware(mcp_app))

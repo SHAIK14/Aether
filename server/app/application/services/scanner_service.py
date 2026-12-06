@@ -487,15 +487,9 @@ class ScannerService:
         return {sid: _d(px) for sid, px in rows if _d(px) is not None}  # type: ignore[misc]
 
     async def _session_back(self, asof: date, n: int) -> date | None:
-        rows = (
-            await self._session.execute(
-                select(DailyPriceModel.trading_date)
-                .where(DailyPriceModel.trading_date <= asof)
-                .distinct()
-                .order_by(DailyPriceModel.trading_date.desc())
-                .limit(n + 1)
-            )
-        ).scalars().all()
+        from app.core.sessions import trading_dates
+
+        rows = await trading_dates(self._session, asof, n + 1)
         return rows[n] if len(rows) > n else None
 
     async def _universe(self, asof: date) -> tuple[list[tuple[UUID, dict]], dict[str, date | None]]:
@@ -863,6 +857,11 @@ class ScannerService:
     async def _events(self, asof: date) -> dict[UUID, dict]:
         """News engine features per stock, as of the end of `asof` (IST): what had been
         published by then, so past-date scans and backtests stay honest."""
+        from datetime import datetime as _dt
+        from datetime import timezone as _tz
+
+        # End of the as-of day in IST, as a plain timestamp so the published_at index is used.
+        end_ts = _dt(asof.year, asof.month, asof.day, tzinfo=_tz(timedelta(hours=5, minutes=30))) + timedelta(days=1)
         try:
             rows = (
                 await self._session.execute(
@@ -870,11 +869,10 @@ class ScannerService:
                         """
                         WITH e AS (
                             SELECT symbol_id, type, direction, size_tier, priority, published_at, line,
-                                   (CAST(:asof AS date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata' - published_at AS age
+                                   CAST(:end_ts AS timestamptz) - published_at AS age
                             FROM ne_event
-                            WHERE novelty AND symbol_id IS NOT NULL
-                              AND published_at < (CAST(:asof AS date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'
-                              AND published_at >= (CAST(:asof AS date) - 120)::timestamp AT TIME ZONE 'Asia/Kolkata'
+                            WHERE published_at >= :start_ts AND published_at < :end_ts
+                              AND novelty AND symbol_id IS NOT NULL
                         ), last_res AS (
                             SELECT DISTINCT ON (symbol_id) symbol_id, direction AS res_dir FROM e
                             WHERE type = 'results' AND age <= interval '100 days' ORDER BY symbol_id, published_at DESC
@@ -896,7 +894,7 @@ class ScannerService:
                         GROUP BY e.symbol_id
                         """
                     ),
-                    {"asof": asof},
+                    {"end_ts": end_ts, "start_ts": end_ts - timedelta(days=121)},
                 )
             ).all()
             soon = (

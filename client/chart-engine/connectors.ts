@@ -51,6 +51,12 @@ export interface DetailRow {
   label: string;
   value: string;
   tone?: "up" | "down" | "neutral";
+  /** Stable id, so the user can choose and order rows ("Customise"). */
+  key?: string;
+  /** What the number means and how it is computed (shown on hover). */
+  hint?: string;
+  /** Hidden until the user picks it in "Customise". */
+  optional?: boolean;
 }
 
 export interface DetailSection {

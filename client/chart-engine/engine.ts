@@ -62,6 +62,8 @@ export function partialBar(b: Bar, step: number): Bar {
 }
 
 export interface EngineState {
+  /** Indicator uid -> why it could not be drawn (shown in the legend). */
+  indicatorErrors: Record<string, string>;
   symbol: string | null;
   interval: Interval;
   status: EngineStatus;
@@ -200,6 +202,7 @@ export class ChartEngine {
     this.core = (options.renderCore ?? createLightweightCore)(container, this.theme);
     if (options.style) this.core.setStyle(options.style);
     this.state = {
+      indicatorErrors: {},
       symbol: null,
       interval: options.interval ?? this.feed.supportedIntervals[0] ?? "1D",
       status: "idle",
@@ -1042,6 +1045,8 @@ export class ChartEngine {
     this.indicatorMarkers = [];
     let pane = 1;
     let created = false;
+    const nextErrors: Record<string, string> = {};
+    let errorsChanged = false;
     for (const inst of this.instances) {
       const def = getIndicator(inst.id);
       if (!def) continue;
@@ -1052,7 +1057,17 @@ export class ChartEngine {
         continue;
       }
       const paneIndex = def.placement === "pane" ? pane++ : 0;
-      const out = def.compute(this.bars, inst.params, ctx);
+      // One broken indicator (bad settings, odd data) must never blank the chart: it
+      // draws nothing and says why in the legend; the rest still render.
+      let out: ReturnType<typeof def.compute>;
+      try {
+        out = def.compute(this.bars, inst.params, ctx);
+        if (this.state.indicatorErrors[inst.uid]) errorsChanged = true;
+      } catch (e) {
+        out = { lines: [] };
+        nextErrors[inst.uid] = e instanceof Error ? e.message : String(e);
+        errorsChanged = true;
+      }
       if (out.markers) this.indicatorMarkers.push(...out.markers);
       const values = new Map<string, Map<number, number>>();
       out.lines.forEach((line, i) => {
@@ -1083,7 +1098,8 @@ export class ChartEngine {
     const insightWeights = this.renderInsight(pane);
     if (rebuild || created || insightWeights) this.core.setPaneWeights([4, ...Array(Math.max(0, pane - 1)).fill(1), ...(insightWeights ?? this.insightWeights)]);
     this.paintMarkers();
-    this.patch({ indicators: this.legendIndicators(), layers: this.insight.legend(this.focusTime, this.bars, this.theme) });
+    if (errorsChanged) this.state.indicatorErrors = nextErrors;
+    this.patch({ indicators: this.legendIndicators(), layers: this.insight.legend(this.focusTime, this.bars, this.theme), ...(errorsChanged ? { indicatorErrors: nextErrors } : {}) });
   }
 
   private insightWeights: number[] = [];
@@ -1112,7 +1128,7 @@ export class ChartEngine {
       return [
         {
           uid: inst.uid,
-          label: def.label(inst.params),
+          label: def.label(inst.params) + (this.state.indicatorErrors[inst.uid] ? ` ⚠ ${this.state.indicatorErrors[inst.uid].slice(0, 60)}` : ""),
           visible: inst.visible,
           values: lines.map((l) => ({ color: l.color, value: t == null ? null : (values?.get(l.key)?.get(t) ?? null) })),
         },

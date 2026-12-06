@@ -393,3 +393,15 @@ def test_host_checks_warn_on_low_disk_and_old_backup():
     bad = {c["key"]: c["ok"] for c in host_checks({"disk_free_gb": 5.9, "backup_at": "2026-12-01T05:00:00Z"}, now)}
     assert bad == {"disk": False, "backup": False}
     assert host_checks(None, now) == []
+
+
+def test_stats_table_growth_and_acceleration():
+    from app.api.v1.datapanel_routes import build_table
+
+    rows = []
+    for i, (y, m) in enumerate([(2025, 3), (2025, 6), (2025, 9), (2025, 12), (2026, 3), (2026, 6), (2026, 9), (2026, 12)]):
+        d = date(y, m, 31 if m in (3, 12) else 30)
+        rows.append({"period_end": d, "period_type": "Q", "sales": 100 + (i * 15 if i >= 4 else i * 2), "op": 15.0, "pat": 10.0, "eps": 1.0})
+    out = build_table(rows, "Q", 8)
+    assert out[4]["sales_yoy"] == round((160 / 100 - 1) * 100, 1)
+    assert out[-1]["sales_yoy_accel"] is True and out[3]["sales_yoy_accel"] is False

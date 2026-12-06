@@ -2,6 +2,7 @@
  * stock timeline (catalysts, results, news, insider trades, price events) and the side
  * panel from the stock dossier. */
 
+import { DATA, DATA_GROUPS, DEFAULT_PANEL, formatValue } from "@/lib/dataDictionary";
 import type { ChartEvent, ContextFeed, DetailRow, EventCategory, SymbolDetails } from "@/chart-engine";
 import { api, type PriceHistoryResponse, type StockDossier, type TimelineEvent } from "@/lib/api";
 import { cachedHistory, priceHistory } from "./priceHistoryCache";
@@ -73,6 +74,37 @@ function signalEvents(h: PriceHistoryResponse): ChartEvent[] {
   vol(h.hvy, "HVY", "Highest volume in a year");
   vol(h.hvq, "HVQ", "Highest volume in a quarter");
   return out;
+}
+
+/** News engine stories as chart badges: one per story, sized by priority, linked to the
+ * story page. Null when the news engine has nothing for this stock (old badges stay). */
+const GROUP_CATEGORY: Record<string, EventCategory> = {
+  earnings: "results", guidance: "results", business: "catalyst", corporate: "catalyst", ownership: "insider",
+  people: "corporate", legal: "corporate", credit: "corporate", market: "price", sector: "news", other: "news",
+};
+
+async function newsEvents(symbol: string, days: number): Promise<ChartEvent[] | null> {
+  try {
+    const res = await fetch(`/api/v1/news/symbol/${encodeURIComponent(symbol)}/timeline?days=${Math.min(3000, days)}&min_priority=30`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const t = (await res.json()) as { events: { story_id: string; type: string; group: string; mark: string; line: string; priority: number; direction: number; published_at: string; reaction?: { date?: string; ar5?: number | null }; base_rate?: { text: string }; story: { title: string; confirmed: boolean } }[] };
+    if (!t.events.length) return null;
+    return t.events.map((e) => {
+      const day = e.reaction?.date ?? new Date(new Date(e.published_at).getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+      const line = e.story.title || e.line;
+      return {
+        time: utc(day),
+        category: e.type === "bulk_block" ? "deal" : (GROUP_CATEGORY[e.group] ?? "other"),
+        badge: e.mark.length > 2 ? e.mark.slice(0, 2) : e.mark,
+        label: `${line.replace(new RegExp(`^${symbol} · `), "")} (priority ${e.priority})`,
+        note: [e.story.confirmed ? null : "news only, not yet confirmed by a filing", e.reaction?.ar5 != null ? `5 days later ${e.reaction.ar5 > 0 ? "+" : ""}${e.reaction.ar5.toFixed(1)}% vs market` : null, e.base_rate?.text].filter(Boolean).join(" · ") || undefined,
+        url: `/news?story=${encodeURIComponent(e.story_id)}`,
+        tone: e.direction > 0 ? "up" : e.direction < 0 ? "down" : "neutral",
+      } satisfies ChartEvent;
+    });
+  } catch {
+    return null;
+  }
 }
 
 function toEvent(e: TimelineEvent): ChartEvent {
@@ -159,7 +191,10 @@ function details(d: StockDossier): SymbolDetails {
     subtitle: [d.sector, d.industry].filter(Boolean).join(" · "),
     tags,
     sections,
-    links: [{ label: "Full stock page", href: `/stock/${encodeURIComponent(d.symbol)}` }],
+    links: [
+      { label: "Full stock page", href: `/stock/${encodeURIComponent(d.symbol)}` },
+      { label: "What the numbers mean", href: "/glossary" },
+    ],
   };
 }
 
@@ -171,14 +206,48 @@ export function createAetherContextFeed(): ContextFeed {
         api.stockTimeline(symbol, days),
         cachedHistory(symbol) ?? priceHistory(symbol, Math.min(1000, Math.max(30, Math.round((days * 5) / 7)))),
       ]);
+      const stories = await newsEvents(symbol, days);
+      // One source of truth: when the news engine has this stock, its stories replace the
+      // older catalyst / news / insider / deal / document badges; price events and
+      // corporate-action ex-dates still come from the timeline.
+      const fromTimeline = timeline.status === "fulfilled" ? timeline.value.events.map((e) => ({ e, k: e.kind })) : [];
+      const keep = stories ? fromTimeline.filter(({ k }) => k.startsWith("corp_") || ["burst_up", "burst_dn", "gap_up", "gap_dn", "high_52w"].includes(k)) : fromTimeline;
       const events = [
-        ...(timeline.status === "fulfilled" ? timeline.value.events.map(toEvent) : []),
+        ...keep.map(({ e }) => toEvent(e)),
+        ...(stories ?? []),
         ...(history.status === "fulfilled" ? signalEvents(history.value) : []),
       ];
       return events.filter((e) => e.time >= from - DAY && e.time <= to + DAY);
     },
     async getDetails(symbol) {
-      return details(await api.stock(symbol));
+      const [dossier, points] = await Promise.all([
+        api.stock(symbol),
+        fetch(`/api/v1/stocks/${encodeURIComponent(symbol)}/data-points`, { cache: "no-store" })
+          .then((r) => (r.ok ? (r.json() as Promise<{ asof: string; points: Record<string, unknown> }>) : null))
+          .catch(() => null),
+      ]);
+      const base = details(dossier);
+      if (!points) return base;
+      // Every number the scanner computes, grouped and defined (lib/dataDictionary.ts).
+      // The dossier's own sections that the dictionary doesn't cover stay after them.
+      const sections: SymbolDetails["sections"] = DATA_GROUPS.map((g) => ({
+        title: g,
+        rows: DATA.filter((d) => d.group === g && d.key in points.points).map((d): DetailRow => {
+          const v = points.points[d.key];
+          const n = typeof v === "number" ? v : NaN;
+          const tone: DetailRow["tone"] = d.tone && Number.isFinite(n) ? (n > 0 ? "up" : n < 0 ? "down" : undefined) : d.fmt === "bool" && v === true ? "up" : undefined;
+          return {
+            key: d.key,
+            label: d.label,
+            value: formatValue(d, v),
+            hint: d.def,
+            optional: !DEFAULT_PANEL.includes(d.key),
+            tone,
+          };
+        }),
+      })).filter((sec) => sec.rows.length);
+      const extra = base.sections.filter((sec) => /^Ownership|^Insiders|^Next/.test(sec.title));
+      return { ...base, subtitle: `${base.subtitle ?? ""}${base.subtitle ? " · " : ""}data as of ${points.asof}`, sections: [...sections, ...extra] };
     },
   };
 }

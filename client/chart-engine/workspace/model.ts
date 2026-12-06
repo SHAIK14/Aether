@@ -2,7 +2,13 @@
 
 import type { IndicatorInstance } from "../engine";
 import type { EventCategory } from "../connectors";
-import { DEFAULT_STYLE, type ChartStyle, type ChartType, type Interval, type ScaleMode } from "../types";
+import {
+  DEFAULT_STYLE,
+  type ChartStyle,
+  type ChartType,
+  type Interval,
+  type ScaleMode,
+} from "../types";
 
 export interface Watchlist {
   id: string;
@@ -10,7 +16,8 @@ export interface Watchlist {
   symbols: string[];
 }
 
-export type AlertKind = "above" | "below" | "changeUp" | "changeDown" | "lineCross";
+export type AlertKind =
+  "above" | "below" | "changeUp" | "changeDown" | "lineCross";
 
 /** A drawn line (trendline, ray or horizontal line): two points, extended both ways. */
 export interface AlertLine {
@@ -92,6 +99,8 @@ export interface LayoutState {
   /** Changing the symbol in one chart changes it in all. */
   linkSymbol: boolean;
   linkCrosshair: boolean;
+  /** Changing the timeframe in one chart changes it in all. */
+  linkInterval?: boolean;
   charts: ChartConfig[];
   listId: string | null;
   /** "list", "alerts", or the id of a host tab. */
@@ -119,9 +128,18 @@ export interface SavedLayout {
 /** Watchlist entries starting with this are section headers (TradingView convention). */
 export const SECTION_PREFIX = "###";
 export const isSection = (entry: string) => entry.startsWith(SECTION_PREFIX);
-export const sectionName = (entry: string) => entry.slice(SECTION_PREFIX.length).trim();
+export const sectionName = (entry: string) =>
+  entry.slice(SECTION_PREFIX.length).trim();
 
-export const FLAG_COLORS = ["#ef4444", "#3b82f6", "#22c55e", "#a855f7", "#f59e0b", "#06b6d4", "#ec4899"] as const;
+export const FLAG_COLORS = [
+  "#ef4444",
+  "#3b82f6",
+  "#22c55e",
+  "#a855f7",
+  "#f59e0b",
+  "#06b6d4",
+  "#ec4899",
+] as const;
 
 export const EVENT_LABELS: Record<EventCategory, string> = {
   catalyst: "Catalysts (orders, deals, approvals…)",
@@ -146,13 +164,27 @@ export const KEYS = {
   scriptAlerts: "scriptAlerts",
   alertsLog: "alertsLog",
   scans: "scans",
+  dataPanel: "dataPanel",
+  templates: "templates",
   drawings: (symbol: string) => `drawings:${symbol}`,
 } as const;
 
 export const DEFAULT_INDICATORS: Omit<IndicatorInstance, "uid">[] = [
-  { id: "ema", params: { length: 21, source: "close", color: "#f59e0b" }, visible: true },
-  { id: "sma", params: { length: 50, source: "close", color: "#2962ff" }, visible: true },
-  { id: "sma", params: { length: 200, source: "close", color: "#ef4444" }, visible: true },
+  {
+    id: "ema",
+    params: { length: 21, source: "close", color: "#f59e0b" },
+    visible: true,
+  },
+  {
+    id: "sma",
+    params: { length: 50, source: "close", color: "#2962ff" },
+    visible: true,
+  },
+  {
+    id: "sma",
+    params: { length: 200, source: "close", color: "#ef4444" },
+    visible: true,
+  },
 ];
 
 export function defaultChart(symbol: string): ChartConfig {
@@ -161,7 +193,10 @@ export function defaultChart(symbol: string): ChartConfig {
     interval: "1D",
     chartType: "candle",
     scaleMode: "linear",
-    indicators: DEFAULT_INDICATORS.map((i, n) => ({ ...i, uid: `default-${n}` })),
+    indicators: DEFAULT_INDICATORS.map((i, n) => ({
+      ...i,
+      uid: `default-${n}`,
+    })),
     compare: [],
     layers: [],
   };
@@ -173,6 +208,7 @@ export function defaultLayout(symbol: string): LayoutState {
     active: 0,
     linkSymbol: false,
     linkCrosshair: true,
+    linkInterval: false,
     charts: Array.from({ length: MAX_CHARTS }, () => defaultChart(symbol)),
     listId: null,
     sideTab: "list",
@@ -188,28 +224,51 @@ export function defaultLayout(symbol: string): LayoutState {
 }
 
 /** Saved layouts from older versions lack newer fields; fill them in. */
-export function upgradeLayout(saved: Partial<LayoutState> | null, symbol: string): LayoutState {
+export function upgradeLayout(
+  saved: Partial<LayoutState> | null,
+  symbol: string,
+): LayoutState {
   const base = defaultLayout(symbol);
   if (!saved) return base;
-  const charts = (saved.charts ?? []).map((c) => ({ ...c, layers: c.layers ?? [] }));
-  while (charts.length < MAX_CHARTS) charts.push(defaultChart(charts[0]?.symbol ?? symbol));
-  return { ...base, ...saved, charts, style: { ...DEFAULT_STYLE, ...saved.style }, cols: (GRID_SIZES.includes(saved.cols as GridSize) ? saved.cols : 1) as GridSize };
+  const charts = (saved.charts ?? []).map((c) => ({
+    ...c,
+    layers: c.layers ?? [],
+  }));
+  while (charts.length < MAX_CHARTS)
+    charts.push(defaultChart(charts[0]?.symbol ?? symbol));
+  return {
+    ...base,
+    ...saved,
+    charts,
+    style: { ...DEFAULT_STYLE, ...saved.style },
+    cols: (GRID_SIZES.includes(saved.cols as GridSize)
+      ? saved.cols
+      : 1) as GridSize,
+  };
 }
 
 /** "RELIANCE, tcs\nNSE:INFY  hdfcbank" → ["RELIANCE", "TCS", "INFY", "HDFCBANK"], de-duplicated. */
 export function parseTickers(text: string): string[] {
   const seen = new Set<string>();
   for (const raw of text.split(/[\s,;|]+/)) {
-    const t = raw.trim().toUpperCase().replace(/^(NSE|BSE):/, "").replace(/\.(NS|BO)$/, "");
+    const t = raw
+      .trim()
+      .toUpperCase()
+      .replace(/^(NSE|BSE):/, "")
+      .replace(/\.(NS|BO)$/, "");
     if (/^[A-Z0-9&_-]{1,20}$/.test(t)) seen.add(t);
   }
   return [...seen];
 }
 
 let n = 0;
-export const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(n++).toString(36)}`;
+export const newId = (prefix: string) =>
+  `${prefix}${Date.now().toString(36)}${(n++).toString(36)}`;
 
-export function alertText(a: Pick<PriceAlert, "kind" | "value" | "symbol"> & Partial<Pick<PriceAlert, "side">>): string {
+export function alertText(
+  a: Pick<PriceAlert, "kind" | "value" | "symbol"> &
+    Partial<Pick<PriceAlert, "side">>,
+): string {
   switch (a.kind) {
     case "above":
       return `${a.symbol} crosses above ${a.value}`;
@@ -225,7 +284,12 @@ export function alertText(a: Pick<PriceAlert, "kind" | "value" | "symbol"> & Par
 }
 
 /** nowSec: the quote's time, so a sloped line is read where it is today. */
-export function alertHit(a: PriceAlert, last: number, changePct: number, nowSec = Date.now() / 1000): boolean {
+export function alertHit(
+  a: PriceAlert,
+  last: number,
+  changePct: number,
+  nowSec = Date.now() / 1000,
+): boolean {
   switch (a.kind) {
     case "lineCross": {
       if (!a.line) return false;
@@ -255,16 +319,127 @@ export interface IndicatorPreset {
 }
 
 export const INDICATOR_ALERTS: IndicatorPreset[] = [
-  { id: "rsi_up", label: "RSI crosses above", params: [{ key: "n", label: "Length", default: 14 }, { key: "x", label: "Level", default: 70 }], build: (p) => ({ name: `RSI ${p.n} above ${p.x}`, code: `alert(crossover(rsi(close, ${p.n}), ${p.x}), "RSI ${p.n} crossed above ${p.x}")` }) },
-  { id: "rsi_dn", label: "RSI crosses below", params: [{ key: "n", label: "Length", default: 14 }, { key: "x", label: "Level", default: 30 }], build: (p) => ({ name: `RSI ${p.n} below ${p.x}`, code: `alert(crossunder(rsi(close, ${p.n}), ${p.x}), "RSI ${p.n} crossed below ${p.x}")` }) },
-  { id: "ema_up", label: "Close crosses above EMA", params: [{ key: "n", label: "EMA", default: 21 }], build: (p) => ({ name: `Above EMA ${p.n}`, code: `alert(crossover(close, ema(close, ${p.n})), "Closed above EMA ${p.n}")` }) },
-  { id: "ema_dn", label: "Close crosses below EMA", params: [{ key: "n", label: "EMA", default: 21 }], build: (p) => ({ name: `Below EMA ${p.n}`, code: `alert(crossunder(close, ema(close, ${p.n})), "Closed below EMA ${p.n}")` }) },
-  { id: "sma_up", label: "Close crosses above SMA", params: [{ key: "n", label: "SMA", default: 50 }], build: (p) => ({ name: `Above SMA ${p.n}`, code: `alert(crossover(close, sma(close, ${p.n})), "Closed above SMA ${p.n}")` }) },
-  { id: "sma_dn", label: "Close crosses below SMA", params: [{ key: "n", label: "SMA", default: 50 }], build: (p) => ({ name: `Below SMA ${p.n}`, code: `alert(crossunder(close, sma(close, ${p.n})), "Closed below SMA ${p.n}")` }) },
-  { id: "macd_up", label: "MACD crosses above signal", params: [], build: () => ({ name: "MACD bullish cross", code: `m = ema(close, 12) - ema(close, 26)\nalert(crossover(m, ema(m, 9)), "MACD crossed above its signal")` }) },
-  { id: "macd_dn", label: "MACD crosses below signal", params: [], build: () => ({ name: "MACD bearish cross", code: `m = ema(close, 12) - ema(close, 26)\nalert(crossunder(m, ema(m, 9)), "MACD crossed below its signal")` }) },
-  { id: "vol", label: "Volume spike", params: [{ key: "x", label: "× 50-day avg", default: 2 }], build: (p) => ({ name: `Volume ${p.x}× average`, code: `alert(volume >= sma(volume, 50) * ${p.x}, "Volume ${p.x}× the 50-day average")` }) },
-  { id: "hi52", label: "New 52-week closing high", params: [], build: () => ({ name: "New 52-week high", code: `alert(close > highest(close, 252)[1], "New 52-week closing high")` }) },
-  { id: "news_good", label: "Good news (news engine)", params: [], build: () => ({ name: "Good news", code: `alert(event("good") > 0, "Good news: a positive story of priority 50+")` }) },
-  { id: "news_bad", label: "Bad news (news engine)", params: [], build: () => ({ name: "Bad news", code: `alert(event("bad") > 0, "Bad news: a negative story of priority 50+")` }) },
+  {
+    id: "rsi_up",
+    label: "RSI crosses above",
+    params: [
+      { key: "n", label: "Length", default: 14 },
+      { key: "x", label: "Level", default: 70 },
+    ],
+    build: (p) => ({
+      name: `RSI ${p.n} above ${p.x}`,
+      code: `alert(crossover(rsi(close, ${p.n}), ${p.x}), "RSI ${p.n} crossed above ${p.x}")`,
+    }),
+  },
+  {
+    id: "rsi_dn",
+    label: "RSI crosses below",
+    params: [
+      { key: "n", label: "Length", default: 14 },
+      { key: "x", label: "Level", default: 30 },
+    ],
+    build: (p) => ({
+      name: `RSI ${p.n} below ${p.x}`,
+      code: `alert(crossunder(rsi(close, ${p.n}), ${p.x}), "RSI ${p.n} crossed below ${p.x}")`,
+    }),
+  },
+  {
+    id: "ema_up",
+    label: "Close crosses above EMA",
+    params: [{ key: "n", label: "EMA", default: 21 }],
+    build: (p) => ({
+      name: `Above EMA ${p.n}`,
+      code: `alert(crossover(close, ema(close, ${p.n})), "Closed above EMA ${p.n}")`,
+    }),
+  },
+  {
+    id: "ema_dn",
+    label: "Close crosses below EMA",
+    params: [{ key: "n", label: "EMA", default: 21 }],
+    build: (p) => ({
+      name: `Below EMA ${p.n}`,
+      code: `alert(crossunder(close, ema(close, ${p.n})), "Closed below EMA ${p.n}")`,
+    }),
+  },
+  {
+    id: "sma_up",
+    label: "Close crosses above SMA",
+    params: [{ key: "n", label: "SMA", default: 50 }],
+    build: (p) => ({
+      name: `Above SMA ${p.n}`,
+      code: `alert(crossover(close, sma(close, ${p.n})), "Closed above SMA ${p.n}")`,
+    }),
+  },
+  {
+    id: "sma_dn",
+    label: "Close crosses below SMA",
+    params: [{ key: "n", label: "SMA", default: 50 }],
+    build: (p) => ({
+      name: `Below SMA ${p.n}`,
+      code: `alert(crossunder(close, sma(close, ${p.n})), "Closed below SMA ${p.n}")`,
+    }),
+  },
+  {
+    id: "macd_up",
+    label: "MACD crosses above signal",
+    params: [],
+    build: () => ({
+      name: "MACD bullish cross",
+      code: `m = ema(close, 12) - ema(close, 26)\nalert(crossover(m, ema(m, 9)), "MACD crossed above its signal")`,
+    }),
+  },
+  {
+    id: "macd_dn",
+    label: "MACD crosses below signal",
+    params: [],
+    build: () => ({
+      name: "MACD bearish cross",
+      code: `m = ema(close, 12) - ema(close, 26)\nalert(crossunder(m, ema(m, 9)), "MACD crossed below its signal")`,
+    }),
+  },
+  {
+    id: "vol",
+    label: "Volume spike",
+    params: [{ key: "x", label: "× 50-day avg", default: 2 }],
+    build: (p) => ({
+      name: `Volume ${p.x}× average`,
+      code: `alert(volume >= sma(volume, 50) * ${p.x}, "Volume ${p.x}× the 50-day average")`,
+    }),
+  },
+  {
+    id: "hi52",
+    label: "New 52-week closing high",
+    params: [],
+    build: () => ({
+      name: "New 52-week high",
+      code: `alert(close > highest(close, 252)[1], "New 52-week closing high")`,
+    }),
+  },
+  {
+    id: "news_good",
+    label: "Good news (news engine)",
+    params: [],
+    build: () => ({
+      name: "Good news",
+      code: `alert(event("good") > 0, "Good news: a positive story of priority 50+")`,
+    }),
+  },
+  {
+    id: "news_bad",
+    label: "Bad news (news engine)",
+    params: [],
+    build: () => ({
+      name: "Bad news",
+      code: `alert(event("bad") > 0, "Bad news: a negative story of priority 50+")`,
+    }),
+  },
 ];
+
+/** A saved indicator set (and insight layers) to apply to any chart in one click. */
+export interface ChartTemplate {
+  id: string;
+  name: string;
+  indicators: IndicatorInstance[];
+  layers: string[];
+  chartType?: ChartType;
+}
