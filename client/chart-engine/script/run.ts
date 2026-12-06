@@ -1,6 +1,7 @@
 /** AetherScript interpreter: evaluates a parsed script over bars, one whole series at a
  * time, and simulates strategies. Missing values are NaN and never invented. */
 
+import { eventSeries, storyPrioritySeries, type ScriptEvent } from "./events";
 import type { Bar } from "../types";
 import { resample } from "../util/interval";
 import { fillPrice, NO_COSTS, roundTripCharges, type CostModel } from "./costs";
@@ -167,13 +168,18 @@ function rsi(x: Series, n: number): Series {
 
 // ---- interpreter ------------------------------------------------------------
 
-export function runScript(src: string | Stmt[], bars: Bar[], overrides: Record<string, unknown> = {}): ScriptResult {
-  return runProgram(typeof src === "string" ? parse(src) : src, bars, overrides).res;
+/** env.events: news events for event() / story_priority(); default: none (all zero). */
+export interface ScriptEnv {
+  events?: ScriptEvent[];
+}
+
+export function runScript(src: string | Stmt[], bars: Bar[], overrides: Record<string, unknown> = {}, env: ScriptEnv = {}): ScriptResult {
+  return runProgram(typeof src === "string" ? parse(src) : src, bars, overrides, undefined, env).res;
 }
 
 const HTF: Record<string, "week" | "month"> = { W: "week", "1W": "week", M: "month", "1M": "month" };
 
-function runProgram(prog: Stmt[], bars: Bar[], overrides: Record<string, unknown>, seed?: Map<string, Value>): { res: ScriptResult; vars: Map<string, Value> } {
+function runProgram(prog: Stmt[], bars: Bar[], overrides: Record<string, unknown>, seed?: Map<string, Value>, env: ScriptEnv = {}): { res: ScriptResult; vars: Map<string, Value> } {
   const n = bars.length;
   const col = (f: (b: Bar) => number) => Float64Array.from(bars, f);
   const vars = new Map<string, Value>([
@@ -350,6 +356,13 @@ function runProgram(prog: Stmt[], bars: Bar[], overrides: Record<string, unknown
           return i - last < k ? 1 : 0;
         });
       }
+      case "event": {
+        const k = a[0];
+        if (typeof k !== "string") throw new ScriptError('event() needs a kind in quotes, e.g. event("order_win")', p);
+        return eventSeries(env.events ?? [], bars.map((b) => b.time), k);
+      }
+      case "story_priority":
+        return storyPrioritySeries(env.events ?? [], bars.map((b) => b.time));
       case "barssince": {
         const c = S(a[0], p);
         let last = -1;

@@ -841,6 +841,8 @@ class ScanHitSchema(BaseModel):
     group_hot_pct: Decimal | None = None
     order_pct: Decimal | None = None
     order_book_years: Decimal | None = None
+    story: str | None = None
+    story_priority: int | None = None
     conviction_5d: Decimal | None = None
     conviction_22d: Decimal | None = None
     conviction_accel: bool = False

@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
 import { FuelCard } from "@/components/stock/FuelCard";
 import { ConcallCard } from "@/components/stock/ConcallCard";
+import { StockNews } from "@/lib/newsEngine/NewsTab";
 import { FundamentalsCard } from "@/components/stock/FundamentalsCard";
 import { StockChart } from "@/components/stock/StockChart";
 import { SetupMatches } from "@/components/stock/SetupMatches";
@@ -185,6 +186,15 @@ export default function StockPage() {
           <FuelCard symbol={symbol} fuel={data.fuel} />
           <FundamentalsCard data={data.fundamentals_read} />
           <ConcallCard data={data.concall} />
+          <section className="ui-surface overflow-hidden">
+            <div className="flex items-baseline justify-between px-3 pt-3">
+              <h2 className="text-[12px] font-medium text-muted">News, catalysts and earnings · what each did and what such events usually do</h2>
+              <a href={`/news?symbol=${encodeURIComponent(symbol)}`} className="text-xs text-muted hover:text-primary hover:underline">
+                All news
+              </a>
+            </div>
+            <StockNews symbol={symbol} maxHeight={560} onSymbol={(s) => window.open(`/stock/${encodeURIComponent(s)}`, "_self")} />
+          </section>
           <StockChart symbol={symbol} />
           {rsLine && rsLine.points.length > 10 && (
             <RsLinePanel

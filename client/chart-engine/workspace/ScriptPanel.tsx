@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChartEngine } from "../engine";
 import { DEFAULT_COSTS, NO_COSTS, type CostModel } from "../script/costs";
+import { getScriptEvents } from "../script/events";
 import { lineCol, ScriptError } from "../script/lang";
 import type { MarketScriptFeed, PortfolioReport } from "../script/market";
 import { checkScript, SCRIPT_TEMPLATES, type SavedScript } from "../script/register";
@@ -116,7 +117,7 @@ export function ScriptPanel({
     const bars = engine?.getBars() ?? [];
     if (!bars.length) return setTestError("Open a chart first.");
     try {
-      const r = runScript(draft.code, bars);
+      const r = runScript(draft.code, bars, {}, { events: getScriptEvents(engine?.getState().symbol) });
       if (!r.strategy) return setTestError("This script has no buy() / sell() / short() / cover() — add them to test a strategy.");
       setReport(backtest(bars, r.strategy, btOpts));
     } catch (e) {
@@ -465,8 +466,9 @@ function Research({
     setBusy("0%");
     const progress = (d: number, t: number) => setBusy(`${Math.round((d / t) * 100)}%`);
     try {
-      if (mode === "optimise") setRows(await optimise(ast, bars, active, metric, opts, progress));
-      else setWf(await walkForward(ast, bars, active, metric, opts, folds, 0.5, progress));
+      const env = { events: getScriptEvents(engine?.getState().symbol) };
+      if (mode === "optimise") setRows(await optimise(ast, bars, active, metric, opts, progress, env));
+      else setWf(await walkForward(ast, bars, active, metric, opts, folds, 0.5, progress, env));
     } finally {
       setBusy(null);
     }

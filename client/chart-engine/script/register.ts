@@ -4,6 +4,7 @@
 import type { Marker } from "../core/renderCore";
 import { registerIndicator, unregisterIndicator, type IndicatorLine, type ParamSpec } from "../indicators/registry";
 import { parse, type Stmt } from "./lang";
+import { getScriptEvents } from "./events";
 import { backtest, runScript, type ScriptResult } from "./run";
 
 export interface SavedScript {
@@ -52,7 +53,7 @@ export function registerScript(script: SavedScript): string | null {
     compute(bars, p, ctx) {
       let r: ScriptResult;
       try {
-        r = runScript(ast, bars, p);
+        r = runScript(ast, bars, p, { events: getScriptEvents(ctx.symbol) });
       } catch {
         return { lines: [] };
       }
@@ -100,6 +101,20 @@ export function unregisterScript(id: string): void {
 }
 
 export const SCRIPT_TEMPLATES: { name: string; code: string }[] = [
+  {
+    name: "Breakout after good news",
+    code: `strategy("Breakout after good news")
+// event("good") = a news story of priority 50+ with a positive direction on that bar
+// (order win, upgrade, good results, promoter buying…). Also event("order_win"),
+// event("ownership"), event("bad"), story_priority().
+days = input(10, "News within (bars)")
+news = within(event("good"), days)
+plotshape(event("good") > 0, "N", "below", "#16a34a")
+buy(news and crossover(close, highest(high, 20)[1]))
+sell(crossunder(close, ema(close, 20)))
+stop(8)
+`,
+  },
   {
     name: "Weekly trend filter",
     code: `strategy("Weekly trend filter")

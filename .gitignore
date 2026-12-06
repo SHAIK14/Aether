@@ -37,3 +37,6 @@ backups/
 .cursor/
 .idea/
 .vscode/
+
+# Written by scripts/backup_db.sh for the data-health check
+config/host_status.json

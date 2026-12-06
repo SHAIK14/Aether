@@ -1,5 +1,6 @@
 "use client";
 
+import { SectorStories } from "@/components/market/SectorStories";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
@@ -356,6 +357,9 @@ export default function RotationPage() {
             )}
           </div>
         )}
+      </div>
+      <div className="mt-2">
+        <SectorStories />
       </div>
 
       {allSectors.length > 0 && (

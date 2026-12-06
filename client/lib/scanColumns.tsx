@@ -104,6 +104,8 @@ export const SCAN_COLUMNS: ScanColumn[] = [
     },
   },
   { key: "groupHot", label: "Group movers", group: "Price & momentum", num: true, sortKey: "groupHot", default: false, agg: "median", cell: (r) => (r.group_hot_pct == null || r.group_hot_pct === "" ? "—" : `${parseFloat(r.group_hot_pct).toFixed(0)}%`) },
+  { key: "story", label: "Top story 30d", group: "Price & momentum", sortKey: "storyPri", default: true, w: 280, agg: "none", cell: (r) => (r.story ? <span title={r.story} className="block max-w-72 truncate text-secondary">{r.story}</span> : "—") },
+  { key: "storyPri", label: "Story pri 7d", group: "Price & momentum", num: true, sortKey: "storyPri", default: false, agg: "median", cell: (r) => r.story_priority ?? "—" },
   { key: "orderPct", label: "Orders 30d", group: "Price & momentum", num: true, sortKey: "orderPct", default: false, agg: "median", cell: (r) => (r.order_pct == null || r.order_pct === "" ? "—" : `${parseFloat(r.order_pct).toFixed(1)}%`) },
   { key: "orderBook", label: "Order book yrs", group: "Price & momentum", num: true, sortKey: "orderBook", default: false, agg: "median", cell: (r) => (r.order_book_years == null || r.order_book_years === "" ? "—" : `${parseFloat(r.order_book_years).toFixed(1)}×`) },
   { key: "ext", label: "Ext ATR", group: "Price & momentum", num: true, sortKey: "ext", default: false, agg: "median", cell: (r) => fx(r.ext_atr, 1) },
@@ -202,7 +204,7 @@ export function aggregate(col: ScanColumn, rows: ScanHit[]): string {
       roe: r.roe, roce: r.roce, chg: r.change_pct, w: r.chg_1w, m: r.chg_1m, m3: r.chg_3m,
       m6: r.chg_6m, sales: r.sales_yoy, pat: r.pat_yoy,
       conv22: r.conviction_22d, conv5: r.conviction_5d,
-      groupHot: r.group_hot_pct, orderPct: r.order_pct, orderBook: r.order_book_years, ext: r.ext_atr, rs1m: r.rs_1m, rsChg: r.rs_chg_1m, bursts: r.bursts_3m, downCap: r.down_capture,
+      groupHot: r.group_hot_pct, orderPct: r.order_pct, orderBook: r.order_book_years, storyPri: r.story_priority, ext: r.ext_atr, rs1m: r.rs_1m, rsChg: r.rs_chg_1m, bursts: r.bursts_3m, downCap: r.down_capture,
     };
     const v = map[col.key];
     if (v == null || v === "") return null;

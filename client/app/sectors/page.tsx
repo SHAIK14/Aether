@@ -1,5 +1,6 @@
 "use client";
 
+import { SectorStories } from "@/components/market/SectorStories";
 import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { DeskLoader } from "@/components/ui/DeskLoader";
@@ -136,6 +137,10 @@ export default function SectorIndicesPage() {
           {data?.asof ? `As of ${data.asof}` : "—"} · {rows.length} {LEVEL_LABEL_PLURAL[level]}
         </span>
       </Surface>
+
+      <div className="mt-2">
+        <SectorStories />
+      </div>
 
       {error && <Feedback tone="error" className="mt-2">{error}</Feedback>}
 

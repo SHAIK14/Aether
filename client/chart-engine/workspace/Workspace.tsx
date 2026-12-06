@@ -7,6 +7,7 @@
  * right icon strip opening watchlist+details, alerts, object tree, notes, host tabs. */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { getScriptEvents, setScriptEvents } from "../script/events";
 import type { ContextFeed, DataFeed, EventCategory, NotesFeed, Storage, SymbolNote } from "../connectors";
 import type { InsightFeed, LayerInfo } from "../insight/types";
 import { InsightPanel } from "./InsightPanel";
@@ -25,6 +26,7 @@ import { Menu } from "./Menu";
 import {
   alertHit,
   alertText,
+  lineValue,
   EVENT_LABELS,
   GRID_SIZES,
   isSection,
@@ -317,6 +319,27 @@ export function Workspace(props: WorkspaceProps) {
     if (badges) engines.current.forEach((e) => e?.setEventCategories(badges));
   }, [badgesKey]);
 
+  // ---- news events for scripts (optional: marketFeed.events) ------------------------
+  const chartSymbols = (layout?.charts ?? []).slice(0, layout?.cols ?? 1).map((c) => c.symbol).filter(Boolean).join(",");
+  useEffect(() => {
+    const feed = props.marketFeed;
+    if (!feed?.events || !chartSymbols) return;
+    let live = true;
+    for (const sym of chartSymbols.split(",")) {
+      void feed
+        .events(sym)
+        .then((evs) => {
+          if (!live) return;
+          setScriptEvents(sym, evs);
+          engines.current.forEach((e) => e?.getState().symbol === sym && e.refreshIndicators());
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [props.marketFeed, chartSymbols]);
+
   // ---- watchlist notes (optional NotesFeed plug) ----------------------------------
   const [notes, setNotes] = useState<Record<string, SymbolNote>>({});
   const noteKey = (currentList?.symbols ?? []).filter((x) => !isSection(x)).join(",");
@@ -385,7 +408,7 @@ export function Workspace(props: WorkspaceProps) {
     const hits: PriceAlert[] = [];
     const next = alertsRef.current.map((a) => {
       const q = quotes.get(a.symbol);
-      if (!a.active || !q || q.time * 1000 < a.createdAt - 86_400_000 || !alertHit(a, q.last, q.changePct)) return a;
+      if (!a.active || !q || q.time * 1000 < a.createdAt - 86_400_000 || !alertHit(a, q.last, q.changePct, q.time)) return a;
       const fired = { ...a, active: false, triggeredAt: Date.now(), triggeredPrice: q.last };
       hits.push(fired);
       return fired;
@@ -419,7 +442,7 @@ export function Workspace(props: WorkspaceProps) {
         const key = `${a.id}:${sym}`;
         if (scriptFired.current.get(key) === last.time) continue;
         try {
-          const r = runScript(a.code, bars);
+          const r = runScript(a.code, bars, {}, { events: getScriptEvents(sym) });
           const n = bars.length - 1;
           for (const al of r.alerts) {
             const now = al.when[n] && !Number.isNaN(al.when[n]);
@@ -527,6 +550,7 @@ export function Workspace(props: WorkspaceProps) {
   );
 
   // ---- chart right-click menu ----------------------------------------------
+  const LINE_TOOLS = new Set(["trendline", "ray", "extended", "hline", "hray"]);
   const chartMenu = (c: { price: number | null; chart: number }): MenuItem[] => {
     const engine = engines.current[c.chart];
     const sym = layout?.charts[c.chart].symbol ?? "";
@@ -539,6 +563,23 @@ export function Workspace(props: WorkspaceProps) {
         { label: `Add alert on ${sym} at ${fmt.format(price)}`, hint: kind === "above" ? "crosses up" : "crosses down", onClick: () => saveAlerts([{ id: newId("a"), symbol: sym, kind, value: price, active: true, createdAt: Date.now() }, ...alerts]) },
         { label: `Horizontal line at ${fmt.format(price)}`, hint: "Alt+H", onClick: () => engine?.addHorizontalLine(price) },
         { label: `Copy price ${fmt.format(price)}`, onClick: () => void navigator.clipboard?.writeText(String(price)) },
+        { kind: "separator" }
+      );
+    }
+    // A selected straight line (trendline, ray, horizontal line): alert when price crosses it.
+    const d = engine?.getState().selectedDrawing;
+    if (d && d.points.length >= 1 && LINE_TOOLS.has(d.tool) && last != null) {
+      const p1 = d.points[0];
+      const p2 = d.points[1] ?? d.points[0];
+      const line = { t1: p1.time, p1: p1.price, t2: p2.time, p2: p2.price };
+      const now = lineValue(line, Date.now() / 1000);
+      const side: "above" | "below" = last < now ? "above" : "below";
+      items.push(
+        {
+          label: `Alert when ${sym} crosses this line (${side})`,
+          hint: `≈ ${fmt.format(Math.round(now * 100) / 100)} now`,
+          onClick: () => saveAlerts([{ id: newId("a"), symbol: sym, kind: "lineCross", value: Math.round(now * 100) / 100, line, side, active: true, createdAt: Date.now() }, ...alerts]),
+        },
         { kind: "separator" }
       );
     }

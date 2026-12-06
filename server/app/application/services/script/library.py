@@ -4,6 +4,27 @@ from __future__ import annotations
 
 LIBRARY: list[dict] = [
     {
+        "id": "orderwin",
+        "group": "Catalysts",
+        "name": "Order win in the last 10 days, still in an uptrend",
+        "code": """study("Order win + uptrend")
+// event() reads the news engine: a story of that kind on the bar it moved the price
+scan(within(event("order_win"), 10) and close > ema(close, 50))
+column(barssince(event("order_win") > 0), "Days since order")
+column(roc(close, 20), "1M %")
+""",
+    },
+    {
+        "id": "goodnews",
+        "group": "Catalysts",
+        "name": "Good news and a breakout on the same week",
+        "code": """study("Good news + breakout")
+scan(within(event("good"), 5) and close > highest(high, 20)[1])
+column(story_priority(), "Story priority today")
+column(volume / sma(volume, 50), "Volume ×")
+""",
+    },
+    {
         "id": "breakout52",
         "group": "Breakouts",
         "name": "52-week high breakout on volume",

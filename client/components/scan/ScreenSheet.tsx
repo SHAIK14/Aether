@@ -30,6 +30,7 @@ const SECTIONS: { cat: Widget["cat"]; label: string; hint: string }[] = [
   { cat: "Technicals", label: "Trend & strength", hint: "RS rating, moving averages, structure, volume character" },
   { cat: "Print", label: "Earnings", hint: "Growth, streaks, margins, acceleration" },
   { cat: "Quality", label: "Quality & ownership", hint: "Returns on capital, valuation, pledge, institutions, F&O" },
+  { cat: "Events", label: "Catalysts & news", hint: "Order wins, results, promoter buying, upgrades, index adds, lock-ins (news engine, point in time)" },
 ];
 
 function clauseKey(c: ScanClause): string {

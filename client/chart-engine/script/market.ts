@@ -3,6 +3,7 @@
  * chart; the "All stocks" tab simply doesn't appear. */
 
 import type { CostModel } from "./costs";
+import type { ScriptEvent } from "./events";
 
 export interface PortfolioRequest {
   code: string;
@@ -54,4 +55,6 @@ export interface PortfolioReport {
 
 export interface MarketScriptFeed {
   portfolio(req: PortfolioRequest): Promise<PortfolioReport>;
+  /** News events for event() / story_priority() in scripts on this symbol (optional). */
+  events?(symbol: string): Promise<ScriptEvent[]>;
 }

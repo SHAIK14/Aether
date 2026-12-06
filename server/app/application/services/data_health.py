@@ -123,8 +123,46 @@ async def read_latest(session: AsyncSession) -> dict:
     return dict(row._mapping)
 
 
+DISK_MIN_GB = 10.0  # below this Docker and Postgres can stall (it froze at 6 GB free)
+BACKUP_MAX_DAYS = 2
+
+
+def host_checks(status: dict | None, now: datetime) -> list[dict]:
+    """Backup age and free disk on the machine, from config/host_status.json (written
+    by scripts/backup_db.sh). No file: no checks (e.g. on a server without the job)."""
+    if not status:
+        return []
+    out = []
+    free = status.get("disk_free_gb")
+    if free is not None:
+        ok = float(free) >= DISK_MIN_GB
+        out.append({"key": "disk", "label": "Disk space", "ok": ok, "latest": f"{float(free):.1f} GB free",
+                    "message": "ok" if ok else f"only {float(free):.1f} GB free: Docker and the database can freeze when the disk fills. Clear space."})
+    at = status.get("backup_at")
+    if at:
+        age = now - datetime.fromisoformat(at.replace("Z", "+00:00"))
+        ok = age <= timedelta(days=BACKUP_MAX_DAYS)
+        out.append({"key": "backup", "label": "Database backup", "ok": ok, "latest": at,
+                    "message": "ok" if ok else f"last backup {age.days} days ago: run scripts/backup_db.sh"})
+    else:
+        out.append({"key": "backup", "label": "Database backup", "ok": False, "latest": None, "message": "no backup yet: run scripts/install_backup_job.sh once"})
+    return out
+
+
+def read_host_status() -> dict | None:
+    import json
+    import os
+    from pathlib import Path
+
+    base = Path(os.environ.get("AETHER_CONFIG_DIR") or Path(__file__).resolve().parents[4] / "config")
+    try:
+        return json.loads((base / "host_status.json").read_text())
+    except (OSError, ValueError):
+        return None
+
+
 async def data_health(session: AsyncSession, now: datetime | None = None) -> dict:
     now = now or datetime.now(IST)
-    checks = evaluate(await read_latest(session), now)
+    checks = evaluate(await read_latest(session), now) + host_checks(read_host_status(), now)
     problems = [c for c in checks if not c["ok"]]
     return {"ok": not problems, "checked_at": now, "problems": problems, "checks": checks}

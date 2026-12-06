@@ -13,7 +13,7 @@ import asyncio
 import math
 import time
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import numpy as np
 from sqlalchemy import text
@@ -130,8 +130,45 @@ async def _load(session: AsyncSession, asof: date) -> Market:
         r = np.nanmean(np.clip(arr["c"][:, 1:] / arr["c"][:, :-1] - 1, -0.2, 0.2), axis=0)
     ew = 100 * np.concatenate([[1.0], np.cumprod(1 + np.nan_to_num(r))])
     meta = {r.symbol: {"name": r.name, "sector": r.sector, "industry": r.industry, "rs": r.rs, "tv": float(r.tv)} for r in liquid}
-    frame = Frame(symbols, dates, arr["o"], arr["h"], arr["l"], arr["c"], arr["v"])
+    frame = Frame(symbols, dates, arr["o"], arr["h"], arr["l"], arr["c"], arr["v"], await _events(session, row_of, dates))
     return Market(frame, meta, asof, ew, "Equal-weight universe", bench)
+
+
+async def _events(session: AsyncSession, row_of: dict, dates: list[date]) -> dict | None:
+    """News engine stories (first item of each) on the frame: each on its reaction
+    session (a filing after 15:30 IST, or on a holiday, lands on the next session)."""
+    from news_engine import taxonomy
+    from news_engine.reactions import reaction_day
+
+    try:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT symbol_id, published_at, type, priority, direction FROM ne_event "
+                    "WHERE novelty AND symbol_id = ANY(:ids) AND published_at >= :start AND type <> 'routine'"
+                ),
+                {"ids": list(row_of), "start": datetime.combine(dates[0], datetime.min.time())},
+            )
+        ).all()
+    except Exception:  # noqa: BLE001 -- scripts still run without the news engine
+        await session.rollback()
+        return None
+    pos = {d: i for i, d in enumerate(dates)}
+    r_, c_, t_, g_, p_, d_ = [], [], [], [], [], []
+    for sid, at, typ, pri, dr in rows:
+        day = reaction_day(dates, at)
+        if day is None or day not in pos:
+            continue
+        r_.append(row_of[sid])
+        c_.append(pos[day])
+        t_.append(typ)
+        g_.append(taxonomy.get(typ).group)
+        p_.append(pri)
+        d_.append(dr)
+    return {
+        "row": np.array(r_, dtype=int), "col": np.array(c_, dtype=int), "type": np.array(t_, dtype=object),
+        "group": np.array(g_, dtype=object), "pri": np.array(p_, dtype=int), "dir": np.array(d_, dtype=int),
+    }
 
 
 # ---- helpers ------------------------------------------------------------------------
@@ -208,7 +245,12 @@ async def scan(
     t_full = _date_index(m.frame, as_of)
     start = max(0, t_full - SCAN_SESSIONS + 1)
     sub = m.frame.pick(rows)
-    window = Frame(sub.symbols, sub.dates[start : t_full + 1], *(a[:, start : t_full + 1] for a in (sub.open, sub.high, sub.low, sub.close, sub.volume)))
+    ev = None
+    if sub.events is not None:
+        keep = (sub.events["col"] >= start) & (sub.events["col"] <= t_full)
+        ev = {k: v[keep] for k, v in sub.events.items()}
+        ev["col"] = ev["col"] - start
+    window = Frame(sub.symbols, sub.dates[start : t_full + 1], *(a[:, start : t_full + 1] for a in (sub.open, sub.high, sub.low, sub.close, sub.volume)), ev)
     out = await asyncio.to_thread(_run, prog, window, overrides, code)
     if out.scan is None and not out.columns:
         raise ScanInputError("Add scan(condition) to filter stocks, or column(value, \"Title\") to list values.")

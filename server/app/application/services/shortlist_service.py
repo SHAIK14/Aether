@@ -89,8 +89,15 @@ class ShortlistService:
 
             syms = [r["symbol"] for k in ("ready", "moving", "late") for r in base[k]]
             stories = await stories_for_symbols(self._session, syms, days=30)
+            # Tested (Studies, 2026-12-06): leaders near highs with a negative story of
+            # priority 55+ in the last 10 days did -0.6 pts vs all stocks over 60 days,
+            # against +1.3 pts for the setup as a whole (718 vs 23,169 signals since 2021).
+            # Good news gave no steady edge, so it does not move the rank.
+            bad = await stories_for_symbols(self._session, syms, days=10, min_priority=55)
+            bad = {k: v for k, v in bad.items() if v["direction"] < 0}
             for k in ("ready", "moving", "late"):
-                out[k] = [{**r, "story": stories.get(r["symbol"])} for r in base[k]]
+                rows = [{**r, "story": stories.get(r["symbol"]), "bad_news": bad.get(r["symbol"])} for r in base[k]]
+                out[k] = sorted(rows, key=lambda r: r["bad_news"] is not None)  # stable: keeps the tested order otherwise
         except Exception:  # noqa: BLE001 -- the list still works without the news engine
             await self._session.rollback()
         return out

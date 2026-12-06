@@ -1030,7 +1030,7 @@ export class ChartEngine {
   // ---- internals: indicators --------------------------------------------
 
   private renderIndicators(rebuild: boolean) {
-    const ctx = { up: this.theme.up, down: this.theme.down };
+    const ctx = { up: this.theme.up, down: this.theme.down, symbol: this.state.symbol };
     if (rebuild) {
       this.insight.clear();
       this.insightKey = "";

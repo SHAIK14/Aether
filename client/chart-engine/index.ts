@@ -37,3 +37,4 @@ export type { MarketScriptFeed, PortfolioRequest, PortfolioReport, PortfolioTrad
 export { DEFAULT_COSTS, NO_COSTS, costsToServer, roundTripCharges, type CostModel } from "./script/costs";
 export type { ScriptAlert, AlertLogEntry } from "./workspace/model";
 export { runScript } from "./script/run";
+export { getScriptEvents, setScriptEvents, usesEvents, type ScriptEvent } from "./script/events";

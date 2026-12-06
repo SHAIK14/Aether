@@ -52,6 +52,7 @@ export function reasonOf(r: ShortlistRow): string {
   if (r.story) bits.push(`${r.story.label}: ${r.story.line}`);
   else if (r.catalyst_tag) bits.push(`${CATALYST_LABEL[r.catalyst_tag] ?? r.catalyst_tag}: ${r.catalyst_note ?? r.catalyst_title ?? ""}`.trim());
   if (r.next_results) bits.push(`results ${r.next_results}`);
+  if (r.bad_news) bits.push(`BAD NEWS: ${r.bad_news.label}: ${r.bad_news.line}`);
   return bits.join(" · ");
 }
 
@@ -79,6 +80,11 @@ function Row({ r }: { r: ShortlistRow }) {
         </span>
       </div>
       <div className="mt-0.5 truncate text-xs text-muted">{r.why.length > 0 ? r.why.join(" · ") : "Leader near its high"}</div>
+      {r.bad_news && (
+        <div className="mt-0.5 truncate text-xs font-medium text-down" title="Since 2021, leaders with bad news in the last 10 days lagged the market over 60 days (−0.6 pts vs +1.3 pts for the setup). Moved to the end of the list.">
+          ⚠ Bad news: {r.bad_news.label} · {r.bad_news.line}
+        </div>
+      )}
       {r.story ? (
         <StoryLine s={r.story} />
       ) : (

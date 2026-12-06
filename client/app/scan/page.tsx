@@ -369,6 +369,8 @@ export default function ScanPage() {
           return num(r.group_hot_pct);
         case "orderPct":
           return num(r.order_pct);
+        case "storyPri":
+          return r.story_priority ?? null;
         case "orderBook":
           return num(r.order_book_years);
         case "ext":

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
+import { useWhy } from "@/lib/newsEngine/useWhy";
 import { DeskActions } from "@/components/ui/DeskActions";
 import { Badge, Button, Feedback, SegmentedControl, StatBlock, Surface } from "@/components/ui/primitives";
 import { api, apiErrorMessage, type DealsResponse } from "@/lib/api";
@@ -48,6 +49,20 @@ export default function DealsPage() {
   };
 
   const rows = data?.rows ?? [];
+  const why = useWhy(rows.map((r) => r.symbol), 7, 40);
+  const [usual, setUsual] = useState<{ buy?: { mean: number; n: number }; sell?: { mean: number; n: number } }>({});
+  useEffect(() => {
+    void fetch("/api/v1/news/base-rates?type=bulk_block&size=*&cap=*&window=*", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: { dir: string; stats: { h20?: { mean?: number; n?: number } } }[]) => {
+        const pick = (d: string) => {
+          const h = list.find((x) => x.dir === d)?.stats?.h20;
+          return h?.mean != null && h.n ? { mean: h.mean, n: h.n } : undefined;
+        };
+        setUsual({ buy: pick("+"), sell: pick("-") });
+      })
+      .catch(() => undefined);
+  }, []);
   const net = data ? parseFloat(data.net_cr) : 0;
 
   return (
@@ -116,6 +131,14 @@ export default function DealsPage() {
           </Surface>
         )}
 
+        {(usual.buy || usual.sell) && (
+          <p className="mb-2 text-xs text-muted">
+            Since 2020, 20 sessions after a bulk or block deal, against the market:
+            {usual.buy && <span className={usual.buy.mean >= 0 ? " text-up" : " text-down"}> buys {usual.buy.mean > 0 ? "+" : ""}{usual.buy.mean.toFixed(1)}% (n={usual.buy.n})</span>}
+            {usual.sell && <span className={usual.sell.mean >= 0 ? " text-up" : " text-down"}> · sells {usual.sell.mean > 0 ? "+" : ""}{usual.sell.mean.toFixed(1)}% (n={usual.sell.n})</span>}
+            . Averages, not advice.
+          </p>
+        )}
         <section className="overflow-hidden ui-surface">
           <table className="w-full text-left text-[13px]">
             <thead>
@@ -127,6 +150,7 @@ export default function DealsPage() {
                 <th className="px-3 py-2 text-right">Qty</th>
                 <th className="px-3 py-2 text-right">Price</th>
                 <th className="px-3 py-2 text-right">₹Cr</th>
+                <th className="px-3 py-2">Other news · 7d</th>
               </tr>
             </thead>
             <tbody>
@@ -147,11 +171,21 @@ export default function DealsPage() {
                   <td className="px-3 py-1.5 text-right font-data text-[12px]">{r.qty.toLocaleString("en-IN")}</td>
                   <td className="px-3 py-1.5 text-right font-data text-[12px]">{fmtPrice(r.price)}</td>
                   <td className="px-3 py-1.5 text-right font-data text-[12px]">{fmtCr(r.value_cr)}</td>
+                  <td className="max-w-[300px] truncate px-3 py-1.5 text-[12px]" title={why[r.symbol] ? `${why[r.symbol].label}: ${why[r.symbol].line}` : undefined}>
+                    {why[r.symbol] && why[r.symbol].type !== "bulk_block" ? (
+                      <a href={`/news?story=${encodeURIComponent(why[r.symbol].story_id)}`} className="hover:underline">
+                        <span className={why[r.symbol].direction > 0 ? "text-up" : why[r.symbol].direction < 0 ? "text-down" : "text-primary"}>{why[r.symbol].label}</span>{" "}
+                        <span className="text-secondary">{why[r.symbol].line}</span>
+                      </a>
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
+                  </td>
                 </tr>
               ))}
               {!rows.length && (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-[12px] text-muted">
+                  <td colSpan={8} className="px-3 py-6 text-[12px] text-muted">
                     Empty. Bulk prints after ~18:00 IST · block after ~14:30.
                   </td>
                 </tr>

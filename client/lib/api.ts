@@ -1216,6 +1216,8 @@ export type ScanHit = {
   group_hot_pct?: string | null;
   order_pct?: string | null;
   order_book_years?: string | null;
+  story?: string | null;
+  story_priority?: number | null;
   conviction_5d?: string | null;
   conviction_22d?: string | null;
   conviction_accel?: boolean;
@@ -1784,6 +1786,8 @@ export type ShortlistRow = {
   catalyst_note?: string | null;
   next_results?: string | null;
   story?: NewsStory | null;
+  /** A negative story of priority 55+ in the last 10 days (sorted last; tested in Studies). */
+  bad_news?: NewsStory | null;
 };
 
 export type Shortlist = {

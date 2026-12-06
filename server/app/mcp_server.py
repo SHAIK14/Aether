@@ -251,6 +251,115 @@ async def news_taxonomy() -> list[dict[str, Any]]:
     return [{"code": t.code, "group": t.group, "label": t.label, "direction": t.direction, "base": t.base} for t in taxonomy.TYPES.values()]
 
 
+# ---- chart, scanner, scripts, options (for the AI layer, docs/AI_AGENTS.md §4) ----------
+
+
+@mcp.tool()
+async def insight_layers(symbol: str, layers: list[str] | None = None) -> dict[str, Any]:
+    """The chart's insight layers for one stock as data: earnings, reactions, valuation,
+    ownership, confluence, cash, moves (why it moved), story lane, peers, F&O, options,
+    news, patterns. Each has a summary (headline, items, table) and dated markers.
+
+    Args:
+        symbol: NSE symbol.
+        layers: layer ids; None = all of them.
+    """
+    from app.application.services.insight import build_layers, layer_infos
+
+    ids = layers or [i.id for i in layer_infos()]
+    async with SessionLocal() as session:
+        out = await build_layers(session, symbol, ids)
+    if out is None:
+        return {"error": f"Unknown symbol {symbol}"}
+    slim = []
+    for l in out["layers"]:
+        slim.append({"id": l.get("id"), "title": l.get("title"), "note": l.get("note"), "summary": l.get("summary"),
+                     "markers": [{"time": m.get("time"), "text": m.get("text"), "detail": m.get("detail")} for m in (l.get("markers") or [])][-40:]})
+    return _clean({"symbol": out["symbol"], "layers": slim})
+
+
+@mcp.tool()
+async def scan_stocks(clauses: list[dict[str, Any]], mode: str = "all", limit: int = 50) -> dict[str, Any]:
+    """Run the stock scanner with ready-made filters (no code). Each clause is
+    {"id": ..., "value": ...}, e.g. {"id": "rs_min", "value": 80},
+    {"id": "ev_order_large_30d", "value": true}, {"id": "ev_results_good", "value": true},
+    {"id": "above_sma50", "value": true}. Catalyst clauses start with ev_.
+
+    Args:
+        clauses: filters, all must match (mode "all") or any (mode "any").
+        mode: "all" or "any".
+        limit: at most this many rows (max 200).
+    """
+    from app.application.services.scanner_service import ScanClause, ScanGroup, ScannerService
+
+    async with SessionLocal() as session:
+        r = await ScannerService(session).run([ScanGroup(mode=mode, clauses=[ScanClause(id=c["id"], value=c.get("value")) for c in clauses])], limit=min(limit, 200))
+    keep = ("symbol", "name", "sector", "industry", "close", "change_pct", "rs", "pct_from_52w", "story", "story_priority", "fuel_state")
+    return _clean({"asof": r.asof, "matched": r.hit_count, "rows": [{k: getattr(h, k, None) for k in keep} for h in r.rows]})
+
+
+@mcp.tool()
+async def script_scan(code: str, as_of: str | None = None, limit: int = 100) -> dict[str, Any]:
+    """Run an AetherScript scan over every liquid stock: scan(cond) filters, column(x, "Title")
+    adds columns. Functions include sma, ema, rsi, atr, highest, crossover, within, barssince,
+    security("W", ...), event("order_win"|"good"|"bad"|group), story_priority().
+    A past as_of (YYYY-MM-DD) also shows what happened 5/20/60 sessions later.
+    """
+    from datetime import date as _date
+
+    from app.application.services.script import market as M
+
+    async with SessionLocal() as session:
+        try:
+            out = await M.scan(session, code, as_of=_date.fromisoformat(as_of) if as_of else None, limit=min(limit, 500))
+        except M.ScanInputError as e:
+            return {"error": str(e)}
+    return _clean(out)
+
+
+@mcp.tool()
+async def script_test(code: str, sessions: int = 500) -> dict[str, Any]:
+    """How a scan(cond) did historically across all liquid stocks: every signal bought at
+    the next open, returns at 5/20/60 sessions against all stocks, win rate, by year.
+    Stocks are today's liquid list (survivorship bias: real results a bit worse)."""
+    from app.application.services.script import market as M
+
+    async with SessionLocal() as session:
+        try:
+            out = await M.scan_test(session, code, sessions=min(max(sessions, 60), 1450))
+        except M.ScanInputError as e:
+            return {"error": str(e)}
+    return _clean(out)
+
+
+@mcp.tool()
+async def options_summary(symbol: str) -> dict[str, Any]:
+    """End-of-day options read for an F&O stock or index (NIFTY, BANKNIFTY…): ATM implied
+    volatility and IV rank, expected move to expiry and for a week, call/put walls, gamma
+    strike, PCR and max pain, from NSE closing prices."""
+    from app.application.services.options import service as O
+
+    async with SessionLocal() as session:
+        h = await O.history(session, symbol.upper(), days=260)
+    if not h:
+        return {"error": f"No option data for {symbol}"}
+    h = dict(h)
+    for k in ("series", "history"):
+        if isinstance(h.get(k), list):
+            h[k] = h[k][-30:]
+    return _clean(h)
+
+
+@mcp.tool()
+async def news_why(symbols: list[str], days: int = 4) -> dict[str, Any]:
+    """For a list of stocks: each one's most important news-engine story in the last few
+    days, with what that kind of event usually does (base rate). Use it to explain moves."""
+    from app.news_plugs import queries as Q
+
+    async with SessionLocal() as session:
+        return _clean(await Q.stories_for_symbols(session, symbols, days=days, min_priority=30))
+
+
 class McpAuthMiddleware:
     """ASGI-level guard in front of the MCP mount — plain FastAPI `Depends`
     doesn't apply to a mounted sub-app, so auth has to happen here instead."""

@@ -5,7 +5,10 @@ import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
 import { EngineGrid } from "@/components/charts/EngineGrid";
 import { IconCandles, IconTable } from "@/components/charts/LayoutIcons";
+import { StoryLine } from "@/components/market/Shortlist";
 import { StockLink } from "@/components/stock/StockLink";
+import { ListActions } from "@/components/ui/ListActions";
+import { useWhy } from "@/lib/newsEngine/useWhy";
 import { DeskLoader } from "@/components/ui/DeskLoader";
 import { Badge, Feedback, SegmentedControl } from "@/components/ui/primitives";
 import { api, type Mover, type PulseResponse } from "@/lib/api";
@@ -55,6 +58,7 @@ export default function MoversPage() {
   }, [load]);
 
   const list = data ? (side === "gainers" ? data.gainers : data.losers) : [];
+  const why = useWhy(list.map((m) => m.symbol), 4, 30);
   const focus = selected && list.find((m) => m.symbol === selected.symbol) ? selected : list[0] ?? null;
 
   return (
@@ -168,6 +172,11 @@ export default function MoversPage() {
               >
                 <IconCandles />
               </button>
+              <span className="flex-1" />
+              <ListActions
+                name={`Movers · ${side}`}
+                items={list.map((m) => ({ symbol: m.symbol, line: `${fmtPct(m.change_pct)}${why[m.symbol] ? ` · ${why[m.symbol].label}: ${why[m.symbol].line}` : ""}` }))}
+              />
             </div>
             {viewMode === "charts" ? (
               <div className="min-h-0 flex-1 overflow-hidden">
@@ -183,6 +192,7 @@ export default function MoversPage() {
                       <th>Name</th>
                       <th>Sector</th>
                       <th>Industry</th>
+                      <th>Why (news engine)</th>
                       <th className="num">Close</th>
                       <th className="num">Chg%</th>
                       <th className="num">Vol</th>
@@ -205,6 +215,17 @@ export default function MoversPage() {
                           <td className="max-w-[160px] truncate text-secondary">{m.name}</td>
                           <td className="max-w-[110px] truncate text-muted">{m.sector ?? "—"}</td>
                           <td className="max-w-[120px] truncate text-muted">{m.industry ?? "—"}</td>
+                          <td className="max-w-[320px] truncate text-xs" title={why[m.symbol] ? `${why[m.symbol].label}: ${why[m.symbol].line}${why[m.symbol].base_rate ? ` — ${why[m.symbol].base_rate}` : ""}` : undefined}>
+                            {why[m.symbol] ? (
+                              <>
+                                <span className={`font-medium ${why[m.symbol].direction > 0 ? "text-up" : why[m.symbol].direction < 0 ? "text-down" : "text-primary"}`}>{why[m.symbol].label}</span>{" "}
+                                <span className="text-secondary">{why[m.symbol].line}</span>
+                                {!why[m.symbol].confirmed && <span className="text-warning"> · unconfirmed</span>}
+                              </>
+                            ) : (
+                              <span className="text-muted">No filing or headline</span>
+                            )}
+                          </td>
                           <td className="num font-data">{fmtPrice(m.close)}</td>
                           <td className={`num font-data font-semibold ${on ? "" : changeClass(m.change_pct)}`}>
                             {fmtPct(m.change_pct)}
@@ -261,6 +282,13 @@ export default function MoversPage() {
                     <dd className="font-medium">{[focus.sector, focus.industry].filter(Boolean).join(" · ") || "—"}</dd>
                   </div>
                 </dl>
+                {why[focus.symbol] && (
+                  <div className="mt-4 border-t border-border pt-3">
+                    <h3 className="text-xs text-muted">Why it moved</h3>
+                    <StoryLine s={why[focus.symbol]} />
+                    {why[focus.symbol].base_rate && <p className="mt-1 text-xs text-muted">{why[focus.symbol].base_rate}</p>}
+                  </div>
+                )}
                 <Link href={`/stock/${encodeURIComponent(focus.symbol)}`} className="ui-button mt-4 w-full" data-variant="secondary">
                   Open stock page →
                 </Link>

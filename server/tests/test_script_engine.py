@@ -174,3 +174,26 @@ def test_matches_chart_engine(tmp_path: Path):
         assert np.array_equal(np.isnan(a), np.isnan(b)), f"NaN pattern differs in plot {k}"
         m = ~np.isnan(a)
         assert np.allclose(a[m], b[m], rtol=1e-9, atol=1e-9), f"values differ in plot {k}"
+
+
+def test_event_functions():
+    from datetime import date as _d
+
+    import numpy as np
+
+    from app.application.services.script.run import Frame, run_script
+
+    days = [_d(2026, 11, i) for i in (2, 3, 4, 5, 6)]
+    z = np.ones((2, 5))
+    ev = {
+        "row": np.array([0, 0, 1]), "col": np.array([1, 3, 3]), "type": np.array(["order_win", "rating_down", "order_win"], dtype=object),
+        "group": np.array(["business", "credit", "business"], dtype=object), "pri": np.array([70, 65, 40]), "dir": np.array([1, -1, 1]),
+    }
+    f = Frame(["A", "B"], days, z, z, z, z, z, ev)
+    out = run_script('column(event("order_win"), "o")\ncolumn(event("good"), "g")\ncolumn(event("bad"), "b")\ncolumn(story_priority(), "p")', f)
+    cols = {name: v for name, v in out.columns}
+    assert cols["o"].tolist() == [[0, 1, 0, 0, 0], [0, 0, 0, 1, 0]]
+    assert cols["g"].tolist() == [[0, 1, 0, 0, 0], [0, 0, 0, 0, 0]]  # B's order is priority 40: not "good"
+    assert cols["b"][0].tolist() == [0, 0, 0, 1, 0]
+    assert cols["p"][1].tolist() == [0, 0, 0, 40, 0]
+    assert f.tail(3).events["col"].tolist() == [1, 1] and f.pick([1]).events["row"].tolist() == [0]

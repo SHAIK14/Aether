@@ -85,7 +85,7 @@ async def feed(
     include_routine: bool = False, stories_only: bool = True, family: str | None = None, sector: str | None = None,
 ) -> list[dict[str, Any]]:
     where = ["e.priority >= :mp"]
-    p: dict[str, Any] = {"mp": min_priority, "lim": min(limit, 500)}
+    p: dict[str, Any] = {"mp": min_priority, "lim": min(limit, 3000)}
     if stories_only:
         where.append("e.novelty")
     if not include_routine:

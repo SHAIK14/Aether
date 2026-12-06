@@ -30,6 +30,8 @@ export interface IndicatorOutput {
 export interface IndicatorContext {
   up: string;
   down: string;
+  /** The chart's symbol, for indicators that read per-symbol data (script events). */
+  symbol?: string | null;
 }
 
 export interface IndicatorDef {

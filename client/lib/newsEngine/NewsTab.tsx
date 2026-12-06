@@ -7,12 +7,20 @@ import { useEffect, useMemo, useState } from "react";
 import type { WorkspaceTabContext } from "@/chart-engine";
 import { CalendarList, EarningsCockpit, Empty, EventRow, PromiseTable, StoryView, newsTheme as v, type Cockpit, type NewsEvent, type Promises, type CalendarItem } from "@/news-engine";
 import { createAetherNewsFeed } from "./aetherNewsFeed";
+import { NewsAlertButton } from "./NewsAlertButton";
 
 type View = "stories" | "earnings" | "promises" | "coming";
 
 export function NewsTab({ ctx }: { ctx: WorkspaceTabContext }) {
+  return <StockNews symbol={ctx.activeSymbol} onSymbol={ctx.openSymbol} />;
+}
+
+/** One stock through the news engine: its stories (with what each did and what such
+ * events usually do), the earnings view, management's promises and what is coming.
+ * Used by the chart's side tab and the stock page. */
+export function StockNews({ symbol, onSymbol, maxHeight }: { symbol: string | null; onSymbol?: (s: string) => void; maxHeight?: number }) {
   const feed = useMemo(() => createAetherNewsFeed(), []);
-  const sym = ctx.activeSymbol;
+  const sym = symbol;
   const [view, setView] = useState<View>("stories");
   const [events, setEvents] = useState<NewsEvent[] | null>(null);
   const [upcoming, setUpcoming] = useState<CalendarItem[]>([]);
@@ -54,7 +62,7 @@ export function NewsTab({ ctx }: { ctx: WorkspaceTabContext }) {
   if (!sym) return <Empty>Open a stock.</Empty>;
   const shown = (events ?? []).filter((e) => e.priority >= minP);
   return (
-    <div style={{ display: "grid", gridTemplateRows: "auto 1fr", height: "100%", minHeight: 0, color: v.text }}>
+    <div style={{ display: "grid", gridTemplateRows: "auto 1fr", height: maxHeight ? undefined : "100%", maxHeight, minHeight: 0, color: v.text }}>
       <div style={{ display: "flex", gap: 4, padding: 8, borderBottom: `1px solid ${v.border}`, alignItems: "center", flexWrap: "wrap" }}>
         {(["stories", "earnings", "promises", "coming"] as View[]).map((k) => (
           <button
@@ -70,6 +78,7 @@ export function NewsTab({ ctx }: { ctx: WorkspaceTabContext }) {
           </button>
         ))}
         <span style={{ flex: 1 }} />
+        <NewsAlertButton symbol={sym} />
         {view === "stories" && !open && (
           <label style={{ fontSize: 11, color: v.muted, display: "flex", gap: 4, alignItems: "center" }}>
             min
@@ -90,7 +99,7 @@ export function NewsTab({ ctx }: { ctx: WorkspaceTabContext }) {
               <button type="button" onClick={() => setOpen(null)} style={{ margin: "8px 10px 0", border: 0, background: "transparent", color: v.accent, cursor: "pointer", fontSize: 12 }}>
                 ← All stories
               </button>
-              <StoryView feed={feed} storyId={open} onSymbol={ctx.openSymbol} />
+              <StoryView feed={feed} storyId={open} onSymbol={onSymbol} />
             </div>
           ) : events == null ? (
             <Empty>Loading…</Empty>

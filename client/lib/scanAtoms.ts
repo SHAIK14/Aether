@@ -5,7 +5,7 @@ export type ScanClause = {
 };
 export type ScanGroup = { id: string; mode: "all" | "any"; clauses: ScanClause[] };
 
-export const CATS = ["Price & volume", "Technicals", "Print", "Quality"] as const;
+export const CATS = ["Price & volume", "Technicals", "Print", "Quality", "Events"] as const;
 
 export const JOBS = [
   { id: "liq", letter: "L", name: "Liquidity", hint: "Can you trade it?", primary: ["band:mcap", "min:tv20_min", "band:price"] },
@@ -13,6 +13,7 @@ export const JOBS = [
   { id: "str", letter: "S", name: "Stretch", hint: "How extended?", primary: ["band:from_high", "band:adr", "flag:new_52w"] },
   { id: "pri", letter: "P", name: "Print", hint: "Is the business?", primary: ["growth", "streak", "min:opm_ttm_min"] },
   { id: "qua", letter: "Q", name: "Quality", hint: "Is it clean?", primary: ["min:roe_min", "band:pe", "pick:sector_eq"] },
+  { id: "cat", letter: "C", name: "Catalyst", hint: "What just happened?", primary: ["flag:ev_order_large_30d", "flag:ev_results_good", "flag:ev_promoter_buy_30d", "flag:ev_no_bad_news_30d"] },
 ] as const;
 
 export function widgetKey(w: Widget): string {
@@ -37,6 +38,7 @@ export function widgetsForJob(jobId: string): { primary: Widget[]; more: Widget[
     str: "Price & volume",
     pri: "Print",
     qua: "Quality",
+    cat: "Events",
   };
   const stretchKeys = new Set(["band:from_high", "band:from_low", "band:adr", "flag:new_52w"]);
   const liqExtra = new Set([
@@ -89,7 +91,26 @@ export type Widget =
   | { kind: "ma"; cat: string; label: string; hint: string }
   | { kind: "flag"; cat: string; clause: string; label: string; hint: string; sort?: string };
 
+// News engine events (docs/NEWS_ENGINE.md). Point in time: a past-date scan only sees
+// what had been published by that date.
+const EVENT_WIDGETS: Widget[] = [
+  { kind: "flag", cat: "Events", clause: "ev_order_large_30d", label: "Large order win · 30d", hint: "An order worth 10% or more of yearly sales, announced in the last 30 days" },
+  { kind: "flag", cat: "Events", clause: "ev_results_good", label: "Last results good", hint: "The latest results (within 100 days) graded good or excellent: sales and profit growth, margins" },
+  { kind: "flag", cat: "Events", clause: "ev_promoter_buy_30d", label: "Promoter bought · 30d", hint: "Promoters bought shares in the market in the last 30 days (SEBI insider filings)" },
+  { kind: "flag", cat: "Events", clause: "ev_insider_buy_30d", label: "Insider bought · 30d", hint: "Directors or employees bought shares in the market in the last 30 days" },
+  { kind: "flag", cat: "Events", clause: "ev_rating_up_90d", label: "Rating upgrade · 90d", hint: "A credit rating upgrade in the last 90 days" },
+  { kind: "flag", cat: "Events", clause: "ev_capacity_90d", label: "Capacity added · 90d", hint: "New capacity commissioned or commercial production started in the last 90 days" },
+  { kind: "flag", cat: "Events", clause: "ev_approval_90d", label: "Approval / licence · 90d", hint: "A regulatory approval (USFDA, licence, clean inspection) in the last 90 days" },
+  { kind: "flag", cat: "Events", clause: "ev_index_add_60d", label: "Added to an index · 60d", hint: "Included in a Nifty index in the last 60 days" },
+  { kind: "flag", cat: "Events", clause: "ev_fund_raise_30d", label: "Fund raise · 30d", hint: "QIP, preferential, rights or NCD in the last 30 days" },
+  { kind: "flag", cat: "Events", clause: "ev_results_soon", label: "Results within 7 days", hint: "A board meeting for results in the next 7 days (event risk)" },
+  { kind: "flag", cat: "Events", clause: "ev_lockin_soon", label: "IPO lock-in ends · 30d", hint: "An IPO lock-in expiry in the next 30 days (more shares free to sell)" },
+  { kind: "flag", cat: "Events", clause: "ev_no_bad_news_30d", label: "No bad news · 30d", hint: "No negative story of priority 55+ (downgrade, penalty, resignation, disruption…) in the last 30 days" },
+  { kind: "min", cat: "Events", clause: "ev_story_priority_7d_min", label: "Story priority 7d ≥", hint: "The most important story of the last 7 days scores at least this (0-100; 50+ is worth reading)", suggest: 60, sort: "storyPri" },
+];
+
 export const WIDGETS: Widget[] = [
+  ...EVENT_WIDGETS,
   { kind: "ret", cat: "Price & volume", label: "Return", hint: "Pick window, then ≥ / ≤ / between", sort: "w" },
   { kind: "band", cat: "Price & volume", field: "price", label: "Price", hint: "EOD close", lo: 20, hi: 5000, sort: "close" },
   { kind: "band", cat: "Price & volume", field: "mcap", label: "Mcap", hint: "Yahoo ₹ Cr", lo: 500, hi: 50000, unit: "Cr", sort: "mcap" },

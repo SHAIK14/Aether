@@ -41,6 +41,10 @@ class Frame:
     close: np.ndarray
     volume: np.ndarray
 
+    # News engine events on this frame (optional): parallel arrays of row (stock),
+    # col (reaction session), type, group, priority, direction. See event_series().
+    events: dict | None = None
+
     @property
     def shape(self) -> tuple[int, int]:
         return self.close.shape
@@ -49,10 +53,54 @@ class Frame:
         if sessions >= len(self.dates):
             return self
         s = slice(-sessions, None)
-        return Frame(self.symbols, self.dates[s], self.open[:, s], self.high[:, s], self.low[:, s], self.close[:, s], self.volume[:, s])
+        off = len(self.dates) - sessions
+        ev = None
+        if self.events is not None:
+            keep = self.events["col"] >= off
+            ev = {k: v[keep] for k, v in self.events.items()}
+            ev["col"] = ev["col"] - off
+        return Frame(self.symbols, self.dates[s], self.open[:, s], self.high[:, s], self.low[:, s], self.close[:, s], self.volume[:, s], ev)
 
     def pick(self, rows: list[int]) -> Frame:
-        return Frame([self.symbols[i] for i in rows], self.dates, self.open[rows], self.high[rows], self.low[rows], self.close[rows], self.volume[rows])
+        ev = None
+        if self.events is not None:
+            new_of = {old: new for new, old in enumerate(rows)}
+            keep = np.array([r in new_of for r in self.events["row"]], dtype=bool)
+            ev = {k: v[keep] for k, v in self.events.items()}
+            ev["row"] = np.array([new_of[r] for r in ev["row"]], dtype=int)
+        return Frame([self.symbols[i] for i in rows], self.dates, self.open[rows], self.high[rows], self.low[rows], self.close[rows], self.volume[rows], ev)
+
+
+EVENT_STRONG = 50  # "good", "bad" and "any" count only stories of this priority or more
+
+
+def event_series(frame: Frame, key: str) -> np.ndarray:
+    """event("order_win") etc.: how many news-engine stories of that kind landed on each
+    bar. key is an event type, a group, or good / bad / any (priority 50+)."""
+    out = np.zeros(frame.shape)
+    ev = frame.events
+    if not ev or not len(ev["row"]):
+        return out
+    k = key.strip().lower()
+    if k == "good":
+        m = (ev["dir"] > 0) & (ev["pri"] >= EVENT_STRONG)
+    elif k == "bad":
+        m = (ev["dir"] < 0) & (ev["pri"] >= EVENT_STRONG)
+    elif k == "any":
+        m = ev["pri"] >= EVENT_STRONG
+    else:
+        m = (ev["type"] == k) | (ev["group"] == k)
+    np.add.at(out, (ev["row"][m], ev["col"][m]), 1.0)
+    return out
+
+
+def story_priority_series(frame: Frame) -> np.ndarray:
+    """story_priority(): the highest story priority on each bar (0 when none)."""
+    out = np.zeros(frame.shape)
+    ev = frame.events
+    if ev and len(ev["row"]):
+        np.maximum.at(out, (ev["row"], ev["col"]), ev["pri"].astype(float))
+    return out
 
 
 @dataclass
@@ -437,6 +485,12 @@ class _Program:
             return ((cs - np.nan_to_num(past, nan=0.0)) > 0).astype(float)
         if n == "barssince":
             return barssince(X(0))
+        if n == "event":
+            if not a or not isinstance(a[0], str):
+                raise ScriptError('event() needs a kind in quotes, e.g. event("order_win")', p)
+            return event_series(self.frame, a[0])
+        if n == "story_priority":
+            return story_priority_series(self.frame)
         if n == "nz":
             fill = 0.0 if len(a) < 2 or a[1] is None else self.num(a[1], p)
             v = a[0]

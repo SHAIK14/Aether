@@ -17,6 +17,7 @@ import {
   ymdLocal,
 } from "@/lib/earnings";
 import { StockLink } from "@/components/stock/StockLink";
+import { reactionFor, useResultsReactions } from "@/lib/newsEngine/useResultsReactions";
 import { Badge } from "@/components/ui/primitives";
 import { changeClass, fmtPct } from "@/lib/format";
 
@@ -279,6 +280,8 @@ export default function EarningsPage() {
       return ((av as number) - (bv as number)) * dir;
     });
   }, [filtered, selectedDay, sort]);
+
+  const reactions = useResultsReactions(tableRows.map((e) => e.symbol));
 
   const expandPct = expanderShare(counts);
   const filed = counts.filed ?? 0;
@@ -697,6 +700,9 @@ export default function EarningsPage() {
                       <Th k="rs" label="RS" num />
                       <Th k="vs52w" label="vs 52W" num />
                       <Th k="deliv" label="Deliv%" num />
+                      <th title="Close the day after results vs the market (news engine)">Day 1 vs mkt</th>
+                      <th title="20 sessions later vs the market">20d vs mkt</th>
+                      <th title="What results graded like this have done in 20 days since 2020; for upcoming results: the last four day-1 moves">Usually / past</th>
                       <Th k="sector" label="Sector" />
                       <th>Industry</th>
                     </tr>
@@ -704,7 +710,7 @@ export default function EarningsPage() {
                   <tbody>
                     {tableRows.length === 0 && (
                       <tr style={{ cursor: "default" }}>
-                        <td colSpan={21} className="py-6 text-muted">
+                        <td colSpan={24} className="py-6 text-muted">
                           {selectedDay
                             ? "No filings match these filters on the selected day."
                             : filtersActive
@@ -782,6 +788,33 @@ export default function EarningsPage() {
                           <td className="num font-data text-muted">
                             {e.delivery_pct != null ? `${parseFloat(e.delivery_pct).toFixed(0)}%` : "—"}
                           </td>
+                          {(() => {
+                            const list = reactions[e.symbol];
+                            const rx = upcomingRow ? null : reactionFor(list, e.broadcast_date);
+                            const pc = (v: number | null | undefined) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
+                            const tone = (v: number | null | undefined) => (v == null ? "text-muted" : v > 0 ? "text-up" : v < 0 ? "text-down" : "text-muted");
+                            if (upcomingRow) {
+                              const past = (list ?? []).slice(0, 4);
+                              return (
+                                <>
+                                  <td className="num font-data text-muted">—</td>
+                                  <td className="num font-data text-muted">—</td>
+                                  <td className="whitespace-nowrap font-data text-xs" title="Day-1 move vs market after the last results">
+                                    {past.length ? past.map((p, k) => <span key={k} className={`${tone(p.ar1)} mr-1`}>{pc(p.ar1)}</span>) : <span className="text-muted">—</span>}
+                                  </td>
+                                </>
+                              );
+                            }
+                            return (
+                              <>
+                                <td className={`num font-data ${tone(rx?.ar1)}`}>{pc(rx?.ar1)}</td>
+                                <td className={`num font-data ${tone(rx?.ar20)}`}>{pc(rx?.ar20)}</td>
+                                <td className={`num font-data text-xs ${tone(rx?.usual_20d)}`} title={rx?.base_rate ?? undefined}>
+                                  {rx?.usual_20d != null ? `usually ${pc(rx.usual_20d)}` : "—"}
+                                </td>
+                              </>
+                            );
+                          })()}
                           <td className="max-w-28 truncate text-muted">{e.sector ?? "—"}</td>
                           <td className="max-w-32 truncate text-muted">{e.industry ?? "—"}</td>
                         </tr>

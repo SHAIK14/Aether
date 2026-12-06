@@ -5,7 +5,7 @@
 
 import type { Bar } from "../types";
 import type { Stmt } from "./lang";
-import { backtest, runScript, type BacktestOptions, type StrategyReport, type StrategySignals } from "./run";
+import { backtest, runScript, type BacktestOptions, type ScriptEnv, type StrategyReport, type StrategySignals } from "./run";
 
 export interface ParamRange {
   key: string;
@@ -55,8 +55,8 @@ function slice(s: StrategySignals, a: number, b: number): StrategySignals {
   return { ...s, buy: cut(s.buy), sell: cut(s.sell), short: cut(s.short), cover: cut(s.cover) };
 }
 
-export function signalsFor(ast: Stmt[], bars: Bar[], values: Record<string, number>): StrategySignals | null {
-  return runScript(ast, bars, values).strategy;
+export function signalsFor(ast: Stmt[], bars: Bar[], values: Record<string, number>, env: ScriptEnv = {}): StrategySignals | null {
+  return runScript(ast, bars, values, env).strategy;
 }
 
 export function testRange(bars: Bar[], sig: StrategySignals, a: number, b: number, opts: BacktestOptions): StrategyReport {
@@ -64,11 +64,11 @@ export function testRange(bars: Bar[], sig: StrategySignals, a: number, b: numbe
 }
 
 /** Every combination, best first. Yields to the browser between batches. */
-export async function optimise(ast: Stmt[], bars: Bar[], ranges: ParamRange[], metric: Metric, opts: BacktestOptions, onProgress?: (done: number, total: number) => void): Promise<OptimiseRow[]> {
+export async function optimise(ast: Stmt[], bars: Bar[], ranges: ParamRange[], metric: Metric, opts: BacktestOptions, onProgress?: (done: number, total: number) => void, env: ScriptEnv = {}): Promise<OptimiseRow[]> {
   const list = combos(ranges).slice(0, MAX_COMBOS);
   const rows: OptimiseRow[] = [];
   for (let i = 0; i < list.length; i++) {
-    const sig = signalsFor(ast, bars, list[i]);
+    const sig = signalsFor(ast, bars, list[i], env);
     if (sig) {
       const report = backtest(bars, sig, opts);
       rows.push({ values: list[i], report, score: score(report, metric) });
@@ -112,7 +112,8 @@ export async function walkForward(
   opts: BacktestOptions,
   folds = 5,
   trainShare = 0.5,
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number) => void,
+  env: ScriptEnv = {}
 ): Promise<WalkForward> {
   const list = combos(ranges).slice(0, MAX_COMBOS);
   const n = bars.length;
@@ -122,7 +123,7 @@ export async function walkForward(
   const testLen = Math.max(10, Math.floor((n - trainLen) / folds));
   const sigs: (StrategySignals | null)[] = [];
   for (let i = 0; i < list.length; i++) {
-    sigs.push(signalsFor(ast, bars, list[i]));
+    sigs.push(signalsFor(ast, bars, list[i], env));
     if (i % 10 === 9) {
       onProgress?.(i + 1, list.length);
       await new Promise((r) => setTimeout(r, 0));

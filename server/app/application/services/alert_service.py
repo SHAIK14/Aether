@@ -44,7 +44,14 @@ def alert_text(a: dict[str, Any]) -> str:
         "below": f"{sym} crosses below {v}",
         "changeUp": f"{sym} up {v}% on the day",
         "changeDown": f"{sym} down {v}% on the day",
+        "lineCross": f"{sym} crosses {a.get('side', 'above')} the drawn line",
     }.get(a.get("kind", ""), f"{sym} alert")
+
+
+def line_value(line: dict[str, Any], t: float) -> float:
+    """A drawn line's price at time t (seconds), extended through its two points."""
+    t1, p1, t2, p2 = float(line["t1"]), float(line["p1"]), float(line["t2"]), float(line["p2"])
+    return p1 if t2 == t1 else p1 + (p2 - p1) * (t - t1) / (t2 - t1)
 
 
 def is_hit(a: dict[str, Any], p: Price) -> bool:
@@ -58,6 +65,9 @@ def is_hit(a: dict[str, Any], p: Price) -> bool:
         return p.change_pct >= v
     if kind == "changeDown":
         return p.change_pct <= -v
+    if kind == "lineCross" and isinstance(a.get("line"), dict):
+        lv = line_value(a["line"], p.time)
+        return p.last <= lv if a.get("side") == "below" else p.last >= lv
     return False
 
 

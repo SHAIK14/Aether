@@ -7,7 +7,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { Quote } from "../types";
-import { alertText, newId, type AlertKind, type AlertLogEntry, type PriceAlert, type ScriptAlert } from "./model";
+import { INDICATOR_ALERTS, alertText, newId, type AlertKind, type AlertLogEntry, type PriceAlert, type ScriptAlert } from "./model";
 import s from "./workspace.module.css";
 
 const KINDS: { value: AlertKind; label: string }[] = [
@@ -81,8 +81,14 @@ export function AlertsPanel({
     return (
       <div style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}>
         {tabs}
+        <IndicatorAlertForm
+          symbol={symbol}
+          onAdd={(name, code) =>
+            onScriptAlertsChange?.([{ id: newId("sa"), scriptId: `preset:${name}`, name: `${name} · ${symbol}`, code, symbols: symbol ? [symbol] : null, active: true, createdAt: Date.now() }, ...scriptAlerts])
+          }
+        />
         <div className={s.muted} style={{ fontSize: 11, padding: 8 }}>
-          Made from a script with alert(cond, &quot;text&quot;) or scan(cond): open the script editor and press &quot;Alert on …&quot;. Checked on open daily charts and after every close.
+          Or from a script with alert(cond, &quot;text&quot;) or scan(cond): open the script editor and press &quot;Alert on …&quot;. Checked on open daily charts and after every close.
         </div>
         <div className={s.rows}>
           {scriptAlerts.length === 0 && <div className={s.empty}>No script alerts yet.</div>}
@@ -197,6 +203,52 @@ export function AlertsPanel({
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** One-click indicator alerts: pick a preset, set its numbers, done (no script to write). */
+function IndicatorAlertForm({ symbol, onAdd }: { symbol: string | null; onAdd(name: string, code: string): void }) {
+  const [id, setId] = useState(INDICATOR_ALERTS[0].id);
+  const preset = INDICATOR_ALERTS.find((p) => p.id === id) ?? INDICATOR_ALERTS[0];
+  const [vals, setVals] = useState<Record<string, number>>({});
+  const params = Object.fromEntries(preset.params.map((p) => [p.key, vals[`${preset.id}.${p.key}`] ?? p.default]));
+  return (
+    <div style={{ display: "grid", gap: 6, padding: 8, borderBottom: "1px solid var(--ce-border)" }}>
+      <div style={{ fontWeight: 600, fontSize: 12 }}>Indicator alert on {symbol ?? "—"}</div>
+      <select className={s.input} value={id} onChange={(e) => setId(e.target.value)}>
+        {INDICATOR_ALERTS.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+      {preset.params.length > 0 && (
+        <div style={{ display: "flex", gap: 6 }}>
+          {preset.params.map((p) => (
+            <label key={p.key} style={{ display: "grid", gap: 2, fontSize: 11, flex: 1 }} className={s.muted}>
+              {p.label}
+              <input
+                className={s.input}
+                type="number"
+                value={params[p.key]}
+                onChange={(e) => setVals((v) => ({ ...v, [`${preset.id}.${p.key}`]: Number(e.target.value) }))}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        className={`${s.btn} ${s.btnSmall}`}
+        disabled={!symbol}
+        onClick={() => {
+          const b = preset.build(params);
+          onAdd(b.name, b.code);
+        }}
+      >
+        Add alert
+      </button>
     </div>
   );
 }

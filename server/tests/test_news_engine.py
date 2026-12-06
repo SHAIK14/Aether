@@ -372,3 +372,24 @@ def test_blocked_source_retries_rarely():
 def test_options_strike_is_not_a_labour_strike():
     assert run([news("Rs 1,350 Puts Draw Over 1,100 Contracts as Hindustan Aeronautics Trades Near Strike")]).events[0].type != "disruption"
     assert one(nse("General Updates", "Workers at the Pune plant are on strike since Monday")).type == "disruption"
+
+
+def test_line_alert_reads_sloped_line_today():
+    from app.application.services.alert_service import Price, is_hit, line_value
+
+    line = {"t1": 0, "p1": 100.0, "t2": 100, "p2": 110.0}
+    assert line_value(line, 200) == 120.0
+    a = {"kind": "lineCross", "side": "above", "line": line, "value": 105}
+    assert is_hit(a, Price(121.0, 1.0, 200)) and not is_hit(a, Price(119.0, 1.0, 200))
+    assert is_hit({**a, "side": "below"}, Price(119.0, -1.0, 200))
+
+
+def test_host_checks_warn_on_low_disk_and_old_backup():
+    from app.application.services.data_health import host_checks
+
+    now = datetime(2026, 12, 6, 12, 0, tzinfo=IST)
+    ok = {c["key"]: c["ok"] for c in host_checks({"disk_free_gb": 22.0, "backup_at": "2026-12-06T05:00:00Z"}, now)}
+    assert ok == {"disk": True, "backup": True}
+    bad = {c["key"]: c["ok"] for c in host_checks({"disk_free_gb": 5.9, "backup_at": "2026-12-01T05:00:00Z"}, now)}
+    assert bad == {"disk": False, "backup": False}
+    assert host_checks(None, now) == []

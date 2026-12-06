@@ -138,6 +138,20 @@ CLAUSE_IDS = frozenset(
         "order_pct_min",
         "order_book_years_min",
         "ma",
+        # News engine events (point in time: only events published by the scan date).
+        "ev_order_large_30d",
+        "ev_promoter_buy_30d",
+        "ev_insider_buy_30d",
+        "ev_rating_up_90d",
+        "ev_results_good",
+        "ev_results_soon",
+        "ev_index_add_60d",
+        "ev_fund_raise_30d",
+        "ev_capacity_90d",
+        "ev_approval_90d",
+        "ev_no_bad_news_30d",
+        "ev_story_priority_7d_min",
+        "ev_lockin_soon",
     }
 )
 
@@ -283,6 +297,8 @@ class ScanHit:
     group_hot_pct: Decimal | None = None
     order_pct: Decimal | None = None
     order_book_years: Decimal | None = None
+    story: str | None = None  # the news engine's top story of the last 30 days
+    story_priority: int | None = None  # highest story priority in the last 7 days
     conviction_5d: Decimal | None = None
     conviction_22d: Decimal | None = None
     conviction_accel: bool = False
@@ -652,6 +668,7 @@ class ScannerService:
         group_hot = await self._group_hot(asof)
         orders = await self._recent_orders(asof)
         books = await self._order_books()
+        events = await self._events(asof)
         out: list[tuple[UUID, dict]] = []
         for r in (await self._session.execute(stmt)).all():
             close = _d(r.close)
@@ -746,6 +763,7 @@ class ScannerService:
                         "group_hot_pct": group_hot.get(r.industry),
                         "order_pct": orders.get(r.id),
                         "order_book_years": books.get(r.id),
+                        "ev": events.get(r.id, {}),
                         "shariah_tasis": r.tasis_status,
                         "shariah_aaoifi": r.aaoifi_status,
                         "updown_vol_ratio": _d(r.updown_vol_ratio_50),
@@ -841,6 +859,75 @@ class ScannerService:
             )
         ).all()
         return {r.symbol_id: Decimal(str(r.pct)) for r in rows}
+
+    async def _events(self, asof: date) -> dict[UUID, dict]:
+        """News engine features per stock, as of the end of `asof` (IST): what had been
+        published by then, so past-date scans and backtests stay honest."""
+        try:
+            rows = (
+                await self._session.execute(
+                    text(
+                        """
+                        WITH e AS (
+                            SELECT symbol_id, type, direction, size_tier, priority, published_at, line,
+                                   (CAST(:asof AS date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata' - published_at AS age
+                            FROM ne_event
+                            WHERE novelty AND symbol_id IS NOT NULL
+                              AND published_at < (CAST(:asof AS date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'
+                              AND published_at >= (CAST(:asof AS date) - 120)::timestamp AT TIME ZONE 'Asia/Kolkata'
+                        ), last_res AS (
+                            SELECT DISTINCT ON (symbol_id) symbol_id, direction AS res_dir FROM e
+                            WHERE type = 'results' AND age <= interval '100 days' ORDER BY symbol_id, published_at DESC
+                        )
+                        SELECT e.symbol_id,
+                            bool_or(type = 'order_win' AND size_tier = 'large' AND age <= interval '30 days') AS order_large,
+                            bool_or(type = 'promoter_buy' AND age <= interval '30 days') AS promoter_buy,
+                            bool_or(type = 'insider_buy' AND age <= interval '30 days') AS insider_buy,
+                            bool_or(type = 'rating_up' AND age <= interval '90 days') AS rating_up,
+                            bool_or(type = 'index_change' AND direction > 0 AND age <= interval '60 days') AS index_add,
+                            bool_or(type = 'fund_raise' AND age <= interval '30 days') AS fund_raise,
+                            bool_or(type = 'capacity' AND age <= interval '90 days') AS capacity,
+                            bool_or(type = 'approval' AND age <= interval '90 days') AS approval,
+                            bool_or(direction < 0 AND priority >= 55 AND age <= interval '30 days') AS bad_news,
+                            max(priority) FILTER (WHERE age <= interval '7 days') AS pri7,
+                            max(lr.res_dir) AS results_dir,
+                            (array_agg(line ORDER BY priority DESC, published_at DESC) FILTER (WHERE age <= interval '30 days' AND type <> 'routine'))[1] AS top_line
+                        FROM e LEFT JOIN last_res lr ON lr.symbol_id = e.symbol_id
+                        GROUP BY e.symbol_id
+                        """
+                    ),
+                    {"asof": asof},
+                )
+            ).all()
+            soon = (
+                await self._session.execute(
+                    text("SELECT DISTINCT symbol_id FROM board_meetings WHERE meeting_date BETWEEN :a AND CAST(:a AS date) + 7 AND purpose ILIKE '%result%'"),
+                    {"a": asof},
+                )
+            ).scalars().all()
+            lock = (
+                await self._session.execute(
+                    text("SELECT DISTINCT symbol_id FROM ne_calendar WHERE kind = 'lockin_expiry' AND day BETWEEN :a AND CAST(:a AS date) + 30"),
+                    {"a": asof},
+                )
+            ).scalars().all()
+        except Exception:  # noqa: BLE001 -- the scanner works without the news engine
+            import logging
+
+            logging.getLogger("uvicorn.error").exception("scanner: news-engine events failed")
+            await self._session.rollback()
+            return {}
+        out: dict[UUID, dict] = {r.symbol_id: {
+            "order_large": r.order_large, "promoter_buy": r.promoter_buy, "insider_buy": r.insider_buy, "rating_up": r.rating_up,
+            "index_add": r.index_add, "fund_raise": r.fund_raise, "capacity": r.capacity, "approval": r.approval,
+            "bad_news": r.bad_news, "pri7": r.pri7, "results_good": (r.results_dir or 0) > 0,
+            "top_line": r.top_line.split(" · ", 1)[-1] if r.top_line else None,
+        } for r in rows}
+        for sid in soon:
+            out.setdefault(sid, {})["results_soon"] = True
+        for sid in lock:
+            out.setdefault(sid, {})["lockin_soon"] = True
+        return out
 
     async def _group_hot(self, asof: date) -> dict[str, Decimal]:
         """industry -> % of members (mcap >= Rs 500 Cr) with an up-burst in the
@@ -1225,6 +1312,33 @@ def _one(c: ScanClause, row: dict, feat: dict) -> bool:
             return status == "doubtful" and len(p) > 1 and p[1] == "doubtful"
         case "group_hot_min":
             return row.get("group_hot_pct") is not None and row["group_hot_pct"] >= Decimal(str(v or 0))
+        case "ev_order_large_30d":
+            return bool(row.get("ev", {}).get("order_large"))
+        case "ev_promoter_buy_30d":
+            return bool(row.get("ev", {}).get("promoter_buy"))
+        case "ev_insider_buy_30d":
+            return bool(row.get("ev", {}).get("insider_buy"))
+        case "ev_rating_up_90d":
+            return bool(row.get("ev", {}).get("rating_up"))
+        case "ev_results_good":
+            return bool(row.get("ev", {}).get("results_good"))
+        case "ev_results_soon":
+            return bool(row.get("ev", {}).get("results_soon"))
+        case "ev_index_add_60d":
+            return bool(row.get("ev", {}).get("index_add"))
+        case "ev_fund_raise_30d":
+            return bool(row.get("ev", {}).get("fund_raise"))
+        case "ev_capacity_90d":
+            return bool(row.get("ev", {}).get("capacity"))
+        case "ev_approval_90d":
+            return bool(row.get("ev", {}).get("approval"))
+        case "ev_no_bad_news_30d":
+            return not row.get("ev", {}).get("bad_news")
+        case "ev_story_priority_7d_min":
+            p = row.get("ev", {}).get("pri7")
+            return p is not None and p >= int(v or 0)
+        case "ev_lockin_soon":
+            return bool(row.get("ev", {}).get("lockin_soon"))
         case "order_pct_min":
             return row.get("order_pct") is not None and row["order_pct"] >= Decimal(str(v or 0))
         case "order_book_years_min":
@@ -1654,6 +1768,8 @@ def _hit(row: dict, feat: dict) -> ScanHit:
         group_hot_pct=row.get("group_hot_pct"),
         order_pct=row.get("order_pct"),
         order_book_years=row.get("order_book_years"),
+        story=(row.get("ev") or {}).get("top_line"),
+        story_priority=(row.get("ev") or {}).get("pri7"),
         above_ema20=row.get("above20"),
         sales_yoy=feat.get("sales_yoy"),
         pat_yoy=feat.get("pat_yoy"),

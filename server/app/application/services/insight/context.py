@@ -24,6 +24,19 @@ RESULT_DESCS = ("Financial Result Updates", "Outcome of Board Meeting", "Integra
 HISTORY_START = date(2019, 1, 1)
 
 
+# News engine type -> the older catalyst tag the story/moves layers group by.
+NEWS_TAG = {
+    "order_win": "order", "order_cancel": "legal", "capacity": "capex", "capex": "capex",
+    "acquisition": "acquisition", "merger": "acquisition", "divestment": "acquisition", "open_offer": "acquisition", "partnership": "acquisition",
+    "fund_raise": "fund_raise", "rating_up": "rating", "rating_down": "rating", "rating_action": "rating", "default": "rating",
+    "approval": "approval", "launch": "approval", "fda_observation": "legal", "licence_loss": "legal",
+    "dividend": "payout", "buyback": "payout", "bonus_split": "payout",
+    "stake_change": "stake", "promoter_buy": "stake", "promoter_sell": "stake", "pledge_create": "stake", "pledge_release": "stake",
+    "top_mgmt_change": "management", "auditor_resign": "auditor",
+    "penalty": "legal", "court_order": "legal", "sebi_order": "legal", "litigation": "legal", "insolvency": "legal", "forensic_audit": "legal",
+}
+
+
 @dataclass(slots=True)
 class PriceDay:
     d: date
@@ -357,7 +370,25 @@ class InsightContext:
         return await self._once("stock_events", load)
 
     async def catalysts(self) -> list[dict[str, Any]]:
+        """Filings and news per day and kind, from the news engine (one story counted
+        once, penalties never read as orders). Falls back to the old catalysts table
+        when the news engine has nothing for this stock."""
+
         async def load():
+            rows = await self._rows(
+                """
+                SELECT (published_at AT TIME ZONE 'Asia/Kolkata')::date AS d, type, max(priority) AS pri,
+                       (array_agg(title ORDER BY priority DESC))[1] AS title,
+                       sum((facts->>'amount_cr')::numeric) FILTER (WHERE facts ? 'amount_cr') AS value_cr, count(*) AS n
+                FROM ne_event WHERE symbol_id = :sid AND novelty AND type NOT IN ('results', 'routine', 'news', 'analyst_meet', 'kmp_change', 'director_change', 'board_meeting')
+                GROUP BY 1, 2 ORDER BY 1
+                """
+            )
+            if rows:
+                return [
+                    {"d": r.d, "tag": NEWS_TAG.get(r.type, "press"), "type": r.type, "title": r.title or r.type, "value_cr": _f(r.value_cr), "n": r.n, "priority": r.pri}
+                    for r in rows
+                ]
             rows = await self._rows(
                 """
                 SELECT event_date, tag, min(title) AS title, sum(value_cr) AS value_cr, count(*) AS n
