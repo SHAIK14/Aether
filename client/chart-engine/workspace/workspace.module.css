@@ -278,6 +278,18 @@
   .root { grid-template-rows: auto 1fr auto; }
 }
 
+/* Phone: one chart, toolbar scrolls sideways, slim drawing rail, panel below. */
+@media (max-width: 640px) {
+  .toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-height: 40px; }
+  .toolbar::-webkit-scrollbar { display: none; }
+  .toolbar > * { flex: none; }
+  .rail { padding: 4px 2px; }
+  .rail .iconBtn { width: 30px; height: 30px; }
+  .grid { grid-template-columns: 1fr !important; grid-template-rows: 1fr !important; }
+  .grid > .cell:not(.cellActive) { display: none; }
+  .sideWrap { height: 40vh; }
+}
+
 /* ---- right-click menus ---- */
 .ctxMenu {
   position: fixed;

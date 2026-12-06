@@ -193,6 +193,8 @@ function details(d: StockDossier): SymbolDetails {
     sections,
     links: [
       { label: "Full stock page", href: `/stock/${encodeURIComponent(d.symbol)}` },
+      ...(d.industry ? [{ label: `${d.industry} stocks`, href: `/industries?industry=${encodeURIComponent(d.industry)}` }] : []),
+      ...(d.sector ? [{ label: `${d.sector} sector`, href: `/explore?sector=${encodeURIComponent(d.sector)}` }] : []),
       { label: "What the numbers mean", href: "/glossary" },
     ],
   };

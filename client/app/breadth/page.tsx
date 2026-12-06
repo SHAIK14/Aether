@@ -1,5 +1,6 @@
 "use client";
 
+import { PageIntro } from "@/components/ui/PageIntro";
 import { useEffect, useState } from "react";
 import { BreadthChart } from "@/components/market/BreadthChart";
 import { AppShell } from "@/components/shell/AppShell";
@@ -54,6 +55,10 @@ export default function BreadthPage() {
   return (
     <AppShell dense>
       <div className="flex flex-col gap-2">
+        <PageIntro>
+          How many stocks are rising vs falling. When the index rises but fewer
+          stocks join in, the rally is narrow and weaker.
+        </PageIntro>
         <header className="flex flex-wrap items-center gap-2">
           <h1 className="text-sm font-semibold">Market breadth</h1>
           <SegmentedControl label="Breadth universe">

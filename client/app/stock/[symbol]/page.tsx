@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import { AppShell } from "@/components/shell/AppShell";
@@ -297,7 +298,23 @@ function HeaderStrip({ d }: { d: StockDossier }) {
         </span>
       </div>
       <p className="mt-1 text-xs text-secondary">
-        {[d.sector, d.industry].filter(Boolean).join(" · ") || "Unmapped industry"}
+        {d.sector || d.industry ? (
+          <>
+            {d.sector && (
+              <Link href={`/explore?sector=${encodeURIComponent(d.sector)}`} className="hover:text-primary hover:underline" title="Every industry in this sector">
+                {d.sector}
+              </Link>
+            )}
+            {d.sector && d.industry && " · "}
+            {d.industry && (
+              <Link href={`/industries?industry=${encodeURIComponent(d.industry)}`} className="hover:text-primary hover:underline" title="Every stock in this industry">
+                {d.industry}
+              </Link>
+            )}
+          </>
+        ) : (
+          "Unmapped industry"
+        )}
       </p>
       <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-8">
         <Chip k="Mcap" v={d.market_cap_cr != null ? `₹${fmtCr(d.market_cap_cr)} Cr` : "—"} />

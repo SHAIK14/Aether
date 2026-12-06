@@ -1,5 +1,6 @@
 "use client";
 
+import { PageIntro } from "@/components/ui/PageIntro";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/shell/AppShell";
@@ -154,10 +155,10 @@ export default function StudiesPage() {
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Track record</h1>
-          <p className="text-xs text-muted">
-            What happened after each signal first fired
-            {data?.start && data.asof ? ` · ${fmtDateShort(data.start)} to ${fmtDateShort(data.asof)}` : ""}
-          </p>
+          <PageIntro>
+            Every time a signal first fired, what the stock did next compared with the market
+            {data?.start && data.asof ? ` · ${fmtDateShort(data.start)} to ${fmtDateShort(data.asof)}` : ""}.
+          </PageIntro>
         </div>
         <SegmentedControl label="Study period">
           {PERIODS.map((p) => (

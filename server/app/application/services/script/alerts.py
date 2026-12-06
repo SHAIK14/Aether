@@ -5,6 +5,8 @@ User store keys (written by the chart workspace):
       alert(cond, "text") lines in a script, for some symbols or the whole market
   "chart.scans": [{id, name, code, notify, lastRun, ...}]
       saved formula scans; notify = tell me about stocks newly matching
+  "scan.watch": [{id, name, groups: [{mode, clauses: [{id, value}]}], index, lastRun}]
+      saved /scan screens with the bell on: tell me about stocks that entered today
 
 Hits are added to "chart.alertsLog" and pushed to the user's devices. Each entry runs once
 per trading day (lastRun), so a re-run of the job never repeats a hit."""
@@ -27,6 +29,40 @@ log = logging.getLogger(__name__)
 
 ALERTS_KEY = "chart.scriptAlerts"
 SCANS_KEY = "chart.scans"
+WATCH_KEY = "scan.watch"
+
+
+async def _watched_screens(session: AsyncSession, store: UserStoreService, user_id: str, today: str, force: bool) -> list[dict[str, Any]]:
+    """Saved /scan screens: stocks that match today but did not match the session before."""
+    from app.application.services.scanner_service import ScanClause, ScanGroup, ScannerService
+
+    items = list(await store.get(user_id, WATCH_KEY) or [])
+    out: list[dict[str, Any]] = []
+    changed = False
+    for it in items:
+        if it.get("lastRun") == today and not force:
+            continue
+        groups = [
+            ScanGroup(mode="any" if g.get("mode") == "any" else "all", clauses=[ScanClause(id=c["id"], value=c.get("value")) for c in g.get("clauses", [])])
+            for g in it.get("groups", [])
+        ]
+        try:
+            res = await ScannerService(session).run(groups, limit=500, index=it.get("index"), compare_sessions_back=1)
+            entered = [r.symbol for r in res.entered]
+            it.pop("error", None)
+        except ValueError as e:
+            it["error"] = str(e)
+            entered = []
+        it["lastRun"] = today
+        it["lastHits"] = len(entered)
+        changed = True
+        name = it.get("name") or "Saved scan"
+        now = int(time.time() * 1000)
+        for sym in entered:
+            out.append({"time": now, "symbol": sym, "text": f"{sym}: {name} — new match", "source": "scan", "name": name, "date": today})
+    if changed:
+        await store.put(user_id, WATCH_KEY, items)
+    return out
 
 
 async def run_user_script_alerts(session: AsyncSession, user_id: str, *, force: bool = False) -> list[dict[str, Any]]:
@@ -70,6 +106,7 @@ async def run_user_script_alerts(session: AsyncSession, user_id: str, *, force: 
                 )
         if changed:
             await store.put(user_id, key, items)
+    entries += await _watched_screens(session, store, user_id, today, force)
     if entries:
         await append_log(session, user_id, entries)
         title = "Aether: 1 alert" if len(entries) == 1 else f"Aether: {len(entries)} alerts"
@@ -80,7 +117,7 @@ async def run_user_script_alerts(session: AsyncSession, user_id: str, *, force: 
 
 async def run_all_script_alerts(session: AsyncSession) -> int:
     users = (
-        await session.execute(select(UserStoreModel.user_id).where(UserStoreModel.key.in_([ALERTS_KEY, SCANS_KEY])).distinct())
+        await session.execute(select(UserStoreModel.user_id).where(UserStoreModel.key.in_([ALERTS_KEY, SCANS_KEY, WATCH_KEY])).distinct())
     ).scalars().all()
     total = 0
     for uid in users:

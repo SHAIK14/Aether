@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { DATA_BY_KEY } from "@/lib/dataDictionary";
 import { StockLink } from "@/components/stock/StockLink";
 import { changeClass, fmtPct, fmtPrice, fmtVolume } from "@/lib/format";
 import type { FuelState, ScanHit } from "@/lib/api";
@@ -227,4 +228,50 @@ export function aggregate(col: ScanColumn, rows: ScanHit[]): string {
     return `Σ ${Math.round(total).toLocaleString("en-IN")}`;
   }
   return "—";
+}
+
+/** Scanner column → data-dictionary key, so every header carries the same meaning as
+ * the chart's data panel and /glossary. */
+const FIELD: Record<string, string> = {
+  rs: "rs_rating",
+  close: "close",
+  chg: "change_pct",
+  w: "chg_1w",
+  m: "chg_1m",
+  m3: "chg_3m",
+  m6: "chg_6m",
+  vs52: "pct_from_52w",
+  vol: "volume",
+  rvol: "rvol",
+  adr: "adr",
+  mcap: "market_cap_cr",
+  deliv: "delivery_pct",
+  delivAvg: "deliv_avg_pct",
+  delivRatio: "deliv_ratio",
+  tv: "tv_cr",
+  acc: "acc_dis",
+  groupHot: "group_hot_pct",
+  story: "story",
+  storyPri: "story_priority",
+  orderPct: "order_pct",
+  orderBook: "order_book_years",
+  ext: "ext_atr",
+  rs1m: "rs_1m",
+  bursts: "bursts_3m",
+  downCap: "down_capture",
+  conv5: "conviction_5d",
+  pe: "trailing_pe",
+  beta: "beta",
+  sales: "sales_yoy",
+  pat: "pat_yoy",
+  opm: "opm_pct",
+  roe: "roe",
+  roce: "roce",
+  fuel: "fuel_state",
+};
+
+/** "Label: meaning" for a column header tooltip, or undefined when not defined. */
+export function columnHint(key: string): string | undefined {
+  const d = DATA_BY_KEY[FIELD[key] ?? key];
+  return d ? `${d.label}: ${d.def}` : undefined;
 }

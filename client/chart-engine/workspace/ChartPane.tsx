@@ -63,6 +63,10 @@ export interface ChartPaneProps {
   onRemoveLayer?(id: string): void;
 }
 
+/** Live drawing sync between panes showing the same symbol (e.g. daily and weekly side by side). */
+type DrawingMsg = { symbol: string; list: Drawing[]; from: ChartEngine };
+const drawingBus = new EventTarget();
+
 export function ChartPane(props: ChartPaneProps) {
   const { dataFeed, contextFeed, insightFeed, storage, theme, config, active, magnet, compact = false, visibleBars } = props;
   const hostRef = useRef<HTMLDivElement>(null);
@@ -92,6 +96,11 @@ export function ChartPane(props: ChartPaneProps) {
       visibleBars: propsRef.current.visibleBars,
       style: propsRef.current.style,
       onDrawingsChange: (symbol, list) => {
+        drawingBus.dispatchEvent(
+          new CustomEvent<DrawingMsg>("change", {
+            detail: { symbol, list, from: engine },
+          }),
+        );
         if (saveTimer.current) clearTimeout(saveTimer.current);
         saveTimer.current = setTimeout(() => void storage.save<Drawing[]>(KEYS.drawings(symbol), list), 400);
       },
@@ -107,7 +116,14 @@ export function ChartPane(props: ChartPaneProps) {
     });
     setState(engine.getState());
     propsRef.current.onEngine(engine);
+    const onPeer = (e: Event) => {
+      const m = (e as CustomEvent<DrawingMsg>).detail;
+      if (m.from !== engine && engine.getState().symbol === m.symbol)
+        engine.setDrawings(m.list);
+    };
+    drawingBus.addEventListener("change", onPeer);
     return () => {
+      drawingBus.removeEventListener("change", onPeer);
       off();
       if (saveTimer.current) clearTimeout(saveTimer.current);
       propsRef.current.onEngine(null);

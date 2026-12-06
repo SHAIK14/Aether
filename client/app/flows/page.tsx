@@ -1,6 +1,8 @@
 "use client";
 
+import { PageIntro } from "@/components/ui/PageIntro";
 import { useCallback, useEffect, useState } from "react";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { AppShell } from "@/components/shell/AppShell";
 import { Button, Feedback, StatBlock, Surface } from "@/components/ui/primitives";
 import { api, apiErrorMessage, type FlowsResponse } from "@/lib/api";
@@ -47,6 +49,11 @@ export default function FlowsPage() {
   return (
     <AppShell dense>
       <div className="flex flex-col gap-2">
+        <PageIntro>
+          Money foreign (FII) and Indian (DII) institutions put into or took out
+          of NSE cash stocks each day, in ₹ crore. Green = they bought more than
+          they sold.
+        </PageIntro>
         <header className="flex flex-wrap items-center gap-2">
           <h1 className="text-sm font-semibold">FII / DII</h1>
           {isAdmin && (
@@ -66,6 +73,9 @@ export default function FlowsPage() {
         </header>
         {note && <Feedback>{note}</Feedback>}
         {error && <Feedback tone="error">{error}</Feedback>}
+        {!data && !error && (
+          <DeskLoader variant="inline" label="Loading FII / DII flows…" />
+        )}
 
         {t && (
           <Surface className="grid grid-cols-1 gap-2 p-2 sm:grid-cols-2 lg:grid-cols-4">

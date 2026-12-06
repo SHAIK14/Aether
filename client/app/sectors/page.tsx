@@ -1,5 +1,7 @@
 "use client";
 
+import { PageIntro } from "@/components/ui/PageIntro";
+import Link from "next/link";
 import { SectorStories } from "@/components/market/SectorStories";
 import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
@@ -94,7 +96,7 @@ export default function SectorIndicesPage() {
       <Surface className="flex flex-wrap items-center gap-2 px-3 py-2.5">
         <div>
           <h1 className="text-base font-semibold text-primary">Sector indices</h1>
-          <p className="text-xs text-muted">Breadth, conviction score and turnover by sector</p>
+          <PageIntro>Each sector as one index. Score = how much buying is building (5 and 22 days). Click a name to see its stocks.</PageIntro>
         </div>
 
         <SegmentedControl label="Taxonomy level">
@@ -192,7 +194,13 @@ export default function SectorIndicesPage() {
                     >
                       <td className="min-w-[180px] max-w-[220px] font-medium">
                         <span className="flex min-w-0 items-center gap-1.5">
-                          <span className="min-w-0 truncate" title={r.sector}>{r.sector}</span>
+                          <Link
+                            href={level === "sector" ? `/explore?sector=${encodeURIComponent(r.sector)}` : `/industries?industry=${encodeURIComponent(r.sector)}`}
+                            className="min-w-0 truncate hover:underline"
+                            title={`${r.sector}: open its ${level === "sector" ? "industries and stocks" : "stocks"}`}
+                          >
+                            {r.sector}
+                          </Link>
                           {accel && (
                             // Small accent arrow, not a gain-green badge: "accelerating activity" is not a price gain,
                             // and a full badge on 21 of 22 rows drowned the table.

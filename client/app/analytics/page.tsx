@@ -1,5 +1,6 @@
 "use client";
 
+import { PageIntro } from "@/components/ui/PageIntro";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
@@ -275,6 +276,11 @@ export default function AnalyticsPage() {
     <AppShell dense>
       <h1 className="sr-only">Sector structure</h1>
       <div className="flex flex-col gap-3">
+        <PageIntro>
+          Which sectors are healthiest: share of stocks near their 52-week high,
+          strong RS and above their averages. Pick a sector, then an industry,
+          to see its stocks.
+        </PageIntro>
         <div className="ui-surface p-1">
           <div className="grid gap-1 sm:grid-cols-3">
             {LENSES.map((l) => {

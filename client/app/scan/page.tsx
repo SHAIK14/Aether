@@ -1,5 +1,6 @@
 "use client";
 
+import { useScanWatch } from "@/lib/scanWatch";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
@@ -31,6 +32,7 @@ import {
   loadColPrefs,
   saveColPrefs,
   type ColPrefs,
+  columnHint,
 } from "@/lib/scanColumns";
 import {
   deleteScan,
@@ -102,6 +104,7 @@ export default function ScanPage() {
   const [hydrated, setHydrated] = useState(false);
   const [snap, setSnap] = useState("");
   const [index, setIndex] = useState<string>("");
+  const scanWatch = useScanWatch();
   const [universes, setUniverses] = useState<{ code: string; name: string; members: number }[]>([]);
   const { flash, show } = useFlash();
 
@@ -265,6 +268,7 @@ export default function ScanPage() {
     setName(item.name);
     setSnap(fp(item.name, groups));
     refreshList();
+    if (!asNew) void scanWatch.update({ id: item.id, name: item.name, groups, index: index || null });
     show(asNew ? "Saved as new" : "Saved");
   };
 
@@ -555,6 +559,14 @@ export default function ScanPage() {
               setSnap(fp("All stocks", g));
             }}
             onDelete={removeSaved}
+            watch={{
+              on: scanWatch.watched(activeId),
+              can: scanWatch.signedIn && !!activeId,
+              onToggle: () => {
+                if (!activeId || !scanWatch.signedIn) return show(scanWatch.signedIn ? "Save the scan first" : "Sign in for alerts");
+                void scanWatch.toggle({ id: activeId, name, groups, index: index || null }).then((r) => show(r == null ? "Could not save" : r ? "Alerts on" : "Alerts off"));
+              },
+            }}
           />
         }
       />
@@ -825,6 +837,7 @@ export default function ScanPage() {
                               onSort={clickSort}
                               num={c.num}
                               colKey={c.key}
+                              hint={columnHint(c.key)}
                               over={overCol === c.key && dragCol !== c.key}
                               onDragStart={() => setDragCol(c.key)}
                               onDragEnter={() => setOverCol(c.key)}
@@ -954,8 +967,10 @@ function Th({
   onDragEnd,
   onResizeStart,
   onResizeReset,
+  hint,
   children,
 }: {
+  hint?: string;
   k: string;
   sort: { key: string; dir: "asc" | "desc" };
   onSort: (k: string) => void;
@@ -983,6 +998,7 @@ function Th({
       onDragEnter={drag ? onDragEnter : undefined}
       onDrop={drag ? (e) => { e.preventDefault(); onDrop?.(); } : undefined}
       onDragEnd={drag ? onDragEnd : undefined}
+      title={hint}
     >
       <button type="button" onClick={() => onSort(k)} className="group inline-flex items-center gap-1 hover:text-primary">
         {children}

@@ -6,6 +6,7 @@ import { ExploreTabs } from "@/components/explore/ExploreTabs";
 import { DeskLoader, DeskLoaderBlock } from "@/components/ui/DeskLoader";
 import { api, type ExploreView, type IndustrySummary, type SectorSummary, type StockRow } from "@/lib/api";
 import { StockLink } from "@/components/stock/StockLink";
+import { ListActions } from "@/components/ui/ListActions";
 import { changeClass, fmtPct, fmtPrice } from "@/lib/format";
 import { deskParam } from "@/lib/deskQuery";
 
@@ -263,6 +264,17 @@ export default function ExplorePage() {
                   ? `Stocks · ${selectedIndustry} (${loadingStocks ? "…" : stocks.length})`
                   : "Select an industry"
               }
+              actions={
+                selectedIndustry && stocks.length > 0 ? (
+                  <ListActions
+                    name={selectedIndustry}
+                    items={stocks.map((x) => ({
+                      symbol: x.symbol,
+                      line: x.name ?? undefined,
+                    }))}
+                  />
+                ) : undefined
+              }
             >
               {!selectedIndustry ? (
                 <EmptyHint>Click an industry in the middle</EmptyHint>
@@ -318,11 +330,12 @@ export default function ExplorePage() {
   );
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Panel({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <div className="ui-surface overflow-hidden">
-      <div className="border-b border-border bg-hover px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-hover px-4 py-2.5">
         <h2 className="text-sm font-semibold text-primary">{title}</h2>
+        {actions}
       </div>
       <div className="overflow-y-auto lg:max-h-[calc(100vh-220px)]">{children}</div>
     </div>

@@ -8,6 +8,7 @@ import {
   DEFAULT_KEYS,
   defaultColPrefs,
   type ColPrefs,
+  columnHint,
 } from "@/lib/scanColumns";
 
 export function ColumnPicker({
@@ -133,7 +134,7 @@ export function ColumnPicker({
                                 <path d="m2.5 6 2.5 2.5 4.5-5" />
                               </svg>
                             </span>
-                            <span className={`text-[12px] ${on ? "font-medium text-primary" : "text-secondary"}`}>{col.label}</span>
+                            <span className={`text-[12px] ${on ? "font-medium text-primary" : "text-secondary"}`} title={columnHint(key)}>{col.label}</span>
                             {col.locked && <span className="font-data text-xs text-muted">fixed</span>}
                           </label>
                           <span className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">

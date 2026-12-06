@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { DeskLoader } from "@/components/ui/DeskLoader";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
 import { useWhy } from "@/lib/newsEngine/useWhy";
@@ -122,6 +123,9 @@ export default function DealsPage() {
 
         {note && <Feedback>{note}</Feedback>}
         {error && <Feedback tone="error">{error}</Feedback>}
+        {!data && !error && (
+          <DeskLoader variant="inline" label="Loading deals…" />
+        )}
 
         {data && (
           <Surface className="grid grid-cols-1 gap-2 p-2 sm:grid-cols-3">

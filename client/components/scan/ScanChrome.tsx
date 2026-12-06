@@ -15,7 +15,10 @@ export function ScanChrome({
   onDefault,
   onNew,
   onDelete,
+  watch,
 }: {
+  /** Bell: alert on stocks that newly match this saved scan (needs sign-in). */
+  watch?: { on: boolean; can: boolean; onToggle: () => void };
   dirty: boolean;
   isDefault: boolean;
   canDelete: boolean;
@@ -43,6 +46,23 @@ export function ScanChrome({
       <IconBtn title={isDefault ? "This is the default scan" : "Set as default on open"} onClick={onDefault}>
         <IconStar filled={isDefault} />
       </IconBtn>
+      {watch && (
+        <IconBtn
+          title={
+            !watch.can
+              ? "Sign in and save this scan to get alerts on new matches"
+              : watch.on
+                ? "Alerts on: you'll be told after each close when a stock newly matches. Click to stop."
+                : "Alert me after each close when a stock newly matches this scan"
+          }
+          onClick={watch.onToggle}
+        >
+          <IconBell on={watch.on} />
+          {watch.on && (
+            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-up" />
+          )}
+        </IconBtn>
+      )}
       <IconBtn title="New blank scan" onClick={onNew}>
         <IconPlus />
       </IconBtn>
@@ -142,6 +162,23 @@ function IconTrash() {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+function IconBell({ on }: { on: boolean }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill={on ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden
+    >
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" />
     </svg>
   );
 }

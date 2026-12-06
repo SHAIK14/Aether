@@ -1,5 +1,6 @@
 "use client";
 
+import { PageIntro } from "@/components/ui/PageIntro";
 import { SectorStories } from "@/components/market/SectorStories";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -207,7 +208,7 @@ export default function RotationPage() {
       <div className="ui-surface flex flex-wrap items-center gap-2 px-3 py-2.5">
         <div>
           <h1 className="text-base font-semibold text-primary">Sector rotation</h1>
-          <p className="text-xs text-muted">Relative strength vs momentum</p>
+          <PageIntro>Right = stronger than the market, up = getting stronger. Groups usually circle Improving → Leading → Weakening → Lagging.</PageIntro>
         </div>
 
         <div

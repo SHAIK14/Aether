@@ -295,6 +295,18 @@ export function AppShell({
           </button>
 
           <div className="hidden shrink-0 items-center gap-2 border-l border-border pl-3 lg:flex">
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(
+                  new KeyboardEvent("keydown", { key: "k", metaKey: true }),
+                )
+              }
+              className="inline-flex h-8 items-center gap-2 rounded-md border border-border px-2.5 text-xs text-muted hover:bg-hover hover:text-primary"
+              title="Search stocks, pages, scans and terms"
+            >
+              Search <kbd className="font-data text-[11px]">⌘K</kbd>
+            </button>
             <SyncStamp />
             {dates && dates.length > 0 && onDateChange && (
               <DateDropdown value={tradingDate ?? dates[0]} dates={dates} onChange={onDateChange} />

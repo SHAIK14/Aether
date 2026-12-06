@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { copyTickers, tickerBatches } from "@/lib/exportDesk";
+import { openInChart } from "@/lib/chartEngine/handoff";
 
 function IconCopy({ className }: { className?: string }) {
   return (
@@ -52,8 +53,11 @@ export function DeskActions({
   selectedSymbols,
   onExportSelected,
   onClearSelection,
+  name,
 }: {
   symbols: string[];
+  /** List name shown in the chart's list tab (defaults to the page title). */
+  name?: string;
   onExport: () => void;
   dense?: boolean;
   /** When a row/chart selection exists, this menu also drives it — a
@@ -115,10 +119,10 @@ export function DeskActions({
         aria-haspopup="menu"
         onClick={() => setOpen((v) => !v)}
         className="inline-flex min-h-8 items-center gap-1.5 rounded-[9px] border border-border bg-raised px-2.5 py-1 text-xs font-semibold text-secondary transition-colors hover:border-border-strong hover:bg-hover hover:text-primary disabled:opacity-40"
-        title="Copy tickers or export CSV"
+        title="Open in chart, copy tickers or export CSV"
       >
         <IconTake />
-        {!dense && <span>{msg ?? (selCount > 0 ? `Copy / Export · ${selCount}` : "Copy / Export")}</span>}
+        {!dense && <span>{msg ?? (selCount > 0 ? `Chart / Copy · ${selCount}` : "Chart / Copy")}</span>}
         {dense && msg && <span className="font-data text-xs">{msg}</span>}
         {dense && !msg && selCount > 0 && (
           <span className="ui-badge px-1.5 py-px font-data" data-tone="accent">{selCount}</span>
@@ -129,6 +133,27 @@ export function DeskActions({
           role="menu"
           className="absolute right-0 top-[calc(100%+6px)] z-20 min-w-[10rem] overflow-hidden rounded-[12px] border border-border bg-surface p-1 shadow-[var(--shadow-popover)]"
         >
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!symbols.length}
+            className={item}
+            title="Open every stock here in the chart; ↓/↑ steps through them, PageDown fills the grid"
+            onClick={() => {
+              const list =
+                selCount > 0 && selectedSymbols ? selectedSymbols : symbols;
+              openInChart(
+                name ?? (document.title.split(/[·|–-]/)[0].trim() || "List"),
+                list,
+              );
+              setOpen(false);
+            }}
+          >
+            <span aria-hidden className="w-[14px] text-center">
+              ↗
+            </span>
+            Open {selCount > 0 ? `${selCount} selected` : "all"} in chart
+          </button>
           <button
             type="button"
             role="menuitem"
