@@ -11,6 +11,7 @@ import { DepthPanel } from "@/lib/chartEngine/DepthPanel";
 import { LiveHeatPanel } from "@/lib/chartEngine/LiveHeatPanel";
 import { OptionsPanel } from "@/lib/chartEngine/OptionsPanel";
 import { NewsTab } from "@/lib/newsEngine/NewsTab";
+import { createAetherNotesFeed } from "@/lib/newsEngine/aetherNewsFeed";
 import { ScriptAlertsCheck } from "@/lib/chartEngine/ScriptAlertsCheck";
 import { PushControl } from "@/lib/chartEngine/PushControl";
 import { RotationPanel } from "@/lib/chartEngine/RotationPanel";
@@ -28,6 +29,7 @@ export default function ChartPage() {
   const [pushOn, setPushOn] = useState(false);
   const { isAdmin } = useAdminSession();
   const marketFeed = useMemo(() => createAetherMarketFeed(), []);
+  const notesFeed = useMemo(() => createAetherNotesFeed(), []);
 
   // URL and the handed-over list are browser state: read them after mount.
   useEffect(() => {
@@ -44,6 +46,7 @@ export default function ChartPage() {
       <Workspace
         {...plugs}
         marketFeed={marketFeed}
+        notesFeed={notesFeed}
         initialSymbol={boot.symbol}
         handoffList={boot.handoff}
         serverPush={pushOn}

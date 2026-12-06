@@ -7,7 +7,7 @@
  * right icon strip opening watchlist+details, alerts, object tree, notes, host tabs. */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { ContextFeed, DataFeed, EventCategory, Storage } from "../connectors";
+import type { ContextFeed, DataFeed, EventCategory, NotesFeed, Storage, SymbolNote } from "../connectors";
 import type { InsightFeed, LayerInfo } from "../insight/types";
 import { InsightPanel } from "./InsightPanel";
 import type { ChartEngine, EngineState } from "../engine";
@@ -56,6 +56,8 @@ import s from "./workspace.module.css";
 export interface WorkspaceProps {
   dataFeed: DataFeed;
   contextFeed?: ContextFeed;
+  /** Notes next to watchlist symbols (e.g. today's news). Optional. */
+  notesFeed?: NotesFeed;
   /** Host data drawn as chart layers (techno-funda, connect the dots). Optional. */
   insightFeed?: InsightFeed;
   /** Host runs scripts over the whole market (portfolio backtest). Optional. */
@@ -314,6 +316,26 @@ export function Workspace(props: WorkspaceProps) {
     const badges = layoutRef.current?.badges;
     if (badges) engines.current.forEach((e) => e?.setEventCategories(badges));
   }, [badgesKey]);
+
+  // ---- watchlist notes (optional NotesFeed plug) ----------------------------------
+  const [notes, setNotes] = useState<Record<string, SymbolNote>>({});
+  const noteKey = (currentList?.symbols ?? []).filter((x) => !isSection(x)).join(",");
+  useEffect(() => {
+    const feed = props.notesFeed;
+    if (!feed || !noteKey) return setNotes({});
+    let live = true;
+    const load = () =>
+      void feed
+        .notes(noteKey.split(","))
+        .then((n) => live && setNotes(n))
+        .catch(() => undefined);
+    load();
+    const t = setInterval(load, feed.refreshMs ?? 120_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [props.notesFeed, noteKey]);
 
   // ---- quotes ----------------------------------------------------------------
   const quoteKey = useMemo(() => {
@@ -933,6 +955,7 @@ export function Workspace(props: WorkspaceProps) {
                     lists={lists}
                     tempList={tempList}
                     currentId={layout.listId}
+                    notes={notes}
                     quotes={quotes}
                     activeSymbol={activeSymbol}
                     flags={flags}

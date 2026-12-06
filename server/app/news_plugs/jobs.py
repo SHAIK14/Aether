@@ -406,3 +406,80 @@ async def nightly(session: AsyncSession) -> dict[str, int]:
             log.exception("news engine nightly %s failed", name)
             out[name] = -1
     return out
+
+
+# ---- re-label with the current rules ---------------------------------------------------
+
+
+async def run_reclassify(session: AsyncSession, since: date | None = None) -> int:
+    """Run today's classifier over stored filings and headlines and update the events
+    whose type or rule changed (after a rule fix). Structured data rows and events a
+    PDF already decided are left alone. Month by month, to keep memory small."""
+    from app.news_plugs.entities import AetherResolver
+    from news_engine import classify as C
+    from news_engine import extract, score, taxonomy
+    from news_engine.model import Event, Item
+    from news_engine.pipeline import Engine
+
+    engine = Engine(await AetherResolver.load(session))
+    start = since or (await session.execute(text("SELECT min(published_at)::date FROM ne_event"))).scalar() or date(2020, 1, 1)
+    end = datetime.now(IST).date()
+    changed = 0
+    d = date(start.year, start.month, 1)
+    while d <= end:
+        nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+        rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT e.id AS event_id, e.entity, e.type AS ev_type, e.rule AS ev_rule, e.novelty, e.relevance, e.confirmed, e.story_id,
+                           i.id, i.source, i.family, i.trust, i.kind, i.published_at, i.seen_at, i.title, i.body, i.category, i.url, i.data, i.hash
+                    FROM ne_event e JOIN ne_item i ON i.id = e.item_id
+                    WHERE e.published_at >= :a AND e.published_at < :b AND e.rule <> 'data' AND e.rule NOT LIKE '%+pdf' AND i.kind <> 'data'
+                    """
+                ),
+                {"a": datetime.combine(d, datetime.min.time(), tzinfo=IST), "b": datetime.combine(nxt, datetime.min.time(), tzinfo=IST)},
+            )
+        ).mappings().all()
+        ups = []
+        for r in rows:
+            item = Item(
+                id=r["id"], source=r["source"], family=r["family"], trust=r["trust"], kind=r["kind"], published_at=r["published_at"],
+                seen_at=r["seen_at"], title=r["title"], body=r["body"] or "", category=r["category"] or "", url=r["url"],
+                data=dict(r["data"] or {}), hints={}, hash=r["hash"],
+            )
+            code, rule, dir_override = engine.classifier.classify(item)
+            if code == r["ev_type"] and rule == r["ev_rule"]:
+                continue
+            t = taxonomy.get(code)
+            facts = extract.facts_for(code, item.text, item.data)
+            direction = dir_override if dir_override is not None else C.direction_for(code, item.text, t.direction)
+            ev = Event(
+                id=r["event_id"], item_id=r["id"], entity=r["entity"], type=code, group=t.group, direction=direction, facts=facts, rule=rule,
+                published_at=r["published_at"], seen_at=r["seen_at"], trust=r["trust"], family=r["family"], relevance=r["relevance"],
+                novelty=r["novelty"], confirmed=r["confirmed"], title=item.title, url=item.url, story_id=r["story_id"],
+            )
+            ent = engine.resolver.get(r["entity"]) if not r["entity"].startswith(("sector:", "market")) else None
+            score.size(ev, ent)
+            score.priority(ev, repeat=not r["novelty"])
+            ev.line = engine.writer.line(ev, ent)
+            ups.append({
+                "id": ev.id, "type": code, "grp": t.group, "rule": rule[:120], "facts": _json(facts), "direction": direction,
+                "size_tier": ev.size_tier, "size_pct": ev.size_pct, "size_base": ev.size_base, "priority": ev.priority,
+                "score": _json(ev.score), "line": ev.line, "story_id": r["story_id"], "novelty": r["novelty"],
+            })
+        if ups:
+            await session.execute(text(
+                "UPDATE ne_event SET type = :type, grp = :grp, rule = :rule, facts = CAST(:facts AS jsonb), direction = :direction, "
+                "size_tier = :size_tier, size_pct = :size_pct, size_base = :size_base, priority = :priority, score = CAST(:score AS jsonb), line = :line WHERE id = :id"
+            ), ups)
+            firsts = [u for u in ups if u["novelty"]]
+            if firsts:
+                await session.execute(text(
+                    "UPDATE ne_story SET type = :type, title = :line, priority = :priority, direction = :direction WHERE id = :story_id"
+                ), firsts)
+            await session.commit()
+            changed += len(ups)
+        d = nxt
+    log.info("news engine reclassify: %s events changed", changed)
+    return changed

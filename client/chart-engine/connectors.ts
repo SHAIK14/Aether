@@ -74,6 +74,22 @@ export interface ContextFeed {
   getDetails?(symbol: string): Promise<SymbolDetails>;
 }
 
+/** A short note shown next to a symbol in the watchlist (e.g. "Order win" from a news
+ * feed). tone colours it; title is the hover text; href opens on click. */
+export interface SymbolNote {
+  text: string;
+  tone?: "up" | "down" | "warn" | "muted";
+  title?: string;
+  href?: string;
+}
+
+/** Optional plug: notes for the symbols in the current watchlist. */
+export interface NotesFeed {
+  notes(symbols: string[]): Promise<Record<string, SymbolNote>>;
+  /** How often to ask again, in ms (default 120000). */
+  refreshMs?: number;
+}
+
 /** Watchlists, layouts, drawings, alerts, settings. Values must be JSON. */
 export interface Storage {
   load<T>(key: string): Promise<T | null>;

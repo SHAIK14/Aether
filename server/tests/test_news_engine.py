@@ -355,3 +355,20 @@ def test_lockins_and_index_parser():
     text = "1) Nifty50 Shariah\nThe following company is being excluded:\nSr. No. Company Name Symbol\n1 Hindalco Industries Ltd. HINDALCO\n2) Nifty500 Shariah\nThe following companies are being included:\n1 LG Electronics India Ltd. LGEINDIA\n"
     got = {(c["symbol"], c["action"], c["index"]) for c in parse_changes(text)}
     assert got == {("HINDALCO", "exclusion", "Nifty50 Shariah"), ("LGEINDIA", "inclusion", "Nifty500 Shariah")}
+
+
+def test_blocked_source_retries_rarely():
+    class S:
+        name, family, trust, interval_s, fast_interval_s = "bse_ann", "bse", PRIMARY, 180, 25
+
+        def poll(self, since):
+            return []
+
+    p = Poller([S()])
+    p.record_fail("bse_ann", T0, "RuntimeError: BSE HTTP 403")
+    assert p.interval("bse_ann", market_hours=True) == 6 * 3600
+
+
+def test_options_strike_is_not_a_labour_strike():
+    assert run([news("Rs 1,350 Puts Draw Over 1,100 Contracts as Hindustan Aeronautics Trades Near Strike")]).events[0].type != "disruption"
+    assert one(nse("General Updates", "Workers at the Pune plant are on strike since Monday")).type == "disruption"

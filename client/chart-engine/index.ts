@@ -7,8 +7,10 @@ export type {
   DetailRow,
   DetailSection,
   EventCategory,
+  NotesFeed,
   Storage,
   SymbolDetails,
+  SymbolNote,
 } from "./connectors";
 export type { RenderCore, RenderCoreFactory, SeriesHandle, SeriesKind, SeriesOptions } from "./core/renderCore";
 export { ChartEngine, type ChartEngineOptions, type EngineState, type EngineStatus, type IndicatorInstance } from "./engine";

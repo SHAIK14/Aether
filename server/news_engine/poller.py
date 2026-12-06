@@ -13,6 +13,7 @@ from news_engine.plugs import Source
 from news_engine.sources.base import Health
 
 FAIL_LIMIT = 3
+BLOCKED_RETRY_S = 6 * 3600  # a source answering 401/403 is retried every 6 hours
 
 
 class Poller:
@@ -31,6 +32,8 @@ class Poller:
             return s.fast_interval_s
         base = s.fast_interval_s if market_hours else s.interval_s
         h = self.health[name]
+        if h.failures and h.last_error and ("403" in h.last_error or "401" in h.last_error):
+            return BLOCKED_RETRY_S  # the site is refusing us: ask rarely, don't hammer it
         if h.failures:
             base = min(base * (2 ** min(h.failures, 4)), 1800)  # back off while failing
         return base

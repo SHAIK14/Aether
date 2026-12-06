@@ -5,6 +5,7 @@
  * "###Name"), drag to reorder, choosable columns, ↑/↓ to step through symbols. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { SymbolNote } from "../connectors";
 import type { Quote } from "../types";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { Icon } from "./Icon";
@@ -39,7 +40,11 @@ export interface WatchlistPanelProps {
   /** Replace a list's entries (reorder, sections). */
   onSetEntries(listId: string, entries: string[]): void;
   onOpenSymbol(symbol: string): void;
+  /** Notes per symbol from the host's NotesFeed (optional). */
+  notes?: Record<string, SymbolNote>;
 }
+
+const NOTE_TONE: Record<string, string> = { up: "var(--ce-up)", down: "var(--ce-down)", warn: "#d97706", muted: "var(--ce-muted)" };
 
 export function WatchlistPanel(p: WatchlistPanelProps) {
   const current = p.currentId === p.tempList?.id ? p.tempList : (p.lists.find((l) => l.id === p.currentId) ?? p.lists[0] ?? p.tempList);
@@ -413,7 +418,37 @@ export function WatchlistPanel(p: WatchlistPanelProps) {
               }}
             >
               {flag && <span className={s.rowFlag} style={{ background: flag }} />}
-              <span className={s.sym}>{entry}</span>
+              <span className={s.sym} style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{entry}</span>
+                {p.notes?.[entry] && (
+                  <span
+                    title={p.notes[entry].title ?? p.notes[entry].text}
+                    onClick={(e) => {
+                      const href = p.notes?.[entry]?.href;
+                      if (!href) return;
+                      e.stopPropagation();
+                      window.open(href, "_blank");
+                    }}
+                    style={{
+                      flexShrink: 0,
+                      maxWidth: 70,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      fontSize: 9.5,
+                      fontWeight: 650,
+                      lineHeight: "14px",
+                      padding: "0 4px",
+                      borderRadius: 7,
+                      color: NOTE_TONE[p.notes[entry].tone ?? "muted"],
+                      border: `1px solid ${NOTE_TONE[p.notes[entry].tone ?? "muted"]}`,
+                      cursor: p.notes[entry].href ? "pointer" : "default",
+                    }}
+                  >
+                    {p.notes[entry].text}
+                  </span>
+                )}
+              </span>
               {cols.map((c) => (
                 <span key={c} className={`${s.num} ${c === "last" || c === "volume" ? "" : tone}`}>
                   {!q

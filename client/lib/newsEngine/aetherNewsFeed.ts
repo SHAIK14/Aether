@@ -1,5 +1,6 @@
 /** Aether plugged into the news engine UI kit: the server's /api/v1/news routes. */
 
+import type { NotesFeed } from "@/chart-engine";
 import type { NewsFeed } from "@/news-engine";
 
 const BASE = "/api/v1/news";
@@ -28,5 +29,18 @@ export function createAetherNewsFeed(): NewsFeed {
     baseRates: (q) => get("/base-rates", { type: q.type, size: q.size, cap: q.cap, dir: q.dir, window: q.window, min_n: q.minN }),
     clusters: (days) => get("/clusters", { days }),
     health: () => get("/health"),
+  };
+}
+
+/** The chart engine's NotesFeed plug: a badge next to watchlist symbols with a story
+ * of priority 45+ in the last 3 days. Click opens the story on the News page. */
+export function createAetherNotesFeed(): NotesFeed {
+  return {
+    refreshMs: 120_000,
+    async notes(symbols) {
+      if (!symbols.length) return {};
+      const res = await fetch(`${BASE}/notes?symbols=${encodeURIComponent(symbols.slice(0, 1000).join(","))}`, { cache: "no-store" });
+      return res.ok ? res.json() : {};
+    },
   };
 }

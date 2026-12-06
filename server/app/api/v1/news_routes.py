@@ -15,6 +15,7 @@ from app.core.auth import get_current_user_id, require_admin
 from app.core.database import get_db_session
 from app.news_plugs import queries as Q
 from news_engine import taxonomy
+from news_engine.clock import IST
 
 router = APIRouter(prefix="/api/v1/news", tags=["news"])
 
@@ -47,6 +48,34 @@ async def get_events(
 ) -> list[dict[str, Any]]:
     """Every event, repeats included (each source of a story is its own event)."""
     return await Q.feed(session, symbols=[symbol] if symbol else None, types=[type] if type else None, since=frm, before=to, min_priority=min_priority, limit=limit, include_routine=True, stories_only=False)
+
+
+# Watchlist badges are tiny: short names for the long labels.
+_SHORT = {
+    "bulk_block": "Deal", "surveillance": "ASM/GSM", "top_mgmt_change": "CEO/CFO", "promoter_buy": "Promoter +",
+    "promoter_sell": "Promoter −", "insider_buy": "Insider +", "insider_sell": "Insider −", "pledge_create": "Pledge",
+    "pledge_release": "Pledge freed", "rating_up": "Upgrade", "rating_down": "Downgrade", "rating_action": "Rating",
+    "results_date": "Results date", "fda_observation": "USFDA obs.", "order_cancel": "Order cancel", "index_change": "Index",
+    "lockin_expiry": "Lock-in ends", "spurt_clarification": "Clarification", "business_update": "Update",
+    "court_order": "Court", "sebi_order": "SEBI", "open_offer": "Open offer", "fund_raise": "Fund raise", "bonus_split": "Bonus/split",
+}
+
+
+@router.get("/notes")
+async def get_notes(symbols: str = Query(..., max_length=20000), days: int = Query(3, ge=1, le=30), min_priority: int = Query(45, ge=0, le=100), session: AsyncSession = Depends(get_db_session)) -> dict[str, Any]:
+    """One short note per symbol for watchlists: its most important story of the last few days."""
+    syms = [x.strip().upper() for x in symbols.split(",") if x.strip()][:1000]
+    out = {}
+    for sym, st in (await Q.stories_for_symbols(session, syms, days=days, min_priority=min_priority)).items():
+        tone = "up" if st["direction"] > 0 else "down" if st["direction"] < 0 else "muted"
+        usual = f" · usually {st['usual_20d']:+.1f}% in 20 days (n={st['usual_n']})" if st.get("usual_20d") is not None and st.get("usual_n") else ""
+        when = st["published_at"].astimezone(IST).strftime("%d %b %H:%M")
+        out[sym] = {
+            "text": _SHORT.get(st["type"], st["label"]), "tone": tone if st["confirmed"] else "warn",
+            "title": f"{when} · {st['label']}: {st['line']}{'' if st['confirmed'] else ' (news only, unconfirmed)'}{usual}",
+            "href": f"/news?story={st['story_id']}", "priority": st["priority"],
+        }
+    return out
 
 
 @router.get("/stories/{story_id}")
@@ -112,7 +141,7 @@ async def get_digest(user_id: str = Depends(get_current_user_id), session: Async
 
 
 @router.post("/admin/run")
-async def admin_run(job: str = Query(..., pattern="^(nightly|reactions|base_rates|calendar|promises|links|results|backfill)$"), since: date | None = None, _: str = Depends(require_admin), session: AsyncSession = Depends(get_db_session)) -> dict[str, Any]:
+async def admin_run(job: str = Query(..., pattern="^(nightly|reactions|base_rates|calendar|promises|links|results|backfill|reclassify)$"), since: date | None = None, _: str = Depends(require_admin), session: AsyncSession = Depends(get_db_session)) -> dict[str, Any]:
     from app.news_plugs import jobs
 
     if job == "backfill":
@@ -122,5 +151,5 @@ async def admin_run(job: str = Query(..., pattern="^(nightly|reactions|base_rate
 
         asyncio.create_task(backfill(since or date(2020, 1, 1)), name="news-backfill")
         return {"started": "backfill", "since": since}
-    fn = {"nightly": jobs.nightly, "reactions": jobs.run_reactions, "base_rates": jobs.run_base_rates, "calendar": jobs.run_calendar, "promises": jobs.run_promises, "links": jobs.run_links, "results": jobs.run_results_direction}[job]
+    fn = {"nightly": jobs.nightly, "reactions": jobs.run_reactions, "base_rates": jobs.run_base_rates, "calendar": jobs.run_calendar, "promises": jobs.run_promises, "links": jobs.run_links, "results": jobs.run_results_direction, "reclassify": jobs.run_reclassify}[job]
     return {"job": job, "result": await fn(session)}
