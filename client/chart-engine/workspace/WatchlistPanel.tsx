@@ -103,6 +103,7 @@ export function WatchlistPanel(p: WatchlistPanelProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       const { symbols: list, active, open } = stateRef.current;
@@ -115,8 +116,10 @@ export function WatchlistPanel(p: WatchlistPanelProps) {
         setSelected(new Set([next]));
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture phase: runs before the workspace's own ↑/↓, which then stands down
+    // (it sees defaultPrevented), so one key press = one step, in on-screen order.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
   useEffect(() => {

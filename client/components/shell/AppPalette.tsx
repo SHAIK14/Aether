@@ -88,6 +88,8 @@ export function AppPalette() {
         e.key.toLowerCase() !== "k"
       )
         return;
+      // Pages with their own ⌘K (chart workspace, scan) mark themselves; never open both.
+      if (document.querySelector("[data-own-cmdk]")) return;
       e.preventDefault();
       setOpen((v) => !v);
     };

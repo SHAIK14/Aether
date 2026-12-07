@@ -4,5 +4,5 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   // No PostCSS/Tailwind for logic tests (the app's postcss config is for Next.js).
   css: { postcss: { plugins: [] } },
-  test: { include: ["chart-engine/**/*.test.ts"], environment: "node" },
+  test: { include: ["chart-engine/**/*.test.ts", "lib/**/*.test.ts"], environment: "node" },
 });

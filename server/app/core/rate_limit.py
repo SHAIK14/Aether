@@ -36,8 +36,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         window = int(time.time() // 60)
-        key = f"ratelimit:{_client_ip(request)}:{window}"
-        limit = settings.rate_limit_per_minute
+        read = request.method in ("GET", "HEAD", "OPTIONS")
+        key = f"ratelimit:{'r' if read else 'w'}:{_client_ip(request)}:{window}"
+        limit = settings.rate_limit_read_per_minute if read else settings.rate_limit_per_minute
         try:
             count = await asyncio.wait_for(redis.incr(key), timeout=1.0)
             if count == 1:

@@ -814,6 +814,8 @@ export function Workspace(props: WorkspaceProps) {
           e.key === "PageDown" ||
           e.key === "PageUp")
       ) {
+        // The watchlist panel already stepped (on-screen order) when it is showing.
+        if (e.defaultPrevented) return;
         const list = listRef.current;
         const l = layoutRef.current;
         if (!list.length || !l) return;
@@ -1276,6 +1278,7 @@ export function Workspace(props: WorkspaceProps) {
   return (
     <div
       ref={rootRef}
+      data-own-cmdk=""
       className={`${s.root} ${props.className ?? ""}`}
       style={{ ...themeVars(theme), ...props.style }}
     >

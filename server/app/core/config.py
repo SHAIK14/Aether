@@ -66,7 +66,10 @@ class Settings(BaseSettings):
 
     # Empty = rate limiting disabled (local dev without Redis still works).
     redis_url: str = ""
-    rate_limit_per_minute: int = 120
+    rate_limit_per_minute: int = 120  # writes (POST/PUT/DELETE) per IP per minute
+    # Reads per IP per minute. One chart switch makes ~10 reads and an 8-chart grid page ~80,
+    # so this has to be roomy; it only exists to stop scrapers.
+    rate_limit_read_per_minute: int = 1200
 
     # Empty = auth-gated routes reject everything (fail closed, not open).
     clerk_jwks_url: str = ""
