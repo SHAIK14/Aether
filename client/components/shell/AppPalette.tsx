@@ -150,7 +150,11 @@ export function AppPalette() {
     if (!it) return;
     setOpen(false);
     if (it.newTab) window.open(it.href, "_blank");
-    else router.push(it.href);
+    else {
+      router.push(it.href);
+      // Same page, new query (e.g. glossary → glossary): tell the page, it stays mounted.
+      window.dispatchEvent(new Event("aether:query"));
+    }
   };
 
   return (

@@ -9,7 +9,14 @@ import { DATA, DATA_GROUPS } from "@/lib/dataDictionary";
 
 export default function GlossaryPage() {
   const [q, setQ] = useState("");
-  useEffect(() => setQ(deskParam("q") ?? ""), []);
+  useEffect(() => {
+    const read = () => setQ(deskParam("q") ?? "");
+    read();
+    // router.push updates the URL a tick later.
+    const later = () => window.setTimeout(read, 50);
+    window.addEventListener("aether:query", later);
+    return () => window.removeEventListener("aether:query", later);
+  }, []);
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase();
     return t

@@ -3,9 +3,10 @@
 /** Saved /scan screens with the bell on. Kept in the user's server store ("scan.watch")
  * so the nightly job can run them and alert on stocks that newly match. */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAdminSession } from "@/lib/useAdminSession";
 import type { ScanGroup } from "@/lib/scanAtoms";
+import { mergeRemote, onScanStoreWrite, type Store } from "@/lib/scanStore";
 
 export type WatchedScan = {
   id: string;
@@ -105,4 +106,35 @@ export function useScanWatch() {
     toggle,
     update,
   };
+}
+
+/** Saved /scan screens follow the account ("scan.saved"): pulled and merged on open,
+ * pushed after every save, rename, default or delete. Signed out = this browser only. */
+export function useScanSync(onMerged: () => void) {
+  const { getToken } = useAdminSession();
+  const merged = useRef(onMerged);
+  merged.current = onMerged;
+  useEffect(() => {
+    let live = true;
+    const call = async (init?: RequestInit) => {
+      const token = await getToken();
+      if (!token) return null;
+      return fetch("/api/v1/me/store/scan.saved", { cache: "no-store", ...init, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } });
+    };
+    const put = (s: Store) => void call({ method: "PUT", body: JSON.stringify({ value: s }) }).catch(() => null);
+    void call()
+      .then((r) => (r?.ok ? (r.json() as Promise<{ value: Store | null }>) : null))
+      .then((body) => {
+        if (!live || !body) return;
+        const m = mergeRemote(body.value);
+        put(m);
+        onScanStoreWrite(put);
+        merged.current();
+      })
+      .catch(() => null);
+    return () => {
+      live = false;
+      onScanStoreWrite(null);
+    };
+  }, [getToken]);
 }

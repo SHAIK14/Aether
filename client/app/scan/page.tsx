@@ -1,6 +1,6 @@
 "use client";
 
-import { useScanWatch } from "@/lib/scanWatch";
+import { useScanSync, useScanWatch } from "@/lib/scanWatch";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
@@ -105,6 +105,7 @@ export default function ScanPage() {
   const [snap, setSnap] = useState("");
   const [index, setIndex] = useState<string>("");
   const scanWatch = useScanWatch();
+  useScanSync(() => refreshList());
   const [universes, setUniverses] = useState<{ code: string; name: string; members: number }[]>([]);
   const { flash, show } = useFlash();
 
