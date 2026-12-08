@@ -222,7 +222,7 @@ async def cockpit(session: AsyncSession, symbol: str, event_id: str | None = Non
     g = E.growth(quarters, i) if i is not None else None
     annual = (await session.execute(text(
         "SELECT DISTINCT ON (period_end) period_end, sales_cr, pat_cr, cfo_cr, total_debt_cr FROM fundamentals_period "
-        "WHERE symbol_id = :id AND period_type = 'Y' ORDER BY period_end DESC, CASE source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END LIMIT 2"
+        "WHERE symbol_id = :id AND period_type = 'Y' ORDER BY period_end DESC, CASE source WHEN 'nse' THEN 0 WHEN 'yahoo' THEN 1 ELSE 2 END LIMIT 2"
     ), {"id": sid})).all()
     ann = None
     if annual:

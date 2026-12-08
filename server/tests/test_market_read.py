@@ -37,3 +37,12 @@ def test_guidance_change():
     assert guidance_change([old, {**old, "low": 10, "high": 10, "said_on": d}], d) == "Cut"
     assert guidance_change([old, {**old, "said_on": d}], d) == "Held"
     assert guidance_change([{**old, "said_on": d}], d) is None
+
+
+def test_xbrl_period_days():
+    from app.infrastructure.nse.xbrl import parse_financial_xbrl
+
+    xml = """<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:in="x">
+      <context id="OneD"><period><startDate>2026-04-01</startDate><endDate>2026-09-30</endDate></period></context>
+      <in:RevenueFromOperations contextRef="OneD">904335400000</in:RevenueFromOperations></xbrl>"""
+    assert parse_financial_xbrl(xml).period_days == 183

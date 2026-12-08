@@ -314,7 +314,7 @@ async def fill_order_values_from_pdfs(
 _QUARTERS = text(
     "SELECT DISTINCT ON (period_end) period_end, sales_cr, pat_cr FROM fundamentals_period "
     "WHERE symbol_id = :sid AND period_type = 'Q' AND sales_cr IS NOT NULL "
-    "ORDER BY period_end, CASE source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END"
+    "ORDER BY period_end, CASE source WHEN 'nse' THEN 0 WHEN 'yahoo' THEN 1 ELSE 2 END"
 )
 _YEARLY_SALES = text(
     "SELECT sales_cr FROM fundamentals_period WHERE symbol_id = :sid AND period_type = 'Y' "

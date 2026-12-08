@@ -48,7 +48,7 @@ _Q = text(
     JOIN symbols s ON s.id = f.symbol_id
     LEFT JOIN symbol_meta m ON m.symbol_id = s.id
     WHERE f.period_type = 'Q' AND f.period_end >= :start AND s.series = 'EQ'
-    ORDER BY f.symbol_id, f.period_end, CASE f.source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END
+    ORDER BY f.symbol_id, f.period_end, CASE f.source WHEN 'nse' THEN 0 WHEN 'yahoo' THEN 1 ELSE 2 END
     """
 )
 _FILED = text("SELECT symbol, min(broadcast_at) FROM nse_filings WHERE period_end = :q AND broadcast_at IS NOT NULL GROUP BY symbol")

@@ -43,6 +43,10 @@ class ParsedXbrl:
     eps_diluted: Decimal | None
     equity_cr: Decimal | None
     total_debt_cr: Decimal | None
+    # Length of the period the P&L figures cover, from the context's start and end dates
+    # (None when the file gives no dates). Integrated filings for some companies carry only
+    # half-year figures under OneD; a "quarter" over ~100 days is not a quarter.
+    period_days: int | None = None
 
 
 def _local(tag: str) -> str:
@@ -96,11 +100,37 @@ def _pick(facts: dict[str, Decimal], names: Iterable[str], *, money: bool) -> De
     return picked[0] if picked else None
 
 
+def _duration_days(root: ET.Element, wanted: set[str]) -> int | None:
+    """Days covered by the main duration context (OneD when present)."""
+    from datetime import date as _date
+
+    best: int | None = None
+    for c in root.iter():
+        if not c.tag.endswith("}context") and c.tag != "context":
+            continue
+        cid = c.attrib.get("id")
+        if cid not in wanted:
+            continue
+        start = next((e.text for e in c.iter() if e.tag.endswith("startDate")), None)
+        end = next((e.text for e in c.iter() if e.tag.endswith("endDate")), None)
+        if not start or not end:
+            continue
+        try:
+            days = (_date.fromisoformat(end.strip()) - _date.fromisoformat(start.strip())).days + 1
+        except ValueError:
+            continue
+        if cid == "OneD":
+            return days
+        best = days if best is None else min(best, days)
+    return best
+
+
 def parse_financial_xbrl(xml_text: str) -> ParsedXbrl:
     root = ET.fromstring(xml_text)
     ctx = _contexts(root)
     facts = _facts(root, ctx)
     return ParsedXbrl(
+        period_days=_duration_days(root, ctx),
         sales_cr=_pick(facts, _SALES, money=True),
         operating_profit_cr=_pick(facts, _OP, money=True),
         pat_cr=_pick(facts, _PAT, money=True),

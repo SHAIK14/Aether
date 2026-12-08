@@ -44,7 +44,7 @@ _STOCK_Q = text(
     SELECT DISTINCT ON (f.period_end) f.period_end, f.sales_cr::float8, f.operating_profit_cr::float8, f.pat_cr::float8
     FROM fundamentals_period f JOIN symbols s ON s.id = f.symbol_id
     WHERE s.symbol = :s AND f.period_type = 'Q'
-    ORDER BY f.period_end, CASE f.source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END
+    ORDER BY f.period_end, CASE f.source WHEN 'nse' THEN 0 WHEN 'yahoo' THEN 1 ELSE 2 END
     """
 )
 

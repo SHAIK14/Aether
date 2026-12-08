@@ -22,7 +22,7 @@ _SALES = text(
     WITH q AS (
         SELECT DISTINCT ON (symbol_id, period_end) symbol_id, period_end, sales_cr
         FROM fundamentals_period WHERE period_type = 'Q' AND sales_cr IS NOT NULL
-        ORDER BY symbol_id, period_end, CASE source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END
+        ORDER BY symbol_id, period_end, CASE source WHEN 'nse' THEN 0 WHEN 'yahoo' THEN 1 ELSE 2 END
     ), r AS (
         SELECT symbol_id, sales_cr, period_end, row_number() OVER (PARTITION BY symbol_id ORDER BY period_end DESC) AS n FROM q
     ), ttm AS (

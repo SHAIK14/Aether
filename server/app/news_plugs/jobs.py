@@ -118,7 +118,7 @@ _Q = text(
     """
     SELECT DISTINCT ON (symbol_id, period_end) symbol_id, period_end, sales_cr AS sales, ebitda_cr AS ebitda, pat_cr AS pat, eps_basic AS eps
     FROM fundamentals_period WHERE period_type = 'Q' AND symbol_id = ANY(:ids)
-    ORDER BY symbol_id, period_end, CASE source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END
+    ORDER BY symbol_id, period_end, CASE source WHEN 'nse' THEN 0 WHEN 'yahoo' THEN 1 ELSE 2 END
     """
 )
 
@@ -356,7 +356,7 @@ async def _years(session: AsyncSession, ids: list) -> dict[uuid.UUID, dict[int, 
             text(
                 "SELECT DISTINCT ON (symbol_id, period_end) symbol_id, period_end, sales_cr, ebitda_cr, pat_cr FROM fundamentals_period "
                 "WHERE period_type = 'Y' AND symbol_id = ANY(:ids) AND extract(month from period_end) = 3 "
-                "ORDER BY symbol_id, period_end, CASE source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END"
+                "ORDER BY symbol_id, period_end, CASE source WHEN 'nse' THEN 0 WHEN 'yahoo' THEN 1 ELSE 2 END"
             ),
             {"ids": ids},
         )

@@ -125,6 +125,10 @@ class NseResultsService:
                         and parsed.eps_basic is None
                     ):
                         raise ValueError("no sales/pat/eps in XBRL")
+                    if filing.period_type == "Q" and parsed.period_days and parsed.period_days > 100:
+                        # A half-year or full-year file listed as a quarter: its totals would
+                        # read as a doubled quarter. Keep it out of the quarterly table.
+                        raise ValueError(f"not a quarter: figures cover {parsed.period_days} days")
                     if self._raw_dir is not None:
                         _save_raw(self._raw_dir, filing, xml)
                     batch.append(_period_row(symbol_id, filing, parsed, asof))

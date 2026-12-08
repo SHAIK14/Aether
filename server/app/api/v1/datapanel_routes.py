@@ -63,7 +63,7 @@ _Q = text(
     SELECT DISTINCT ON (period_end, period_type) period_end, period_type, sales_cr, operating_profit_cr, ebitda_cr, pat_cr, eps_basic
     FROM fundamentals_period f JOIN symbols s ON s.id = f.symbol_id
     WHERE s.symbol = :s
-    ORDER BY period_end, period_type, CASE source WHEN 'bse' THEN 0 WHEN 'nse' THEN 1 ELSE 2 END
+    ORDER BY period_end, period_type, CASE source WHEN 'nse' THEN 0 WHEN 'yahoo' THEN 1 ELSE 2 END
     """
 )
 
