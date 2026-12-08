@@ -6,6 +6,7 @@ import csv
 import io
 import logging
 from dataclasses import dataclass
+from datetime import date, datetime
 
 import httpx
 
@@ -23,6 +24,7 @@ class NseListedSymbol:
     name: str
     series: str
     isin: str | None
+    listed_on: date | None = None
 
 
 class NseUniverseError(RuntimeError):
@@ -65,6 +67,19 @@ def _parse(text: str) -> list[NseListedSymbol]:
                 name=row.get("NAME OF COMPANY") or sym,
                 series=row.get("SERIES") or "EQ",
                 isin=row.get("ISIN NUMBER") or row.get("ISIN") or None,
+                listed_on=_day(row.get("DATE OF LISTING")),
             )
         )
     return out
+
+
+def _day(raw: str | None) -> date | None:
+    """NSE writes listing dates like 06-OCT-2008."""
+    if not raw:
+        return None
+    for fmt in ("%d-%b-%Y", "%d-%m-%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(raw.strip().title(), fmt).date()
+        except ValueError:
+            continue
+    return None

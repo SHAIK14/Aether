@@ -615,6 +615,7 @@ export const api = {
 
   marketRead: () => fetchApi<MarketRead>("/api/v1/market/read"),
   marketToday: () => fetchApi<MarketToday>("/api/v1/market/today"),
+  ipos: (days = 365) => fetchApi<IpoCatalogue>(withParams("/api/v1/ipos", { days: String(days) })),
   resultsSeason: (quarter?: string) => fetchApi<ResultsSeason>(withParams("/api/v1/results/season", { quarter })),
   resultsSeasonRows: (opts: { quarter?: string; grade?: string; industry?: string }) =>
     fetchApi<{ quarter: string; count: number; rows: SeasonRow[] }>(withParams("/api/v1/results/season/rows", opts)),
@@ -1878,3 +1879,13 @@ export type ResultsSeason = {
   industries: { industry: string; sector: string | null; n: number; counts: Record<SeasonGrade, number>; good_share: number; sales_g: number | null; pat_g: number | null; ar20: number | null }[];
   rule: string;
 };
+
+/* ---- IPO catalogue (server: ipo_service.py) ---- */
+export type IpoState = "New high" | "Basing" | "Pulled back" | "Below listing" | "No trades yet";
+export type IpoRow = {
+  symbol: string; name: string; sector: string | null; industry: string | null; listed_on: string; days_listed: number;
+  market_cap_cr: number | null; rs_rating: number | null; lockin_day: string | null; lockin_title: string | null;
+  state: IpoState; sessions: number; listing_price?: number; listing_day_pct?: number; close?: number; since_listing_pct?: number;
+  from_high_pct?: number; sessions_since_high?: number; base_breakout?: boolean; tv20_cr?: number | null; delivery_pct?: number | null; spark?: number[];
+};
+export type IpoCatalogue = { days: number; count: number; states: Record<string, number>; breakouts: number; lockins_30d: number; rows: IpoRow[]; rule: string };

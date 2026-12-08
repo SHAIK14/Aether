@@ -102,11 +102,19 @@ class UniverseSyncService:
                         isin=live_by_symbol[sym].isin,
                         series=live_by_symbol[sym].series or "EQ",
                         is_active=True,
+                        listed_on=live_by_symbol[sym].listed_on,
                     )
                     for sym in new_symbols
                 ]
                 self._session.add_all(rows)
                 added = len(rows)
+
+            # Listing dates (for the IPO catalogue): set where missing or changed.
+            await self._session.flush()
+            have = dict((await self._session.execute(select(SymbolModel.symbol, SymbolModel.listed_on))).all())
+            for sym, row in live_by_symbol.items():
+                if row.listed_on and have.get(sym) != row.listed_on:
+                    await self._session.execute(update(SymbolModel).where(SymbolModel.symbol == sym).values(listed_on=row.listed_on))
 
             deactivated = 0
             if gone:
