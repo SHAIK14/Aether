@@ -14,7 +14,7 @@ import { StockLink } from "@/components/stock/StockLink";
 import { Card, Pill, SectionHead, Spark, StackedBar, StockListCard, signed, signTone } from "@/components/ui/kit";
 import { SectionState, type LoadState } from "@/components/ui/SectionState";
 import { StockListDrawer } from "@/components/ui/StockListDrawer";
-import { api, type BurstMonitor as BurstMonitorData, type DataHealth, type EarningsEvent, type MarketToday, type Shortlist as ShortlistData, type TodayList } from "@/lib/api";
+import { api, type BurstMonitor as BurstMonitorData, type DataHealth, type EarningsEvent, type MarketToday, type ResultsSeason, type Shortlist as ShortlistData, type TodayList } from "@/lib/api";
 import { ymdLocal } from "@/lib/earnings";
 import { fmtDateShort } from "@/lib/format";
 import { useShariah } from "@/lib/shariah";
@@ -38,6 +38,7 @@ export default function TodayPage() {
   const [health, setHealth] = useState<DataHealth | null>(null);
   const [earnings, setEarnings] = useState<EarningsEvent[]>([]);
   const [drawer, setDrawer] = useState<TodayList | null>(null);
+  const [season, setSeason] = useState<ResultsSeason | null>(null);
   const shariah = useShariah();
 
   const loadToday = useCallback(() => {
@@ -67,6 +68,7 @@ export default function TodayPage() {
     void loadShortlist();
     void loadBursts();
     api.dataHealth().then(setHealth).catch(() => setHealth(null));
+    api.resultsSeason().then(setSeason).catch(() => setSeason(null));
     const d = ymdLocal(new Date());
     api
       .earningsCalendar({ from: d, to: addDays(d, 7) })
@@ -172,6 +174,7 @@ export default function TodayPage() {
           <BurstMonitor data={shownBursts} state={burstState} onRetry={() => void loadBursts()} />
         </section>
 
+        {season?.quarter && <SeasonSnapshot s={season} />}
         {earnings.length > 0 && <ResultsWeek rows={earnings} />}
       </div>
 
@@ -404,6 +407,57 @@ function ResultsWeek({ rows }: { rows: EarningsEvent[] }) {
             </div>
           ))}
         </div>
+      </Card>
+    </section>
+  );
+}
+
+const SEASON_COLOR: Record<string, string> = {
+  Blockbuster: "var(--viz-grade-blockbuster)",
+  Good: "var(--viz-grade-good)",
+  Turnaround: "var(--viz-grade-turnaround)",
+  Steady: "var(--viz-grade-steady)",
+  Mixed: "var(--viz-grade-mixed)",
+  Weak: "var(--viz-grade-weak)",
+};
+
+function SeasonSnapshot({ s }: { s: ResultsSeason }) {
+  const q = new Date(`${s.quarter}T00:00:00`).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+  const g = Object.fromEntries(s.grades.map((x) => [x.grade, x]));
+  const good = g.Good?.ar20;
+  const weak = g.Weak?.ar20;
+  return (
+    <section className="flex flex-col gap-4">
+      <SectionHead
+        title={`Results season · ${q}`}
+        hint={`${n(s.reported)} companies graded against the same quarter last year.`}
+        actions={
+          <Link href="/results" className="t-label text-accent hover:underline">
+            Open results season →
+          </Link>
+        }
+      />
+      <Card className="flex flex-col gap-4 p-6">
+        <StackedBar
+          height={28}
+          unit="companies"
+          segments={s.grades.map((x) => ({ key: x.grade, label: x.grade, value: x.count, color: SEASON_COLOR[x.grade], href: "/results", detail: <p className="t-caption max-w-60">{x.rule}</p> }))}
+        />
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-secondary">
+          {s.grades.map((x) => (
+            <span key={x.grade} className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: SEASON_COLOR[x.grade] }} aria-hidden />
+              {x.grade} <span className="num text-primary">{n(x.count)}</span>
+            </span>
+          ))}
+        </div>
+        {good != null && weak != null && (
+          <p className="t-body text-secondary">
+            Over the 20 sessions after results, Good results{" "}
+            <span className={`num font-semibold ${good >= 0 ? "text-up" : "text-down"}`}>{good >= 0 ? "beat" : "trailed"} the average stock by {Math.abs(good).toFixed(1)}%</span>; Weak ones{" "}
+            <span className={`num font-semibold ${weak >= 0 ? "text-up" : "text-down"}`}>{weak >= 0 ? "beat" : "trailed"} it by {Math.abs(weak).toFixed(1)}%</span> (medians).
+          </p>
+        )}
       </Card>
     </section>
   );

@@ -25,6 +25,7 @@ const PAGES: [string, string, string][] = [
   ["/movers", "Movers", "Biggest moves and why"],
   ["/news", "News", "Stories and catalysts"],
   ["/earnings", "Earnings", "Results calendar and reactions"],
+  ["/results", "Results season", "Grades, reactions, best industries"],
   ["/indices", "Indices", "Index members and moves"],
   ["/industries", "Industry Pulse", "Hot industries"],
   ["/groups", "Rotation Groups", "Industry ranks"],

@@ -615,6 +615,9 @@ export const api = {
 
   marketRead: () => fetchApi<MarketRead>("/api/v1/market/read"),
   marketToday: () => fetchApi<MarketToday>("/api/v1/market/today"),
+  resultsSeason: (quarter?: string) => fetchApi<ResultsSeason>(withParams("/api/v1/results/season", { quarter })),
+  resultsSeasonRows: (opts: { quarter?: string; grade?: string; industry?: string }) =>
+    fetchApi<{ quarter: string; count: number; rows: SeasonRow[] }>(withParams("/api/v1/results/season/rows", opts)),
   marketTodayList: (key: string) => fetchApi<MarketStageList & { key: string }>(`/api/v1/market/today/${key}`),
   marketStage: (stage: number, from?: number) =>
     fetchApi<MarketStageList>(withParams(`/api/v1/market/stage/${stage}`, { from: from != null ? String(from) : undefined })),
@@ -1858,4 +1861,20 @@ export type MarketToday = {
   distribution: { count: number; dates: string[]; rule: string };
   fii: { date: string; fii_net: number; dii_net: number; fii_buy: number; fii_sell: number; dii_buy: number; dii_sell: number; mtd_sessions: number; mtd_fii: number; mtd_dii: number; series: { date: string; fii: number; dii: number }[] } | null;
   lists: TodayList[];
+};
+
+/* ---- results season (server: results_season_service.py) ---- */
+export type SeasonGrade = "Blockbuster" | "Good" | "Turnaround" | "Steady" | "Mixed" | "Weak";
+export type SeasonRow = { symbol: string; name: string | null; industry: string | null; grade: SeasonGrade; sales_cr: number | null; sales_g: number | null; pat_cr: number | null; pat_g: number | null; op_g: number | null; ar1: number | null; ar20: number | null; react_day: string | null };
+export type ResultsSeason = {
+  quarter: string | null;
+  quarters: string[];
+  reported: number;
+  grades: { grade: SeasonGrade; rule: string; count: number; ar1: number | null; ar20: number | null; up20: number | null }[];
+  trend: { quarter: string; n: number; sales: number | null; op: number | null; pat: number | null }[];
+  standouts: SeasonRow[];
+  punished: SeasonRow[];
+  rewarded_weak: SeasonRow[];
+  industries: { industry: string; sector: string | null; n: number; counts: Record<SeasonGrade, number>; good_share: number; sales_g: number | null; pat_g: number | null; ar20: number | null }[];
+  rule: string;
 };

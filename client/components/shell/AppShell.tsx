@@ -51,6 +51,7 @@ const NAV: Group[] = [
     heading: "Events",
     items: [
       { href: "/earnings", label: "Earnings", icon: <Gl d="M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3" /> },
+      { href: "/results", label: "Results season", icon: <Gl d="M2.5 13.5h11M4 13.5V9M7 13.5V6M10 13.5V8M13 13.5V3.5" /> },
       { href: "/news", label: "News", icon: <Gl d="M3 3h8v10.5H4a1 1 0 0 1-1-1zM11 6h2v6.5a1 1 0 0 1-2 0M5 6h4M5 8.5h4M5 11h2.5" /> },
       { href: "/deals", label: "Deals", icon: <Gl d="M3 6h8l-2-2M13 10H5l2 2" /> },
       { href: "/flows", label: "FII / DII", icon: <Gl d="M2 11l4-4 3 2 5-6M14 3v3h-3" /> },

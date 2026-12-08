@@ -6,13 +6,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { ListActions } from "@/components/ui/ListActions";
 import { StockLink } from "@/components/stock/StockLink";
-import { signed } from "@/components/ui/kit";
+import { signed, type Tone } from "@/components/ui/kit";
 import { useShariah } from "@/lib/shariah";
 
-export type DrawerRow = { symbol: string; name: string | null; industry?: string | null; rs_rating: number | null; change_pct: number | null };
+export type DrawerRow = { symbol: string; name: string | null; industry?: string | null; rs_rating?: number | null; change_pct?: number | null };
+/** Optional custom columns (default: day move and RS). */
+export type DrawerCol<R> = { label: string; value(r: R): { text: string; tone?: Tone } };
+const TONE_CLS: Record<Tone, string> = { up: "text-up", down: "text-down", neutral: "text-secondary", accent: "text-accent", warn: "text-warning" };
 
-export function StockListDrawer({ title, note, load, onClose }: { title: string; note?: string; load: () => Promise<{ count: number; rows: DrawerRow[] }>; onClose: () => void }) {
-  const [d, setD] = useState<{ count: number; rows: DrawerRow[] } | null>(null);
+export function StockListDrawer<R extends DrawerRow = DrawerRow>({ title, note, load, onClose, columns }: { title: string; note?: string; load: () => Promise<{ count: number; rows: R[] }>; onClose: () => void; columns?: DrawerCol<R>[] }) {
+  const [d, setD] = useState<{ count: number; rows: R[] } | null>(null);
   const [err, setErr] = useState(false);
   const shariah = useShariah();
   useEffect(() => {
@@ -43,6 +46,16 @@ export function StockListDrawer({ title, note, load, onClose }: { title: string;
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4" style={{ boxShadow: "inset 0 1px 0 var(--border)" }}>
+          {columns && rows.length > 0 && (
+            <div className="t-eyebrow sticky top-0 z-[1] flex gap-3 bg-surface px-2 py-2">
+              <span className="flex-1">Company</span>
+              {columns.map((c) => (
+                <span key={c.label} className="w-16 whitespace-normal text-right">
+                  {c.label}
+                </span>
+              ))}
+            </div>
+          )}
           {err && <p className="t-body px-2 py-4 text-secondary">Could not load this list.</p>}
           {d && rows.length === 0 && <p className="t-body px-2 py-4 text-secondary">No stocks here.</p>}
           <ul>
@@ -54,8 +67,21 @@ export function StockListDrawer({ title, note, load, onClose }: { title: string;
                     {[r.name, r.industry].filter(Boolean).join(" · ")}
                   </div>
                 </div>
-                <span className={`num w-16 text-right text-[13px] font-semibold ${r.change_pct == null ? "text-muted" : r.change_pct >= 0 ? "text-up" : "text-down"}`}>{signed(r.change_pct, 2, "%")}</span>
-                <span className="num w-12 text-right text-[12px] text-muted">{r.rs_rating != null ? `RS ${r.rs_rating}` : "—"}</span>
+                {columns ? (
+                  columns.map((c) => {
+                    const v = c.value(r);
+                    return (
+                      <span key={c.label} className={`num w-16 text-right text-[13px] font-semibold ${v.tone ? TONE_CLS[v.tone] : "text-primary"}`} title={c.label}>
+                        {v.text}
+                      </span>
+                    );
+                  })
+                ) : (
+                  <>
+                    <span className={`num w-16 text-right text-[13px] font-semibold ${r.change_pct == null ? "text-muted" : r.change_pct >= 0 ? "text-up" : "text-down"}`}>{signed(r.change_pct, 2, "%")}</span>
+                    <span className="num w-12 text-right text-[12px] text-muted">{r.rs_rating != null ? `RS ${r.rs_rating}` : "—"}</span>
+                  </>
+                )}
               </li>
             ))}
           </ul>

@@ -68,6 +68,12 @@ html[data-theme="light"] {
   --viz-small: #7c3aed;
   --viz-line: #2563eb;
   --viz-grid: #eceef2;
+  --viz-grade-blockbuster: #0e7a3a;
+  --viz-grade-good: #0097a7;
+  --viz-grade-turnaround: #2563eb;
+  --viz-grade-steady: #8a909c;
+  --viz-grade-mixed: #d97706;
+  --viz-grade-weak: #c62c52;
   --header-h: 56px;
   color-scheme: light;
 }
@@ -135,6 +141,12 @@ html[data-theme="dark"] {
   --viz-small: #9887ef;
   --viz-line: #338ced;
   --viz-grid: #22262e;
+  --viz-grade-blockbuster: #3aa655;
+  --viz-grade-good: #0b9fc0;
+  --viz-grade-turnaround: #8a7dff;
+  --viz-grade-steady: #80868f;
+  --viz-grade-mixed: #d28e05;
+  --viz-grade-weak: #e24d8b;
   color-scheme: dark;
 }
 
