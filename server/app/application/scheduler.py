@@ -345,6 +345,13 @@ class DeskScheduler:
                         )
                     except Exception:
                         log.exception("scheduler indices failed")
+                    try:
+                        from app.application.services.market_read_service import MarketReadService
+
+                        await MarketReadService(session).read(target)  # build and cache the market page
+                        log.info("scheduler market read cached for %s", target)
+                    except Exception:
+                        log.exception("scheduler market read failed")
                     from app.application.services.fii_flow_service import FiiFlowService
                     from app.application.services.nse_deals_service import NseDealsService
 

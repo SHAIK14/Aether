@@ -148,18 +148,17 @@ export function StackedBar({ segments, height = 28, showCounts = true, unit = "s
   const id = useId();
   return (
     <div className="relative">
-      <div className="flex w-full overflow-hidden rounded-lg" style={{ height }} onMouseLeave={() => setHover(null)}>
+      <div className="flex w-full gap-[2px] overflow-hidden rounded-lg" style={{ height }} onMouseLeave={() => setHover(null)}>
         {segments.map((s) => {
           const pct = (Math.max(0, s.value) / total) * 100;
           if (pct <= 0) return null;
           const dim = hover != null && hover !== s.key;
           const body = (
-            <span className="num truncate px-2 text-[12px] font-semibold text-white" aria-hidden>
-              {showCounts && pct > 14 ? `${s.value.toLocaleString("en-IN")} ${unit}` : ""}
+            <span className="num whitespace-nowrap px-2 text-[12px] font-semibold text-white" aria-hidden>
+              {showCounts && pct > 9 ? s.value.toLocaleString("en-IN") : ""}
             </span>
           );
           const common = {
-            key: s.key,
             style: { width: `${pct}%`, background: s.color, opacity: dim ? 0.45 : 1 },
             className: "flex h-full min-w-[3px] items-center justify-center transition-opacity duration-150 focus-visible:relative focus-visible:z-10",
             onMouseEnter: () => setHover(s.key),
@@ -169,11 +168,11 @@ export function StackedBar({ segments, height = 28, showCounts = true, unit = "s
             "aria-describedby": hover === s.key ? `${id}-tip` : undefined,
           };
           return s.href ? (
-            <Link href={s.href} {...common}>
+            <Link key={s.key} href={s.href} {...common}>
               {body}
             </Link>
           ) : (
-            <button type="button" onClick={s.onClick} {...common} tabIndex={0}>
+            <button key={s.key} type="button" onClick={s.onClick} {...common} tabIndex={0}>
               {body}
             </button>
           );

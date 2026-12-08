@@ -37,7 +37,7 @@ const NAV: Group[] = [
   {
     heading: "Market",
     items: [
-      { href: "/breadth", label: "Breadth", icon: <Gl d="M2 10.5 5 7l3 2.5L14 3.5M2 13.5h12" /> },
+      { href: "/market", label: "Market", icon: <Gl d="M2 10.5 5 7l3 2.5L14 3.5M2 13.5h12" />, match: ["/market", "/breadth"] },
       { href: "/indices", label: "Indices", icon: <Gl d="M2 12l3.5-4 3 2.5L14 4" /> },
       { href: "/movers", label: "Movers", icon: <Gl d="M8 13.5V2.5M4 6.5 8 2.5l4 4" /> },
       { href: "/analytics", label: "Sectors", icon: <Gl d="M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z" /> },

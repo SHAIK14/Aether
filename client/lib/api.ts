@@ -612,6 +612,10 @@ export const api = {
       withParams(`/api/v1/stocks/${encodeURIComponent(symbol)}/timeline`, { days: String(days) })
     ),
   shortlist: () => fetchApi<Shortlist>("/api/v1/analytics/shortlist"),
+
+  marketRead: () => fetchApi<MarketRead>("/api/v1/market/read"),
+  marketStage: (stage: number, from?: number) =>
+    fetchApi<MarketStageList>(withParams(`/api/v1/market/stage/${stage}`, { from: from != null ? String(from) : undefined })),
   dataHealth: () => fetchApi<DataHealth>("/api/v1/meta/data-health"),
   burstMonitor: (opts?: { sessions?: number; minMcapCr?: number; limit?: number }) =>
     fetchApi<BurstMonitor>(
@@ -1813,3 +1817,29 @@ export type SetupMatch = {
   verdict: string | null;
   tone: "good" | "bad" | "neutral";
 };
+
+/* ---- market page (server: market_read_service.py) ---- */
+export type MarketReadItem = { key: string; title: string; word: string; tone: "up" | "down" | "neutral"; text: string };
+export type MarketSeriesKey =
+  | "part20" | "part50" | "part200" | "nh_1m" | "nl_1m" | "nhnl_1m" | "nh_52w" | "nl_52w" | "nhnl_52w"
+  | "adv" | "dec" | "ad20" | "ad40" | "ad_line" | "up4" | "dn4" | "r5" | "r10" | "bo_held" | "bo_failed" | "bo_net";
+export type MarketRead = {
+  asof: string;
+  dates: string[];
+  universe_n: number;
+  series: Record<MarketSeriesKey, (number | null)[]>;
+  size: { large: (number | null)[]; mid: (number | null)[]; small: (number | null)[]; nifty500: (number | null)[]; ret_3m?: Record<string, number> };
+  stages: {
+    total: number;
+    names: Record<string, string>;
+    now: Record<string, number>;
+    change: Record<"1d" | "1w" | "1m", Record<string, number>>;
+    history: Record<string, number[]>;
+    history_dates: string[];
+    flow: { from: number; to: number; count: number }[];
+    rule: string;
+  };
+  read: MarketReadItem[];
+};
+export type MarketStageRow = { symbol: string; name: string | null; industry: string | null; rs_rating: number | null; close: number | null; change_pct: number | null };
+export type MarketStageList = { asof: string; stage: number; from: number | null; count: number; rows: MarketStageRow[] };
