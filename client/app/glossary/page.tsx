@@ -29,35 +29,37 @@ export default function GlossaryPage() {
       : DATA;
   }, [q]);
   return (
-    <AppShell dense>
-      <div className="mx-auto grid max-w-4xl gap-3 py-3">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h1 className="text-base font-semibold text-primary">Glossary</h1>
-          <span className="text-xs text-muted">
-            {DATA.length} data points: what each one means and how it is
-            computed
-          </span>
-          <span className="flex-1" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search"
-            className="h-8 w-56 rounded-md border border-border bg-transparent px-2 text-[13px]"
-          />
-        </div>
+    <AppShell>
+      <div className="mx-auto flex max-w-4xl flex-col gap-8">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="t-title text-primary">Glossary</h1>
+            <p className="t-caption mt-1">
+              {DATA.length} data points: what each one means and how it is computed.
+            </p>
+          </div>
+          <label className="relative">
+            <span className="sr-only">Search the glossary</span>
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search terms"
+              className="h-9 w-64 rounded-lg bg-surface px-3 text-[14px] text-primary shadow-[var(--shadow-border)] outline-none placeholder:text-muted"
+            />
+          </label>
+        </header>
+        {rows.length === 0 && <p className="t-body text-secondary">No term matches “{q}”.</p>}
         {DATA_GROUPS.map((g) => {
           const list = rows.filter((d) => d.group === g);
           if (!list.length) return null;
           return (
-            <section key={g} className="ui-surface px-3 py-2.5">
-              <h2 className="mb-1 text-[12px] font-semibold text-primary">
-                {g}
-              </h2>
-              <dl className="grid gap-x-6 gap-y-2 text-[13px] md:grid-cols-[200px_1fr]">
+            <section key={g} className="flex flex-col gap-3">
+              <h2 className="t-eyebrow">{g}</h2>
+              <dl className="kit-card divide-y divide-[var(--border)] px-5">
                 {list.map((d) => (
-                  <div key={d.key} className="contents" id={d.key}>
-                    <dt className="font-medium text-primary">{d.label}</dt>
-                    <dd className="text-secondary">{d.def}</dd>
+                  <div key={d.key} id={d.key} className="grid gap-1 py-3 md:grid-cols-[220px_1fr] md:gap-6">
+                    <dt className="t-label text-primary">{d.label}</dt>
+                    <dd className="t-body max-w-[65ch] text-secondary">{d.def}</dd>
                   </div>
                 ))}
               </dl>
