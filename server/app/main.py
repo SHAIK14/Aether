@@ -16,6 +16,7 @@ from app.api.v1.datapanel_routes import router as datapanel_router
 from app.api.v1.market_routes import router as market_router
 from app.api.v1.results_routes import router as results_router
 from app.api.v1.ipo_routes import router as ipo_router
+from app.api.v1.concall_routes import router as concall_router
 from app.api.v1.router import router as v1_router
 from app.core.config import settings
 from app.core.logging import configure_logging
@@ -143,4 +144,5 @@ app.include_router(datapanel_router)
 app.include_router(market_router)
 app.include_router(results_router)
 app.include_router(ipo_router)
+app.include_router(concall_router)
 app.mount("/mcp", McpAuthMiddleware(mcp_app))

@@ -347,3 +347,140 @@ function Timeline({ items, onGo, future }: { items: Item[]; onGo: (t: number) =>
 function EventRow({ e, onGo }: { e: NewsEv; onGo: (t: number) => void }) {
   return <Timeline items={[fromNews(e, e.line.split(" · ")[0])]} onGo={onGo} />;
 }
+
+/* ---------------------------------------------------------------- Concall */
+
+type Call = { date: string; url: string | null; order_book_cr: number | null; order_book_years: number | null; highlights: { topic: string; label: string; text: string }[] };
+type Promise_ = { metric: string; unit: string; low: number; high: number; period: string; said_on: string; sentence: string; status: string; actual: number | null; note: string | null };
+
+const METRIC: Record<string, string> = {
+  revenue_growth: "Revenue growth",
+  pat_growth: "Profit growth",
+  ebitda_margin: "EBITDA margin",
+  order_inflow: "Order inflow",
+  capex: "Capex",
+  revenue: "Revenue",
+};
+const STATUS: Record<string, { label: string; cls: string; hint: string }> = {
+  raised: { label: "Raised", cls: "bg-up-soft text-up", hint: "Management raised this target on a later call." },
+  cut: { label: "Cut", cls: "bg-down-soft text-down", hint: "Management cut this target on a later call." },
+  on_track: { label: "On track", cls: "bg-up-soft text-up", hint: "Results so far are at or ahead of the pace needed." },
+  behind: { label: "Behind", cls: "bg-down-soft text-down", hint: "Results so far are behind the pace needed." },
+  met: { label: "Met", cls: "bg-up-soft text-up", hint: "The period is over and the target was met." },
+  beat: { label: "Beat", cls: "bg-up-soft text-up", hint: "The period is over and the target was beaten." },
+  missed: { label: "Missed", cls: "bg-down-soft text-down", hint: "The period is over and the target was missed." },
+  open: { label: "Open", cls: "bg-hover text-secondary", hint: "Not checkable yet: the period's results are not in." },
+  unverifiable: { label: "Can't check", cls: "bg-hover text-muted", hint: "We don't have the numbers to check this one." },
+};
+
+function target(p: Promise_): string {
+  const v = (x: number) => (p.unit === "%" ? `${x % 1 ? x.toFixed(1) : x}%` : `₹${x.toLocaleString("en-IN")} Cr`);
+  return p.low === p.high ? v(p.low) : `${v(p.low)}–${v(p.high)}`;
+}
+
+export function ConcallTab({ ctx }: { ctx: WorkspaceTabContext }) {
+  const symbol = ctx.activeSymbol;
+  const [d, setD] = useState<{ calls: Call[]; promises: Promise_[] } | null>(null);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (!symbol) return setD(null);
+    let live = true;
+    setLoading(true);
+    fetch(`/api/v1/stocks/${encodeURIComponent(symbol)}/concalls`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((x) => live && (setD(x), setLoading(false)))
+      .catch(() => live && (setD(null), setLoading(false)));
+    return () => {
+      live = false;
+    };
+  }, [symbol]);
+
+  // One line per distinct target: the newest statement of it.
+  const promises = useMemo(() => {
+    const seen = new Set<string>();
+    return (d?.promises ?? []).filter((p) => {
+      const k = `${p.metric}|${p.low}|${p.high}|${p.period}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [d]);
+
+  if (!symbol || !d) return <Empty loading={loading} symbol={symbol} />;
+  const [latest, prev] = d.calls;
+  if (!latest && !promises.length) return <p className="px-4 py-6 text-[13px] text-muted">No concall transcript read for this stock yet.</p>;
+
+  const topics = latest ? [...new Set(latest.highlights.map((h) => h.label))] : [];
+  return (
+    <div className="flex flex-col gap-6 px-4 py-4">
+      {promises.length > 0 && (
+        <Block title="Guidance tracker" hint="Targets management gave on calls, checked against the results since.">
+          <ul className="flex flex-col gap-2.5">
+            {promises.map((p) => {
+              const st = STATUS[p.status] ?? STATUS.open;
+              return (
+                <li key={`${p.metric}${p.low}${p.high}${p.period}`} className="rounded-lg bg-hover px-3 py-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="t-label text-primary">
+                        {METRIC[p.metric] ?? p.metric} <span className="num">{target(p)}</span> · {p.period}
+                      </div>
+                      {p.note && <div className="t-caption">{p.note}</div>}
+                    </div>
+                    <span title={st.hint} className={`inline-flex h-6 shrink-0 items-center rounded-md px-2 text-[12px] font-semibold ${st.cls}`}>
+                      {st.label}
+                    </span>
+                  </div>
+                  <button type="button" onClick={() => ctx.goTo(toTime(p.said_on))} className="t-caption mt-1.5 block text-left hover:text-primary" title="Show the day it was said on the chart">
+                    “{p.sentence.length > 220 ? `${p.sentence.slice(0, 220)}…` : p.sentence}” · said {fmtDay(p.said_on)}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Block>
+      )}
+
+      {latest && (
+        <Block title={`Latest call · ${fmtDay(latest.date)}`} hint={prev ? `Under each quote: the same topic on the call before (${fmtDay(prev.date)}).` : undefined}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {latest.url && (
+              <a href={latest.url} target="_blank" rel="noreferrer" className="t-label text-accent hover:underline">
+                Transcript ↗
+              </a>
+            )}
+            <button type="button" onClick={() => ctx.goTo(toTime(latest.date))} className="t-label text-secondary hover:text-primary">
+              Show on chart
+            </button>
+            {latest.order_book_cr != null && (
+              <span className="t-caption num">
+                Order book ₹{latest.order_book_cr.toLocaleString("en-IN")} Cr{latest.order_book_years != null ? ` · ${latest.order_book_years} years of sales` : ""}
+                {prev?.order_book_cr != null ? ` (was ₹${prev.order_book_cr.toLocaleString("en-IN")} Cr)` : ""}
+              </span>
+            )}
+          </div>
+          {topics.map((label) => {
+            const now = latest.highlights.filter((h) => h.label === label);
+            const then = prev?.highlights.filter((h) => h.label === label) ?? [];
+            return (
+              <div key={label} className="flex flex-col gap-1.5">
+                <div className="t-label text-primary">{label}</div>
+                {now.map((h, i) => (
+                  <p key={i} className="t-body border-l-2 border-[var(--viz-line)] pl-3 text-secondary">
+                    {h.text}
+                  </p>
+                ))}
+                {then.slice(0, 1).map((h, i) => (
+                  <p key={`p${i}`} className="t-caption border-l-2 border-border pl-3">
+                    <span className="font-semibold">Last call: </span>
+                    {h.text}
+                  </p>
+                ))}
+              </div>
+            );
+          })}
+        </Block>
+      )}
+    </div>
+  );
+}
