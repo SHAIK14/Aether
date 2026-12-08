@@ -426,7 +426,7 @@
 
 /* ---- right: stock drawer ---- */
 .drawer2 { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.drawerTabs { display: flex; gap: 18px; padding: 0 14px; overflow-x: auto; box-shadow: inset 0 -1px 0 var(--ce-border); scrollbar-width: none; }
+.drawerTabs { display: flex; gap: 16px; padding: 0 24px 0 14px; overflow-x: auto; box-shadow: inset 0 -1px 0 var(--ce-border); scrollbar-width: none; mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
 .drawerTabs::-webkit-scrollbar { display: none; }
 .drawerTab { position: relative; flex: none; height: 40px; padding: 0; border: 0; background: none; color: var(--ce-muted); font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; white-space: nowrap; transition: color 150ms ease-out; }
 .drawerTab:hover { color: var(--ce-text-strong); }

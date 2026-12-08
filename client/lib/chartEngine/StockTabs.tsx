@@ -484,3 +484,103 @@ export function ConcallTab({ ctx }: { ctx: WorkspaceTabContext }) {
     </div>
   );
 }
+
+/* ---------------------------------------------------------------- Results */
+
+type RQ = { quarter: string; grade: string | null; rule: string | null; sales_g: number | null; pat_g: number | null; date: string | null; ar1: number | null; ar5: number | null; ar20: number | null };
+const GRADE_COLOR: Record<string, string> = {
+  Blockbuster: "var(--viz-grade-blockbuster)",
+  Good: "var(--viz-grade-good)",
+  Turnaround: "var(--viz-grade-turnaround)",
+  Steady: "var(--viz-grade-steady)",
+  Mixed: "var(--viz-grade-mixed)",
+  Weak: "var(--viz-grade-weak)",
+};
+const sg = (v: number | null, d = 1) => (v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(d)}%`);
+const tone = (v: number | null) => (v == null ? "text-muted" : v > 0 ? "text-up" : v < 0 ? "text-down" : "text-secondary");
+
+export function ResultsTab({ ctx }: { ctx: WorkspaceTabContext }) {
+  const symbol = ctx.activeSymbol;
+  const [d, setD] = useState<{ quarters: RQ[]; habit: { good_n: number; good_avg: number | null; bad_n: number; bad_avg: number | null } } | null>(null);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (!symbol) return setD(null);
+    let live = true;
+    setLoading(true);
+    fetch(`/api/v1/results/stock/${encodeURIComponent(symbol)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((x) => live && (setD(x), setLoading(false)))
+      .catch(() => live && (setD(null), setLoading(false)));
+    return () => {
+      live = false;
+    };
+  }, [symbol]);
+  if (!symbol || !d) return <Empty loading={loading} symbol={symbol} />;
+  if (!d.quarters.length) return <p className="px-4 py-6 text-[13px] text-muted">No quarterly results on file for this stock.</p>;
+  const h = d.habit;
+  const qLabel = (q: string) => new Date(`${q}T00:00:00`).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
+  return (
+    <div className="flex flex-col gap-6 px-4 py-4">
+      {(h.good_n > 0 || h.bad_n > 0) && (
+        <Block title="How it reacts to results" hint="Its own record: the move against the average stock 20 sessions after each results day.">
+          <ul className="flex flex-col gap-1.5">
+            {h.good_n > 0 && (
+              <li className="t-body text-secondary">
+                After good results (Blockbuster, Good, Turnaround):{" "}
+                <span className={`num font-semibold ${tone(h.good_avg)}`}>{sg(h.good_avg)}</span> on average ({h.good_n} {h.good_n === 1 ? "time" : "times"}).
+              </li>
+            )}
+            {h.bad_n > 0 && (
+              <li className="t-body text-secondary">
+                After weak results (Weak, Mixed): <span className={`num font-semibold ${tone(h.bad_avg)}`}>{sg(h.bad_avg)}</span> on average ({h.bad_n} {h.bad_n === 1 ? "time" : "times"}).
+              </li>
+            )}
+          </ul>
+        </Block>
+      )}
+      <Block title="Every quarter" hint="Graded against the same quarter a year earlier. Click a row to see the results day on the chart.">
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="t-eyebrow text-left">
+              <th className="pb-2 font-[650]">Quarter</th>
+              <th className="pb-2 font-[650]">Grade</th>
+              <th className="pb-2 text-right font-[650]">Sales</th>
+              <th className="pb-2 text-right font-[650]">Profit</th>
+              <th className="pb-2 text-right font-[650]" title="Day 1 vs the average stock">D1</th>
+              <th className="pb-2 text-right font-[650]" title="20 sessions vs the average stock">20D</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.quarters.map((q) => (
+              <tr
+                key={q.quarter}
+                className={q.date ? "cursor-pointer hover:bg-hover" : undefined}
+                onClick={() => q.date && ctx.goTo(toTime(q.date))}
+                title={q.date ? `Results on ${fmtDay(q.date)}: show on the chart` : undefined}
+              >
+                <td className="py-1.5 text-primary">{qLabel(q.quarter)}</td>
+                <td className="py-1.5">
+                  {q.grade ? (
+                    <span className="flex items-center gap-1.5 text-secondary" title={q.rule ?? undefined}>
+                      <span className="h-2 w-2 rounded-sm" style={{ background: GRADE_COLOR[q.grade] }} aria-hidden />
+                      {q.grade}
+                    </span>
+                  ) : (
+                    <span className="text-muted" title="No year-ago quarter on file to compare with">—</span>
+                  )}
+                </td>
+                <td className={`num py-1.5 text-right ${tone(q.sales_g)}`}>{sg(q.sales_g, 0)}</td>
+                <td className={`num py-1.5 text-right ${tone(q.pat_g)}`}>{sg(q.pat_g, 0)}</td>
+                <td className={`num py-1.5 text-right ${tone(q.ar1)}`}>{sg(q.ar1)}</td>
+                <td className={`num py-1.5 text-right font-semibold ${tone(q.ar20)}`}>{sg(q.ar20)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Block>
+      <Link href="/results" className="t-label text-accent hover:underline">
+        The whole results season →
+      </Link>
+    </div>
+  );
+}

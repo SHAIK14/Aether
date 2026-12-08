@@ -11,7 +11,7 @@ import { DepthPanel } from "@/lib/chartEngine/DepthPanel";
 import { LiveHeatPanel } from "@/lib/chartEngine/LiveHeatPanel";
 import { OptionsPanel } from "@/lib/chartEngine/OptionsPanel";
 import { NewsTab } from "@/lib/newsEngine/NewsTab";
-import { ConcallTab, StoryTab, TriggersTab } from "@/lib/chartEngine/StockTabs";
+import { ConcallTab, ResultsTab, StoryTab, TriggersTab } from "@/lib/chartEngine/StockTabs";
 import { aetherListSources } from "@/lib/chartEngine/listSources";
 import { api } from "@/lib/api";
 import { StatsTable } from "@/lib/chartEngine/StatsTable";
@@ -65,6 +65,7 @@ export default function ChartPage() {
         stockTabs={[
           { id: "story", label: "Story", content: (ctx) => <StoryTab ctx={ctx} /> },
           { id: "triggers", label: "Triggers", content: (ctx) => <TriggersTab ctx={ctx} /> },
+          { id: "results", label: "Results", content: (ctx) => <ResultsTab ctx={ctx} /> },
           { id: "concall", label: "Concall", content: (ctx) => <ConcallTab ctx={ctx} /> },
           { id: "news", label: "News", content: (ctx) => <NewsTab ctx={ctx} /> },
         ]}
