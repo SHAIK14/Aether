@@ -12,6 +12,7 @@ import { LiveHeatPanel } from "@/lib/chartEngine/LiveHeatPanel";
 import { OptionsPanel } from "@/lib/chartEngine/OptionsPanel";
 import { NewsTab } from "@/lib/newsEngine/NewsTab";
 import { ConcallTab, StoryTab, TriggersTab } from "@/lib/chartEngine/StockTabs";
+import { aetherListSources } from "@/lib/chartEngine/listSources";
 import { api } from "@/lib/api";
 import { StatsTable } from "@/lib/chartEngine/StatsTable";
 import { createAetherNotesFeed } from "@/lib/newsEngine/aetherNewsFeed";
@@ -33,6 +34,7 @@ export default function ChartPage() {
   const { isAdmin } = useAdminSession();
   const marketFeed = useMemo(() => createAetherMarketFeed(), []);
   const notesFeed = useMemo(() => createAetherNotesFeed(), []);
+  const listSources = useMemo(() => aetherListSources(), []);
 
   // URL and the handed-over list are browser state: read them after mount.
   useEffect(() => {
@@ -66,6 +68,7 @@ export default function ChartPage() {
           { id: "concall", label: "Concall", content: (ctx) => <ConcallTab ctx={ctx} /> },
           { id: "news", label: "News", content: (ctx) => <NewsTab ctx={ctx} /> },
         ]}
+        listSources={listSources}
         addSources={[
           {
             label: "Today's shortlist",

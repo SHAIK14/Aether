@@ -78,6 +78,7 @@ import { PaneBoundary } from "./PaneBoundary";
 import { WatchlistPanel } from "./WatchlistPanel";
 import { AddSymbolsDialog, type AddSource } from "./AddSymbolsDialog";
 import { StockDrawer, type DrawerTab } from "./StockDrawer";
+import { ListSources, type ListSourceGroup } from "./ListSources";
 import s from "./workspace.module.css";
 
 export interface WorkspaceProps {
@@ -120,6 +121,9 @@ export interface WorkspaceProps {
   stockTabs?: { id: string; label: string; content(ctx: WorkspaceTabContext): ReactNode }[];
   /** Quick sources in the "Add symbols" dialog (e.g. today's shortlist, an index). */
   addSources?: AddSource[];
+  /** Tabs over the list column after Watchlists (hotlists, scans, indices, groups…).
+   * Picking one shows its symbols in the list, ready to flip through. */
+  listSources?: ListSourceGroup[];
   className?: string;
   style?: CSSProperties;
 }
@@ -235,6 +239,8 @@ export function Workspace(props: WorkspaceProps) {
       return !v;
     });
   const [adding, setAdding] = useState(false);
+  const [srcTab, setSrcTab] = useState("watchlists");
+  const [srcPicked, setSrcPicked] = useState<string | null>(null);
   const [layoutName, setLayoutName] = useState("");
   const [customInterval, setCustomInterval] = useState("");
   const [scripts, setScripts] = useState<SavedScript[]>([]);
@@ -1827,6 +1833,22 @@ export function Workspace(props: WorkspaceProps) {
       <div className={s.listWrap}>
         {listOpen && (
           <div className={s.listCol}>
+            {props.listSources && props.listSources.length > 0 && (
+              <ListSources
+                groups={props.listSources}
+                tab={srcTab}
+                picked={srcPicked}
+                onTab={(id) => {
+                  setSrcTab(id);
+                  if (id === "watchlists" && layout.listId === TEMP_LIST_ID && lists[0]) patchLayout({ listId: lists[0].id });
+                }}
+                onPick={(name, symbols, itemId) => {
+                  setSrcPicked(itemId);
+                  setShownList({ name, symbols });
+                  patchLayout({ listId: TEMP_LIST_ID });
+                }}
+              />
+            )}
             <WatchlistPanel
                     lists={lists}
                     tempList={tempList}

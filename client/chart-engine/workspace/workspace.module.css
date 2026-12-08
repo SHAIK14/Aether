@@ -433,3 +433,17 @@
 .drawerTabOn { color: var(--ce-text-strong); }
 .drawerTabOn::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; border-radius: 2px; background: var(--ce-accent); }
 .drawerBody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+
+/* ---- list sources (tabs over the list column) ---- */
+.srcWrap { flex: none !important; display: flex; flex-direction: column; min-height: 0; max-height: 45%; }
+.srcTabs { display: flex; gap: 11px; padding: 0 10px; overflow-x: auto; box-shadow: inset 0 -1px 0 var(--ce-border); scrollbar-width: none; }
+.srcTabs::-webkit-scrollbar { display: none; }
+.srcTab { position: relative; flex: none; height: 36px; padding: 0; border: 0; background: none; color: var(--ce-muted); font: inherit; font-size: 12px; font-weight: 550; cursor: pointer; white-space: nowrap; transition: color 150ms ease-out; }
+.srcTab:hover, .srcTabOn { color: var(--ce-text-strong); }
+.srcTabOn::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; border-radius: 2px; background: var(--ce-accent); }
+.srcList { overflow-y: auto; padding: 4px; box-shadow: inset 0 -1px 0 var(--ce-border); }
+.srcItem { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--ce-text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.srcItem:hover { background: var(--ce-hover); color: var(--ce-text-strong); }
+.srcItemOn { background: var(--ce-selected); color: var(--ce-text-strong); }
+.srcName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srcCount { flex: none; color: var(--ce-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
