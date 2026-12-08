@@ -154,6 +154,7 @@ export const createLightweightCore: RenderCoreFactory = (container, initialTheme
 
   // Price-scale drags and autoscale changes have no event; watch a cheap signature per frame.
   let raf = 0;
+  let removed = false;
   let lastSig = "";
   const priceSeriesRef: { current: ISeriesApi<SeriesType> | null } = { current: null };
   const watch = () => {
@@ -315,6 +316,7 @@ export const createLightweightCore: RenderCoreFactory = (container, initialTheme
     },
 
     pricePlotRect() {
+      if (removed) return { left: 0, top: 0, width: 0, height: 0 };
       const axis = chart.priceScale("right").width();
       return { left: 0, top: 0, width: Math.max(0, container.clientWidth - axis), height: chart.panes()[0]?.getHeight() ?? container.clientHeight };
     },
@@ -346,6 +348,7 @@ export const createLightweightCore: RenderCoreFactory = (container, initialTheme
     },
 
     destroy() {
+      removed = true;
       cancelAnimationFrame(raf);
       viewListeners.clear();
       themed.clear();

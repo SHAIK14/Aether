@@ -862,6 +862,7 @@ export class ChartEngine {
   destroy(): void {
     if (this.liveFrame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.liveFrame);
     this.loadSeq++;
+    this.insightSeq++; // late insight / event loads must not touch a removed chart
     this.stopLive();
     this.offCrosshair();
     this.offClick();

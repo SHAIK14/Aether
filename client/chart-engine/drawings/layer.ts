@@ -210,15 +210,21 @@ export class DrawingLayer {
   }
 
   requestRender(): void {
-    if (this.frame) return;
+    // After destroy() the chart is gone: a late caller (data load, resize, a peer pane's
+    // drawing sync) must not schedule a frame that touches it.
+    if (this.frame || this.destroyed) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.render();
     });
   }
 
+  private destroyed = false;
+
   destroy(): void {
+    this.destroyed = true;
     cancelAnimationFrame(this.frame);
+    this.frame = 0;
     this.offView();
     this.container.removeEventListener("pointerdown", this.onDown, true);
     this.container.removeEventListener("pointermove", this.onMove, true);
@@ -509,6 +515,7 @@ export class DrawingLayer {
   // ---- painting ---------------------------------------------------------
 
   private render() {
+    if (this.destroyed) return;
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     const dpr = window.devicePixelRatio || 1;
