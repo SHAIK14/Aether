@@ -301,6 +301,7 @@ export default function ScanPage() {
 
   const dirty = fp(name, groups) !== snap;
 
+  const [find, setFind] = useState("");
   const view = useMemo(() => {
     const mul = sort.dir === "asc" ? 1 : -1;
     const num = (v: string | number | null | undefined) => {
@@ -394,7 +395,9 @@ export default function ScanPage() {
           return r.rs_rating;
       }
     };
-    return [...rows].sort((a, b) => {
+    const t = find.trim().toUpperCase();
+    const base = t ? rows.filter((r) => r.symbol.includes(t) || (r.name ?? "").toUpperCase().includes(t)) : rows;
+    return [...base].sort((a, b) => {
       const av = pick(a);
       const bv = pick(b);
       if (av == null && bv == null) return a.symbol.localeCompare(b.symbol);
@@ -406,7 +409,7 @@ export default function ScanPage() {
       if (av === bv) return a.symbol.localeCompare(b.symbol);
       return mul * (av < bv ? -1 : 1);
     });
-  }, [rows, sort, shariah.settings.standard]);
+  }, [rows, sort, shariah.settings.standard, find]);
 
   const clickSort = (key: string) => {
     setSort((s) => (s.key === key ? { key, dir: s.dir === "desc" ? "asc" : "desc" } : { key, dir: "desc" }));
@@ -459,7 +462,7 @@ export default function ScanPage() {
       if (colw[key] != null) return colw[key];
       if (key === "symbol") return 176;
       const c = COL_BY_KEY[key];
-      return c?.w ?? (c?.num ? 82 : 128);
+      return c?.w ?? (c?.num ? 92 : 128);
     },
     [colw],
   );
@@ -584,6 +587,18 @@ export default function ScanPage() {
             <span className="font-semibold tabular-nums text-primary">{loading ? "…" : hits.toLocaleString("en-IN")}</span>
             <span className="text-muted"> / {universe ? universe.toLocaleString("en-IN") : "—"}</span>
           </span>
+          <label className="shrink-0">
+            <span className="sr-only">Find a symbol or name in the results</span>
+            <input
+              value={find}
+              onChange={(e) => {
+                setFind(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Find in results"
+              className="h-8 w-40 rounded-lg bg-hover px-3 text-[13px] text-primary outline-none placeholder:text-muted focus:shadow-[0_0_0_2px_var(--active-mark)]"
+            />
+          </label>
           {newBack > 0 && (
             <span
               className="ui-badge shrink-0 font-data motion-safe:animate-[fadeIn_140ms_ease-out]"
@@ -873,11 +888,18 @@ export default function ScanPage() {
                                   checked={selected.has(r.symbol)}
                                   onChange={() => toggleRow(r.symbol)}
                                 />
-                                <StockLink symbol={r.symbol} />
+                                <span className="min-w-0">
+                                  <StockLink symbol={r.symbol} className="text-[13px] font-semibold text-primary hover:underline" />
+                                  {r.name && (
+                                    <span className="block truncate text-[12px] font-normal text-muted" title={r.name}>
+                                      {r.name}
+                                    </span>
+                                  )}
+                                </span>
                               </span>
                             </td>
                             {dataCols.map((c) => (
-                              <td key={c.key} className={`${c.num ? "num " : ""}font-data`}>
+                              <td key={c.key} className={`${c.num ? "num " : ""}tabular-nums`}>
                                 {c.cell(r)}
                               </td>
                             ))}
