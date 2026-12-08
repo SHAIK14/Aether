@@ -6,14 +6,13 @@
  * Every count opens its stocks; every list opens in the chart. */
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { HoverSync, LineChart } from "@/components/charts/LineChart";
 import { Card, KeyValues, Pill, Segmented, StackedBar, signed, signTone, type Tone } from "@/components/ui/kit";
-import { ListActions } from "@/components/ui/ListActions";
-import { StockLink } from "@/components/stock/StockLink";
+import { StockListDrawer } from "@/components/ui/StockListDrawer";
 import { SectionState } from "@/components/ui/SectionState";
-import { api, type MarketRead, type MarketSeriesKey, type MarketStageList } from "@/lib/api";
+import { api, type MarketRead, type MarketSeriesKey } from "@/lib/api";
 
 type Range = "3m" | "6m" | "1y";
 const RANGE_N: Record<Range, number> = { "3m": 63, "6m": 126, "1y": 260 };
@@ -387,49 +386,5 @@ function Internals({ data, range }: { data: MarketRead; range: Range }) {
 /* ------------------------------------------------------------ stage list */
 
 function StageListDialog({ stage, from, title, onClose }: { stage: number; from?: number; title: string; onClose: () => void }) {
-  const [d, setD] = useState<MarketStageList | null>(null);
-  const [err, setErr] = useState(false);
-  useEffect(() => {
-    api.marketStage(stage, from).then(setD).catch(() => setErr(true));
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [stage, from, onClose]);
-  const items = useMemo(() => (d?.rows ?? []).map((r) => ({ symbol: r.symbol, line: [r.industry, r.rs_rating != null ? `RS ${r.rs_rating}` : null].filter(Boolean).join(" · ") })), [d]);
-  return (
-    <div className="fixed inset-0 z-[70] flex justify-end bg-[var(--overlay)]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside role="dialog" aria-modal="true" aria-labelledby="stage-list-title" className="flex h-full w-[min(520px,100vw)] flex-col bg-surface shadow-[var(--shadow-popover)]">
-        <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-5">
-          <div>
-            <h2 id="stage-list-title" className="t-heading text-primary">
-              {title}
-            </h2>
-            <p className="t-caption mt-0.5">{d ? `${d.count.toLocaleString("en-IN")} stocks · strongest RS first` : "Loading…"}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            {items.length > 0 && <ListActions name={title} items={items} />}
-            <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-primary">
-              ✕
-            </button>
-          </div>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4" style={{ boxShadow: "inset 0 1px 0 var(--border)" }}>
-          {err && <p className="t-body px-2 py-4 text-secondary">Could not load this list.</p>}
-          {d && d.rows.length === 0 && <p className="t-body px-2 py-4 text-secondary">No stocks here.</p>}
-          <ul>
-            {d?.rows.map((r) => (
-              <li key={r.symbol} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-hover">
-                <div className="min-w-0 flex-1">
-                  <StockLink symbol={r.symbol} className="text-[13px] font-semibold text-primary hover:underline" />
-                  <div className="truncate text-[12px] text-muted">{[r.name, r.industry].filter(Boolean).join(" · ")}</div>
-                </div>
-                <span className={`num w-16 text-right text-[13px] font-semibold ${r.change_pct == null ? "text-muted" : r.change_pct >= 0 ? "text-up" : "text-down"}`}>{signed(r.change_pct, 2, "%")}</span>
-                <span className="num w-12 text-right text-[12px] text-muted">{r.rs_rating != null ? `RS ${r.rs_rating}` : "—"}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </aside>
-    </div>
-  );
+  return <StockListDrawer title={title} note="strongest RS first" load={() => api.marketStage(stage, from)} onClose={onClose} />;
 }

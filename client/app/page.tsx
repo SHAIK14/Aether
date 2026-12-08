@@ -1,501 +1,410 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { heatBg } from "@/lib/heat";
+/** Today: the session on one screen, top to bottom in the order a trader asks.
+ * What happened (brief, indices, breadth, flows) → what to look at (today's action lists,
+ * the tested shortlist, where 4% movers cluster) → what is coming (results this week).
+ * Every list opens its stocks and every stock opens in the chart. */
+
 import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BurstMonitor } from "@/components/market/BurstMonitor";
 import { Shortlist } from "@/components/market/Shortlist";
-import { InternalsStrip } from "@/components/market/InternalsStrip";
-import { FlowArea, MoveBar, RotationScatter, TickNum } from "@/components/market/DeskViz";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
-import { DeskLoader } from "@/components/ui/DeskLoader";
-import type { LoadState } from "@/components/ui/SectionState";
-import {
-  api,
-  type BurstMonitor as BurstMonitorData,
-  type Shortlist as ShortlistData,
-  type DataHealth,
-  type DealRow,
-  type EarningsEvent,
-  type FiiDay,
-  type IndexTapeRow,
-  type IndustryDay,
-  type IndustryDayStock,
-  type InternalsResponse,
-  type SectorOverviewRow,
-  type SectorRotation,
-} from "@/lib/api";
+import { Card, Pill, SectionHead, Spark, StackedBar, StockListCard, signed, signTone } from "@/components/ui/kit";
+import { SectionState, type LoadState } from "@/components/ui/SectionState";
+import { StockListDrawer } from "@/components/ui/StockListDrawer";
+import { api, type BurstMonitor as BurstMonitorData, type DataHealth, type EarningsEvent, type MarketToday, type Shortlist as ShortlistData, type TodayList } from "@/lib/api";
 import { ymdLocal } from "@/lib/earnings";
+import { fmtDateShort } from "@/lib/format";
 import { useShariah } from "@/lib/shariah";
-import { changeClass, fmtDateShort, fmtPct, fmtPrice } from "@/lib/format";
 
-function addDays(ymd: string, n: number): string {
-  const [y, m, d] = ymd.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
-  dt.setDate(dt.getDate() + n);
-  return ymdLocal(dt);
+const fmtLong = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const n = (v: number) => v.toLocaleString("en-IN");
+
+function addDays(ymd: string, k: number): string {
+  const d = new Date(`${ymd}T00:00:00`);
+  d.setDate(d.getDate() + k);
+  return ymdLocal(d);
 }
 
-type DealNet = { symbol: string; net: number; prints: number };
-
-function rollDeals(rows: DealRow[]): DealNet[] {
-  const map = new Map<string, DealNet>();
-  for (const r of rows) {
-    const cr = parseFloat(r.value_cr) || 0;
-    const signed = r.side.toLowerCase() === "sell" ? -cr : cr;
-    const cur = map.get(r.symbol) ?? { symbol: r.symbol, net: 0, prints: 0 };
-    cur.net += signed;
-    cur.prints += 1;
-    map.set(r.symbol, cur);
-  }
-  return [...map.values()].sort((a, b) => Math.abs(b.net) - Math.abs(a.net)).slice(0, 8);
-}
-
-export default function DashboardPage() {
-  const [industries, setIndustries] = useState<IndustryDay[]>([]);
-  const [gainers, setGainers] = useState<IndustryDayStock[]>([]);
-  const [losers, setLosers] = useState<IndustryDayStock[]>([]);
-  const [earnNear, setEarnNear] = useState<EarningsEvent[]>([]);
-  const [earnLater, setEarnLater] = useState<EarningsEvent[]>([]);
-  const [deals, setDeals] = useState<DealNet[]>([]);
-  const [flowToday, setFlowToday] = useState<FiiDay | null>(null);
-  const [flowSeries, setFlowSeries] = useState<FiiDay[]>([]);
-  const [indices, setIndices] = useState<IndexTapeRow[]>([]);
-  const [sectors, setSectors] = useState<SectorOverviewRow[]>([]);
-  const [rotation, setRotation] = useState<SectorRotation[]>([]);
-  const [internals, setInternals] = useState<InternalsResponse | null>(null);
-  const [bursts, setBursts] = useState<BurstMonitorData | null>(null);
+export default function TodayPage() {
+  const [today, setToday] = useState<MarketToday | null>(null);
+  const [todayState, setTodayState] = useState<LoadState>("loading");
   const [shortlist, setShortlist] = useState<ShortlistData | null>(null);
   const [shortlistState, setShortlistState] = useState<LoadState>("loading");
+  const [bursts, setBursts] = useState<BurstMonitorData | null>(null);
   const [burstState, setBurstState] = useState<LoadState>("loading");
   const [health, setHealth] = useState<DataHealth | null>(null);
-  const [asof, setAsof] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [earnings, setEarnings] = useState<EarningsEvent[]>([]);
+  const [drawer, setDrawer] = useState<TodayList | null>(null);
+  const shariah = useShariah();
 
+  const loadToday = useCallback(() => {
+    setTodayState("loading");
+    return api
+      .marketToday()
+      .then((d) => (setToday(d), setTodayState("ok")))
+      .catch(() => setTodayState("error"));
+  }, []);
   const loadShortlist = useCallback(() => {
     setShortlistState("loading");
     return api
       .shortlist()
-      .then((d) => {
-        setShortlist(d);
-        setShortlistState("ok");
-      })
-      .catch(() => {
-        setShortlist(null);
-        setShortlistState("error");
-      });
+      .then((d) => (setShortlist(d), setShortlistState("ok")))
+      .catch(() => (setShortlist(null), setShortlistState("error")));
   }, []);
-
   const loadBursts = useCallback(() => {
     setBurstState("loading");
     return api
       .burstMonitor({ sessions: 30 })
-      .then((d) => {
-        setBursts(d);
-        setBurstState("ok");
-      })
-      .catch(() => {
-        setBursts(null);
-        setBurstState("error");
-      });
+      .then((d) => (setBursts(d), setBurstState("ok")))
+      .catch(() => (setBursts(null), setBurstState("error")));
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const today = ymdLocal(new Date());
-    const nearTo = addDays(today, 7);
-    const laterTo = addDays(today, 45);
-
-    const jobs: Promise<unknown>[] = [
-      api
-        .industryDay({
-          window: "1d",
-          minPct: 5,
-          rankBy: "hot",
-          minStocks: 3,
-          limit: 16,
-          top: 8,
-          minTradedValueCr: 0,
-          minMarketCapCr: 1000,
-        })
-        .then((day) => {
-          setAsof(day.trading_date);
-          setIndustries(day.industries);
-          setGainers((day.overall_gainers ?? []).slice(0, 8));
-          setLosers((day.overall_losers ?? []).slice(0, 4));
-        })
-        .catch(() => {
-          setError("Could not reach Aether API. Is uvicorn on 8001?");
-        }),
-      api.earningsCalendar({ from: today, to: laterTo }).then((cal) => {
-        const events = cal?.events ?? [];
-        setEarnNear(events.filter((e) => e.broadcast_date <= nearTo));
-        setEarnLater(events.filter((e) => e.broadcast_date > nearTo));
-      }).catch(() => {}),
-      api.indices({ kind: "broad", window: "1d" }).then((tape) => {
-        setIndices((tape?.rows ?? []).slice(0, 8));
-        if (tape?.asof) setAsof((prev) => prev ?? tape.asof);
-      }).catch(() => {}),
-      api.deals({ hideHft: true }).then((dealBook) => {
-        const dealRows = dealBook?.rows ?? [];
-        const scoped = dealRows.some((r) => r.in_universe) ? dealRows.filter((r) => r.in_universe) : dealRows;
-        setDeals(rollDeals(scoped));
-      }).catch(() => {}),
-      api.flows(63).then((flows) => {
-        setFlowToday(flows?.today ?? null);
-        setFlowSeries(flows?.series ?? []);
-      }).catch(() => {}),
-      api.sectorOverview({ level: "sector" }).then((overview) => {
-        const ranked = [...(overview?.sectors ?? [])].sort((a, b) => {
-          return parseFloat(b.chg_1d_pct ?? "-999") - parseFloat(a.chg_1d_pct ?? "-999");
-        });
-        setSectors(ranked.slice(0, 12));
-      }).catch(() => {}),
-      api.sectorRotation({ windowSessions: 60, level: "sector" }).then((rot) => {
-        setRotation(rot?.sectors ?? []);
-      }).catch(() => {}),
-      loadBursts(),
-      loadShortlist(),
-      api.dataHealth().then(setHealth).catch(() => setHealth(null)),
-      api.internals({ universe: "nifty500", sessions: 63 }).then((r) => {
-        setInternals(r);
-      }).catch(() => setInternals(null)),
-    ];
-
-    await Promise.allSettled(jobs);
-    setLoading(false);
-  }, [loadBursts, loadShortlist]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadToday();
+    void loadShortlist();
+    void loadBursts();
+    api.dataHealth().then(setHealth).catch(() => setHealth(null));
+    const d = ymdLocal(new Date());
+    api
+      .earningsCalendar({ from: d, to: addDays(d, 7) })
+      .then((c) => setEarnings(c?.events ?? []))
+      .catch(() => setEarnings([]));
+  }, [loadToday, loadShortlist, loadBursts]);
 
-  const shariah = useShariah();
-  // With the Shariah filter on, drop names that fail it from the stock lists.
-  const notables = useMemo(
-    () => [...gainers, ...losers].filter((m) => shariah.allowed(m.symbol)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [gainers, losers, shariah.settings, shariah.statuses],
-  );
-  const shownDeals = deals.filter((d) => shariah.allowed(d.symbol));
+  // With the Shariah filter on, names that fail it drop out of every list.
   const shownShortlist = useMemo(
-    () =>
-      shortlist && {
-        ...shortlist,
-        ready: shortlist.ready.filter((r) => shariah.allowed(r.symbol)),
-        moving: shortlist.moving.filter((r) => shariah.allowed(r.symbol)),
-        late: shortlist.late.filter((r) => shariah.allowed(r.symbol)),
-      },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shortlist, shariah.settings, shariah.statuses],
+    () => shortlist && { ...shortlist, ready: shortlist.ready.filter((r) => shariah.allowed(r.symbol)), moving: shortlist.moving.filter((r) => shariah.allowed(r.symbol)), late: shortlist.late.filter((r) => shariah.allowed(r.symbol)) },
+    [shortlist, shariah],
   );
-  const shownBursts = useMemo(
-    () =>
-      bursts && {
-        ...bursts,
-        industries: bursts.industries.map((r) => ({
-          ...r,
-          symbols: r.symbols.filter((s) => shariah.allowed(s)),
-        })),
-      },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bursts, shariah.settings, shariah.statuses],
-  );
-  const today = ymdLocal(new Date());
-  const nextLater = earnLater[0];
+  const shownBursts = useMemo(() => bursts && { ...bursts, industries: bursts.industries.map((r) => ({ ...r, symbols: r.symbols.filter((s) => shariah.allowed(s)) })) }, [bursts, shariah]);
 
   return (
-    <AppShell dense fill>
-      <h1 className="sr-only">Market dashboard</h1>
-      {error && (
-        <p className="ui-feedback mb-2 text-down" data-tone="error">{error}</p>
-      )}
-      {loading && !asof && indices.length === 0 && industries.length === 0 && !flowToday && (
-        <DeskLoader label="Loading cockpit" />
-      )}
+    <AppShell>
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-10">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="t-title text-primary">Today</h1>
+            <p className="t-caption mt-1">{today ? `Data as of ${fmtLong(today.asof)} · ${n(today.counts.traded)} NSE stocks traded` : "The session on one screen."}</p>
+          </div>
+          <Link href="/market" className="t-label text-accent hover:underline">
+            Full market read →
+          </Link>
+        </header>
 
-      {(asof || indices.length > 0 || industries.length > 0 || flowToday) && (
-        <div className="flex min-h-0 flex-1 flex-col gap-2">
-          {earnNear.length === 0 && nextLater && (
-            <p className="font-data text-xs text-muted">Next filings {fmtDateShort(nextLater.broadcast_date)}</p>
-          )}
-
-          {health && health.problems.length > 0 && (
-            <section className="ui-surface shrink-0 border-l-2 border-down px-3 py-2 text-[12px]" role="alert">
-              <h2 className="font-semibold text-down">
+        {health && health.problems.length > 0 && (
+          <Card className="px-5 py-4">
+            <div role="alert">
+              <h2 className="t-label text-down">
                 Data problem: {health.problems.length} source{health.problems.length > 1 ? "s" : ""} went quiet
               </h2>
-              <ul className="mt-1 space-y-0.5 text-secondary">
+              <ul className="t-caption mt-1">
                 {health.problems.map((p) => (
                   <li key={p.key}>
-                    <span className="font-medium text-primary">{p.label}</span>: {p.message}
+                    <span className="text-primary">{p.label}</span>: {p.message}
                   </li>
                 ))}
               </ul>
+            </div>
+          </Card>
+        )}
+
+        {todayState !== "ok" || !today ? (
+          <SectionState title="Today in brief" state={todayState} onRetry={() => void loadToday()} height="h-48" />
+        ) : (
+          <>
+            <section className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+              <Brief t={today} />
+              <Flows t={today} />
             </section>
-          )}
 
-          <BurstMonitor data={shownBursts} state={burstState} onRetry={() => void loadBursts()} />
-          <Shortlist data={shownShortlist} state={shortlistState} onRetry={() => void loadShortlist()} />
-
-          <div className="grid shrink-0 gap-2 lg:grid-cols-2">
-            <div className="min-h-0 [&_section]:h-full">
-              <InternalsStrip compact data={internals} waiting={loading && internals == null} />
-            </div>
-            <FlowsCard today={flowToday} series={flowSeries} />
-          </div>
-
-          {indices.length > 0 && (
-            <div className="ui-surface grid shrink-0 grid-cols-2 gap-px overflow-hidden bg-border sm:grid-cols-4 lg:grid-cols-8">
-              {indices.map((r) => (
-                <Link
-                  key={r.code}
-                  href={q("/indices", { code: r.code })}
-                  className="bg-surface px-3 py-2 transition-colors hover:bg-hover"
-                >
-                  <div className="truncate text-[12px] tracking-tight">{r.name}</div>
-                  <div className="font-data text-xs tabular-nums text-muted">{fmtPrice(r.close)}</div>
-                  <div className={`font-data text-[15px] font-semibold tabular-nums ${changeClass(r.change_pct)}`}>
-                    {fmtPct(r.change_pct)}
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
-
-          {shownDeals.length > 0 && (
-            <section className="ui-surface shrink-0 overflow-hidden">
-              <div className="flex items-baseline justify-between border-b border-border px-3 py-1.5">
-                <h2 className="text-[12px] font-medium text-muted">Block / bulk · net ₹Cr</h2>
-                <Link href="/deals" className="text-xs text-muted hover:text-primary">
-                  All
-                </Link>
-              </div>
-              <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4 lg:grid-cols-8">
-                {shownDeals.map((d) => (
-                  <div key={d.symbol} className="bg-surface px-3 py-1.5">
-                    <StockLink symbol={d.symbol} className="font-data text-[13px] font-semibold hover:underline" />
-                    <div className={`font-data text-[14px] font-semibold tabular-nums ${d.net >= 0 ? "text-up" : "text-down"}`}>
-                      {d.net >= 0 ? "+" : ""}
-                      {d.net.toFixed(0)}
-                    </div>
-                    {d.prints > 1 && <div className="text-xs text-muted">{d.prints} prints</div>}
-                  </div>
+            <section className="flex flex-col gap-4">
+              <SectionHead title="Indices" hint="Today's move, distance from the 52-week high, and whether it is above its 50-day and 200-day EMA." />
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 xl:grid-cols-8">
+                {today.indices.map((i) => (
+                  <IndexTile key={i.code} i={i} />
                 ))}
               </div>
             </section>
-          )}
 
-          <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-3">
-            <div className="flex h-full min-h-0 flex-col gap-2">
-              <Widget title="Industry heat" href="/industries" hrefLabel="All industries" scrollCue>
-                {industries.length === 0 ? (
-                  <p className="text-[12px] text-muted">No industries match the current filters.</p>
-                ) : (
-                <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-1">
-                  {industries.map((row) => {
-                    const med = parseFloat(row.median_change_pct) || 0;
-                    return (
-                      <Link
-                        key={row.industry}
-                        href={q("/industries", { industry: row.industry })}
-                        className="flex min-h-[3.25rem] flex-col justify-between gap-1 rounded-lg px-2.5 py-2 hover:opacity-90"
-                        style={{ background: heatBg(med) }}
-                      >
-                        <span className="line-clamp-2 text-xs font-medium leading-tight text-primary">
-                          {row.industry}
-                        </span>
-                        <span className="font-data text-[13px] font-semibold tabular-nums text-primary">
-                          {fmtPct(row.median_change_pct)}
-                        </span>
-                      </Link>
-                    );
-                  })}
-                </div>
-                )}
-              </Widget>
-              {notables.length > 0 && (
-                <Widget title="Liquid movers · ₹1,000 Cr+">
-                  <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-3 gap-y-1">
-                    {notables.map((m) => (
-                      <NotableTile key={m.symbol} m={m} />
-                    ))}
-                  </div>
-                </Widget>
-              )}
-            </div>
+            <section className="flex flex-col gap-4">
+              <SectionHead title="Breadth" hint="How many stocks took part, in which size bracket, and whether institutions were selling." />
+              <div className="grid gap-6 lg:grid-cols-3">
+                <AdvDec t={today} />
+                <BySize t={today} />
+                <Distribution t={today} />
+              </div>
+            </section>
 
-            <Widget title="Sectors today" href="/sectors" hrefLabel="All sectors">
-              <div className="grid min-h-0 grid-cols-2 content-start gap-1 sm:grid-cols-3">
-                {sectors.map((r) => {
-                  const pct = parseFloat(r.chg_1d_pct ?? "0") || 0;
+            <section className="flex flex-col gap-4">
+              <SectionHead title="Today's action" hint="Stocks that did something today. Open any list in the chart and step through it with ↓." />
+              <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+                {today.lists.map((l) => {
+                  const rows = l.rows.filter((r) => shariah.allowed(r.symbol));
                   return (
-                    <Link
-                      key={r.sector}
-                      href={q("/sectors", { name: r.sector })}
-                      className="flex min-h-[3.75rem] flex-col justify-between gap-1 rounded-lg px-2.5 py-2 hover:opacity-90"
-                      style={{ background: heatBg(pct) }}
-                    >
-                      <span className="line-clamp-2 text-xs font-medium leading-tight text-primary">{r.sector}</span>
-                      <span className="font-data text-[14px] font-semibold tabular-nums text-primary">
-                        {fmtPct(r.chg_1d_pct)}
-                      </span>
-                    </Link>
+                    <StockListCard
+                      key={l.key}
+                      title={l.title}
+                      hint={l.hint}
+                      total={l.count}
+                      onSeeAll={() => setDrawer(l)}
+                      rows={rows.map((r) => ({
+                        symbol: r.symbol,
+                        name: r.name,
+                        value: signed(r.change_pct, 2, "%"),
+                        valueTone: signTone(r.change_pct),
+                        extra: r.show === "rvol" ? (r.rvol != null ? `${r.rvol.toFixed(1)}× vol` : "—") : r.rs_rating != null ? `RS ${r.rs_rating}` : "—",
+                        line: `${signed(r.change_pct, 2, "%")}${r.rs_rating != null ? ` · RS ${r.rs_rating}` : ""}`,
+                      }))}
+                    />
                   );
                 })}
               </div>
-            </Widget>
+            </section>
+          </>
+        )}
 
-            {rotation.length > 0 && (
-              <Widget title="Rotation · RS">
-                <RotationScatter rows={rotation} />
-              </Widget>
-            )}
-          </div>
+        <section className="flex flex-col gap-4">
+          <SectionHead title="Leaders to watch" hint="The tested shortlist, and where the 4% movers cluster by industry, with the story behind each move." />
+          <Shortlist data={shownShortlist} state={shortlistState} onRetry={() => void loadShortlist()} />
+          <BurstMonitor data={shownBursts} state={burstState} onRetry={() => void loadBursts()} />
+        </section>
 
-          {earnNear.length > 0 && <EarningsRail rows={earnNear} today={today} />}
-        </div>
-      )}
+        {earnings.length > 0 && <ResultsWeek rows={earnings} />}
+      </div>
+
+      {drawer && <StockListDrawer title={drawer.title} note={drawer.hint} load={() => api.marketTodayList(drawer.key)} onClose={() => setDrawer(null)} />}
     </AppShell>
   );
 }
 
-function q(path: string, params: Record<string, string | undefined>) {
-  const s = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    if (v) s.set(k, v);
-  }
-  const qs = s.toString();
-  return qs ? `${path}?${qs}` : path;
-}
+/* --------------------------------------------------------------- pieces */
 
-function Widget({
-  title,
-  children,
-  href,
-  hrefLabel = "View all",
-  scrollCue = false,
-}: {
-  title: string;
-  children: ReactNode;
-  href?: string;
-  hrefLabel?: string;
-  /** Fade the bottom edge so clipped content reads as "scroll for more". */
-  scrollCue?: boolean;
-}) {
+function Brief({ t }: { t: MarketToday }) {
   return (
-    <section className="ui-surface flex h-full min-h-0 flex-1 flex-col px-3 py-3">
-      <div className="mb-2 flex shrink-0 items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold text-primary">{title}</h2>
-        {href && (
-          <Link href={href} className="text-xs font-medium text-accent hover:underline">
-            {hrefLabel} →
-          </Link>
-        )}
-      </div>
-      <div
-        className={`flex min-h-0 flex-1 flex-col overflow-auto ${
-          scrollCue ? "pb-4 [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)]" : ""
-        }`}
-      >
-        {children}
-      </div>
-    </section>
+    <Card className="p-6">
+      <h2 className="t-heading text-primary">Today in brief</h2>
+      <ul className="mt-4 flex flex-col gap-2.5">
+        {t.brief.map((b) => (
+          <li key={b} className="t-body flex gap-3 text-secondary">
+            <span className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]" aria-hidden />
+            <span>{b}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
-function FlowsCard({ today, series }: { today: FiiDay | null; series: FiiDay[] }) {
-  if (!today && series.length < 2) return null;
-  return (
-    <Link
-      href="/flows"
-      className="ui-surface flex h-full min-h-0 flex-col justify-between px-3 py-2 transition-colors hover:bg-hover"
-    >
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <div className="text-[12px] font-medium text-muted">FII</div>
-          <div className={`font-data text-[18px] font-semibold tabular-nums ${tone(num(today?.fii_net_cr ?? null))}`}>
-            <TickNum value={fmtCr(today?.fii_net_cr ?? null)} />
-          </div>
-        </div>
-        <div>
-          <div className="text-[12px] font-medium text-muted">DII</div>
-          <div className={`font-data text-[18px] font-semibold tabular-nums ${tone(num(today?.dii_net_cr ?? null))}`}>
-            <TickNum value={fmtCr(today?.dii_net_cr ?? null)} />
-          </div>
+function Flows({ t }: { t: MarketToday }) {
+  const f = t.fii;
+  if (!f) return <Card className="p-6"><p className="t-caption">No FII / DII figures yet.</p></Card>;
+  const Row = ({ who, net, buy, sell }: { who: string; net: number; buy: number; sell: number }) => (
+    <div className="flex items-start justify-between gap-4">
+      <span className="t-label text-secondary">{who}</span>
+      <div className="text-right">
+        <div className={`num text-[17px] font-[650] ${net >= 0 ? "text-up" : "text-down"}`}>{signed(net, 0, "")} Cr</div>
+        <div className="t-caption num">
+          bought {n(Math.round(buy))} · sold {n(Math.round(sell))} Cr
         </div>
       </div>
-      {series.length > 2 && (
-        <div className="mt-1 grid grid-cols-2 gap-3">
-          <FlowArea series={series} field="fii_net_cr" />
-          <FlowArea series={series} field="dii_net_cr" />
-        </div>
+    </div>
+  );
+  return (
+    <Card className="flex flex-col gap-4 p-6">
+      <div>
+        <h2 className="t-heading text-primary">FII / DII flows</h2>
+        <p className="t-caption mt-0.5">Cash market, provisional · {fmtDateShort(f.date)}</p>
+      </div>
+      <Row who="FII / FPI" net={f.fii_net} buy={f.fii_buy} sell={f.fii_sell} />
+      <Row who="DII" net={f.dii_net} buy={f.dii_buy} sell={f.dii_sell} />
+      <p className="t-caption mt-auto">
+        Month to date ({f.mtd_sessions} sessions): FII <span className={`num font-semibold ${f.mtd_fii >= 0 ? "text-up" : "text-down"}`}>{signed(f.mtd_fii, 0)} Cr</span> · DII{" "}
+        <span className={`num font-semibold ${f.mtd_dii >= 0 ? "text-up" : "text-down"}`}>{signed(f.mtd_dii, 0)} Cr</span>.{" "}
+        <Link href="/flows" className="hover:text-primary hover:underline">
+          History →
+        </Link>
+      </p>
+    </Card>
+  );
+}
+
+function EmaDot({ on, label }: { on: boolean | null; label: string }) {
+  if (on == null) return null;
+  return (
+    <span className={`num text-[11px] font-semibold ${on ? "text-up" : "text-down"}`} title={`${on ? "Above" : "Below"} its ${label === "50E" ? "50" : "200"}-day EMA`}>
+      {on ? "▲" : "▼"} {label}
+      <span className="sr-only"> {on ? "above" : "below"}</span>
+    </span>
+  );
+}
+
+function IndexTile({ i }: { i: MarketToday["indices"][number] }) {
+  const vix = i.code === "INDIAVIX";
+  return (
+    <Link href={vix ? "/indices" : `/indices?code=${encodeURIComponent(i.code)}`} className="kit-card flex flex-col gap-1 p-4 transition-[box-shadow] duration-150 hover:shadow-[var(--shadow-border-hover)]">
+      <span className="t-caption truncate text-secondary">{i.name}</span>
+      <span className="flex items-baseline justify-between gap-2">
+        <span className="num text-[17px] font-[650] text-primary">{i.close.toLocaleString("en-IN", { maximumFractionDigits: vix ? 2 : 0 })}</span>
+        <span className={`num text-[13px] font-semibold ${i.change_pct >= 0 ? "text-up" : "text-down"}`}>{signed(i.change_pct, 2, "%")}</span>
+      </span>
+      <Spark values={i.spark} width={112} height={28} tone={vix ? "neutral" : undefined} label={`${i.name}, last 3 months`} />
+      {vix ? (
+        <span className="t-caption">Expected volatility, next 30 days</span>
+      ) : (
+        <>
+          <span className="t-caption num whitespace-nowrap">{i.from_high != null ? `${Math.abs(i.from_high).toFixed(1)}% from high` : ""}</span>
+          <span className="flex gap-2">
+            <EmaDot on={i.above_ema50} label="50E" />
+            <EmaDot on={i.above_ema200} label="200E" />
+          </span>
+        </>
       )}
-      {today?.provisional && <span className="font-data text-xs text-muted">provisional</span>}
     </Link>
   );
 }
 
-function EarningsRail({ rows, today }: { rows: EarningsEvent[]; today: string }) {
-  const filed = rows.filter((e) => e.broadcast_date === today);
-  const upcoming = rows.filter((e) => e.broadcast_date > today);
-  const show = filed.length ? filed : upcoming;
+function Delta({ now, prev, goodUp = true }: { now: number; prev: number; goodUp?: boolean }) {
+  const d = now - prev;
+  if (!d) return <span className="num w-12 text-right text-[12px] text-muted">0</span>;
+  const good = d > 0 === goodUp;
   return (
-    <section className="shrink-0 ui-surface px-3 py-2">
-      <div className="mb-1 flex items-baseline justify-between">
-        <h2 className="text-[12px] font-medium text-muted">{filed.length ? "Filed today" : "Filings · 7d"}</h2>
-        <Link href="/earnings" className="text-xs text-muted hover:text-primary">
-          Calendar
-        </Link>
-      </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1">
-        {show.slice(0, 16).map((e) => (
-          <span key={`${e.symbol}-${e.period_end}`} className="inline-flex items-baseline gap-1 text-[13px]">
-            <StockLink symbol={e.symbol} className="font-data text-[13px] font-semibold hover:underline" />
-            {e.quality ? <span className="capitalize text-muted">{e.quality}</span> : null}
-            {e.broadcast_date !== today && (
-              <span className="font-data text-xs text-muted">{fmtDateShort(e.broadcast_date)}</span>
-            )}
-          </span>
-        ))}
-      </div>
-    </section>
+    <span className={`num w-12 text-right text-[12px] ${good ? "text-up" : "text-down"}`} title="Change vs the previous session">
+      {d > 0 ? "▲" : "▼"}
+      {Math.abs(d)}
+    </span>
   );
 }
 
-function num(raw: string | null): number | null {
-  if (raw == null || raw === "") return null;
-  const n = parseFloat(raw);
-  return Number.isNaN(n) ? null : n;
-}
-
-function fmtCr(raw: string | null): string {
-  const n = num(raw);
-  if (n == null) return "—";
-  return `${n > 0 ? "+" : ""}${n.toFixed(0)} Cr`;
-}
-
-function tone(n: number | null): string {
-  if (n == null || n === 0) return "text-primary";
-  return n > 0 ? "text-up" : "text-down";
-}
-
-function NotableTile({ m }: { m: IndustryDayStock }) {
-  const pct = parseFloat(m.change_pct) || 0;
-  const up = pct >= 0;
+function AdvDec({ t }: { t: MarketToday }) {
+  const c = t.counts;
+  const rows: [string, number, number, boolean][] = [
+    ["Up 4%+", c.up4, c.prev.up4, true],
+    ["Down 4%+", c.dn4, c.prev.dn4, false],
+    ["At 52-week highs", c.nh52, c.prev.nh52, true],
+    ["At 52-week lows", c.nl52, c.prev.nl52, false],
+  ];
   return (
-    <div className="min-w-0 py-0.5">
-      <div className="flex items-baseline justify-between gap-1">
-        <StockLink symbol={m.symbol} className="font-data text-[13px] font-bold hover:underline" />
-        <span className={`font-data text-[13px] font-semibold tabular-nums ${up ? "text-up" : "text-down"}`}>
-          {fmtPct(m.change_pct)}
-        </span>
+    <Card className="flex flex-col gap-4 p-6">
+      <h3 className="t-heading text-primary">Advancers vs decliners</h3>
+      <div>
+        <StackedBar
+          height={12}
+          showCounts={false}
+          segments={[
+            { key: "adv", label: "Advanced", value: c.adv, color: "var(--viz-stage-up)" },
+            { key: "dec", label: "Declined", value: c.dec, color: "var(--viz-stage-down)" },
+          ]}
+        />
+        <div className="mt-2 flex justify-between text-[13px]">
+          <span className="num font-semibold text-up">{n(c.adv)} up</span>
+          <span className="num font-semibold text-down">{n(c.dec)} down</span>
+        </div>
       </div>
-      <MoveBar pct={pct} />
-      <div className="truncate text-xs text-muted">{m.name}</div>
-    </div>
+      <ul className="flex flex-col gap-1.5">
+        {rows.map(([label, now, prev, goodUp]) => (
+          <li key={label} className="flex items-center justify-between gap-3 text-[13px]">
+            <span className="text-secondary">{label}</span>
+            <span className="flex items-center gap-2">
+              <span className="num font-semibold text-primary">{n(now)}</span>
+              <Delta now={now} prev={prev} goodUp={goodUp} />
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="t-caption mt-auto">▲▼ vs the previous session.</p>
+    </Card>
+  );
+}
+
+function BySize({ t }: { t: MarketToday }) {
+  const hint: Record<string, string> = { large: "Nifty 100", mid: "Midcap 150", small: "Smallcap 250", micro: "everything else" };
+  return (
+    <Card className="flex flex-col gap-4 p-6">
+      <div>
+        <h3 className="t-heading text-primary">By size</h3>
+        <p className="t-caption mt-0.5">Where the buying or selling was.</p>
+      </div>
+      <ul className="flex flex-col gap-3.5">
+        {t.size.map((b) => (
+          <li key={b.key}>
+            <div className="flex items-baseline justify-between gap-3 text-[13px]">
+              <span className="text-primary">
+                {b.label} <span className="t-caption">{hint[b.key]}</span>
+              </span>
+              <span className={`num text-[12px] font-semibold ${b.median == null ? "text-muted" : b.median >= 0 ? "text-up" : "text-down"}`}>median {signed(b.median, 2, "%")}</span>
+            </div>
+            <div className="mt-1.5">
+              <StackedBar
+                height={8}
+                showCounts={false}
+                segments={[
+                  { key: "up", label: `${b.label}: up`, value: b.up, color: "var(--viz-stage-up)" },
+                  { key: "down", label: `${b.label}: down`, value: b.down, color: "var(--viz-stage-down)" },
+                ]}
+              />
+            </div>
+            <div className="t-caption num mt-1 flex justify-between">
+              <span>{n(b.up)} up</span>
+              <span>{n(b.down)} down</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function Distribution({ t }: { t: MarketToday }) {
+  const d = t.distribution;
+  const pressure = d.count >= 5;
+  return (
+    <Card className="flex flex-col gap-4 p-6">
+      <div>
+        <h3 className="t-heading text-primary">Distribution days</h3>
+        <p className="t-caption mt-0.5">Nifty 500 down 0.2%+ on higher volume than the day before: institutions selling. Last 25 sessions.</p>
+      </div>
+      <div className="flex items-center gap-3">
+        <span className="num t-display text-primary">{d.count}</span>
+        <Pill tone={pressure ? "down" : "neutral"}>{pressure ? "Under pressure" : "Normal"}</Pill>
+      </div>
+      {d.dates.length > 0 && <p className="t-caption num">On {d.dates.map((x) => fmtDateShort(x)).join(", ")}.</p>}
+      <p className="t-caption mt-auto">5 or more means the uptrend is under pressure. A day drops off after 25 sessions.</p>
+    </Card>
+  );
+}
+
+function ResultsWeek({ rows }: { rows: EarningsEvent[] }) {
+  const byDay = new Map<string, EarningsEvent[]>();
+  for (const e of rows) byDay.set(e.broadcast_date, [...(byDay.get(e.broadcast_date) ?? []), e]);
+  return (
+    <section className="flex flex-col gap-4">
+      <SectionHead
+        title="Results this week"
+        hint="Board meetings for results in the next 7 days. The price can jump either way."
+        actions={
+          <Link href="/earnings" className="t-label text-accent hover:underline">
+            Calendar →
+          </Link>
+        }
+      />
+      <Card className="p-6">
+        <div className="flex flex-col gap-4">
+          {[...byDay.entries()].slice(0, 7).map(([day, list]) => (
+            <div key={day} className="grid gap-2 md:grid-cols-[120px_1fr]">
+              <span className="t-label num text-secondary">{fmtDateShort(day)}</span>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {list.slice(0, 24).map((e) => (
+                  <StockLink key={`${e.symbol}-${e.period_end}`} symbol={e.symbol} className="text-[13px] font-semibold text-primary hover:underline" />
+                ))}
+                {list.length > 24 && <span className="t-caption">+{list.length - 24} more</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </section>
   );
 }

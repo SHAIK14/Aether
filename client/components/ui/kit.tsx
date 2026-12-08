@@ -42,7 +42,8 @@ export function signTone(n: number | null | undefined): Tone {
 
 export function signed(n: number | null | undefined, digits = 1, unit = ""): string {
   if (n == null || !Number.isFinite(n)) return "—";
-  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(digits)}${unit}`;
+  const abs = Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${abs}${unit}`;
 }
 
 export function Card({ children, className, interactive, as: Tag = "section" }: { children: ReactNode; className?: string; interactive?: boolean; as?: "section" | "div" | "article" }) {
@@ -246,18 +247,13 @@ export type StockRow = { symbol: string; name?: string | null; value?: ReactNode
 
 /** A titled list of stocks: name under the symbol, one key value, one extra (e.g. RS),
  * and the list actions (open all in chart, copy) plus "See all". */
-export function StockListCard({ title, hint, rows, seeAll, total, listName, empty = "None today." }: { title: string; hint?: string; rows: StockRow[]; seeAll?: string; total?: number; listName?: string; empty?: string }) {
+export function StockListCard({ title, hint, rows, seeAll, onSeeAll, total, listName, empty = "None today." }: { title: string; hint?: string; rows: StockRow[]; seeAll?: string; onSeeAll?: () => void; total?: number; listName?: string; empty?: string }) {
   const items: ListItem[] = rows.map((r) => ({ symbol: r.symbol, line: r.line }));
   return (
     <Card className="flex min-w-0 flex-col p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="t-heading text-primary">{title}</h3>
-          {hint && <p className="t-caption mt-0.5">{hint}</p>}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {rows.length > 0 && <ListActions name={listName ?? title} items={items} />}
-        </div>
+      <div className="min-w-0">
+        <h3 className="t-heading text-primary">{title}</h3>
+        {hint && <p className="t-caption mt-0.5">{hint}</p>}
       </div>
       {rows.length === 0 ? (
         <p className="t-caption mt-4">{empty}</p>
@@ -275,11 +271,20 @@ export function StockListCard({ title, hint, rows, seeAll, total, listName, empt
           ))}
         </ul>
       )}
-      {seeAll && (
-        <Link href={seeAll} className="t-label mt-auto self-start pt-3 text-accent hover:underline">
-          See all{total != null ? ` ${total.toLocaleString("en-IN")}` : ""} →
-        </Link>
-      )}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
+        {seeAll ? (
+          <Link href={seeAll} className="t-label text-accent hover:underline">
+            See all{total != null ? ` ${total.toLocaleString("en-IN")}` : ""} →
+          </Link>
+        ) : onSeeAll && total != null && total > rows.length ? (
+          <button type="button" onClick={onSeeAll} className="t-label text-accent hover:underline">
+            See all {total.toLocaleString("en-IN")} →
+          </button>
+        ) : (
+          <span />
+        )}
+        {rows.length > 0 && <ListActions name={listName ?? title} items={items} />}
+      </div>
     </Card>
   );
 }

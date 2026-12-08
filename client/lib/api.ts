@@ -614,6 +614,8 @@ export const api = {
   shortlist: () => fetchApi<Shortlist>("/api/v1/analytics/shortlist"),
 
   marketRead: () => fetchApi<MarketRead>("/api/v1/market/read"),
+  marketToday: () => fetchApi<MarketToday>("/api/v1/market/today"),
+  marketTodayList: (key: string) => fetchApi<MarketStageList & { key: string }>(`/api/v1/market/today/${key}`),
   marketStage: (stage: number, from?: number) =>
     fetchApi<MarketStageList>(withParams(`/api/v1/market/stage/${stage}`, { from: from != null ? String(from) : undefined })),
   dataHealth: () => fetchApi<DataHealth>("/api/v1/meta/data-health"),
@@ -1843,3 +1845,17 @@ export type MarketRead = {
 };
 export type MarketStageRow = { symbol: string; name: string | null; industry: string | null; rs_rating: number | null; close: number | null; change_pct: number | null };
 export type MarketStageList = { asof: string; stage: number; from: number | null; count: number; rows: MarketStageRow[] };
+
+export type TodayIndex = { code: string; name: string; close: number; change_pct: number; from_high: number | null; above_ema50: boolean | null; above_ema200: boolean | null; spark: number[] };
+export type TodayListRow = { symbol: string; name: string | null; change_pct: number; rs_rating: number | null; rvol: number | null; show: "rvol" | "rs" };
+export type TodayList = { key: string; title: string; hint: string; count: number; rows: TodayListRow[] };
+export type MarketToday = {
+  asof: string;
+  brief: string[];
+  counts: { adv: number; dec: number; up4: number; dn4: number; nh52: number; nl52: number; traded: number; prev: { adv: number; dec: number; up4: number; dn4: number; nh52: number; nl52: number } };
+  indices: TodayIndex[];
+  size: { key: string; label: string; index: string | null; up: number; down: number; median: number | null }[];
+  distribution: { count: number; dates: string[]; rule: string };
+  fii: { date: string; fii_net: number; dii_net: number; fii_buy: number; fii_sell: number; dii_buy: number; dii_sell: number; mtd_sessions: number; mtd_fii: number; mtd_dii: number; series: { date: string; fii: number; dii: number }[] } | null;
+  lists: TodayList[];
+};

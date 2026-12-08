@@ -45,3 +45,22 @@ async def stage_list(
     asof = await _asof(session)
     async with _lock:
         return await MarketReadService(session).stage_list(asof, stage, came_from, limit)
+
+
+@router.get("/today")
+async def market_today(session: AsyncSession = Depends(get_db_session)) -> dict[str, Any]:
+    asof = await _asof(session)
+    async with _lock:
+        t = await MarketReadService(session).today(asof)
+    if t is None:
+        raise HTTPException(status_code=503, detail="Today's summary is not ready.")
+    return t
+
+
+@router.get("/today/{key}")
+async def market_today_list(key: str, session: AsyncSession = Depends(get_db_session)) -> dict[str, Any]:
+    if key not in ("up4vol", "breakouts", "new52", "slipping"):
+        raise HTTPException(status_code=404, detail="Unknown list.")
+    asof = await _asof(session)
+    async with _lock:
+        return await MarketReadService(session).today_list(asof, key)
