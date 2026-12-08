@@ -185,7 +185,10 @@ html[data-theme="dark"] {
   --color-marker-earnings: var(--marker-earnings);
   --color-marker-corp-action: var(--marker-corp-action);
   --font-body: "Manrope Variable", "Manrope", ui-sans-serif, system-ui, sans-serif;
-  --font-data: "IBM Plex Mono", ui-monospace, monospace;
+  /* Data uses the body face with tabular digits (better-typography): calmer than mono,
+     still aligned. Code blocks keep a real mono via --font-code. */
+  --font-data: var(--font-body);
+  --font-code: "IBM Plex Mono", ui-monospace, monospace;
   --font-sans: var(--font-body);
 }
 
@@ -273,17 +276,20 @@ body {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .data-table th,
 .desk-table th {
   text-align: left;
-  padding: 8px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  padding: 10px 12px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
   border-bottom: 1px solid var(--border);
-  background: var(--bg-raised);
+  background: var(--bg-surface);
   position: sticky;
   top: 0;
   z-index: 1;
@@ -299,7 +305,7 @@ body {
 
 .data-table td,
 .desk-table td {
-  padding: 8px 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
@@ -459,9 +465,9 @@ body {
 }
 
 .is-selected-slab {
-  background: var(--select-surface-bg);
-  color: var(--select-surface-fg);
-  box-shadow: inset 0 0 0 1px var(--select-surface-ring);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-border);
 }
 
 .is-selected-slab * {
@@ -559,29 +565,28 @@ header .is-nav-active * {
 
 /* Shared component grammar ------------------------------------------------- */
 .ui-surface {
-  border: 1px solid var(--surface-edge);
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--bg-surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-border);
 }
 
 .ui-panel {
-  border: 1px solid var(--surface-edge);
   border-radius: 12px;
   background: var(--bg-raised);
+  box-shadow: var(--shadow-border);
 }
 
 .ui-button,
 .ui-icon-button {
   display: inline-flex;
-  min-height: 36px;
+  min-height: 32px;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  border: 1px solid transparent;
-  border-radius: 10px;
+  border: 0;
+  border-radius: 8px;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
   transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
@@ -591,7 +596,7 @@ header .is-nav-active * {
 }
 
 .ui-icon-button {
-  width: 36px;
+  width: 32px;
   padding: 0;
 }
 
@@ -617,14 +622,14 @@ header .is-nav-active * {
 
 .ui-button[data-variant="secondary"],
 .ui-icon-button {
-  border-color: var(--border);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-border);
   color: var(--text-secondary);
 }
 
 .ui-button[data-variant="secondary"]:hover,
 .ui-icon-button:hover {
-  border-color: var(--border-strong);
+  box-shadow: var(--shadow-border-hover);
   background: var(--bg-hover);
   color: var(--text-primary);
 }
@@ -643,54 +648,51 @@ header .is-nav-active * {
   min-height: 22px;
   align-items: center;
   gap: 0.3rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border: 0;
+  border-radius: 6px;
   padding: 2px 8px;
-  background: var(--bg-raised);
+  background: var(--bg-hover);
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
 }
 
 .ui-badge[data-tone="accent"] {
-  border-color: var(--select-surface-ring);
   background: var(--accent-soft);
   color: var(--accent);
 }
 
 .ui-badge[data-tone="up"] {
-  border-color: color-mix(in srgb, var(--up) 28%, var(--border));
-  background: color-mix(in srgb, var(--up) 10%, var(--bg-surface));
+  background: var(--up-soft);
   color: var(--up);
 }
 
 .ui-badge[data-tone="down"] {
-  border-color: color-mix(in srgb, var(--down) 28%, var(--border));
-  background: color-mix(in srgb, var(--down) 10%, var(--bg-surface));
+  background: var(--down-soft);
   color: var(--down);
 }
 
 .ui-badge[data-tone="warning"] {
-  border-color: color-mix(in srgb, var(--warning) 30%, var(--border));
-  background: color-mix(in srgb, var(--warning) 10%, var(--bg-surface));
+  background: color-mix(in srgb, var(--warning) 12%, var(--bg-surface));
   color: var(--warning);
 }
 
 .ui-segmented {
   display: inline-flex;
-  min-height: 36px;
+  min-height: 32px;
   align-items: center;
   gap: 2px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 3px;
-  background: var(--bg-raised);
+  border: 0;
+  border-radius: 8px;
+  padding: 2px;
+  background: var(--bg-hover);
 }
 
 .ui-segmented > :is(button, a) {
   min-height: 28px;
-  border-radius: 7px;
+  border-radius: 6px;
   padding: 0 9px;
   color: var(--text-secondary);
   font-size: 12px;
@@ -703,10 +705,10 @@ header .is-nav-active * {
 }
 
 .ui-field {
-  min-height: 36px;
+  min-height: 32px;
   width: 100%;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 7px 10px;
   background: var(--bg-surface);
   color: var(--text-primary);
@@ -732,7 +734,6 @@ header .is-nav-active * {
   position: relative;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--surface-edge);
   border-radius: 12px;
   padding: 12px;
   background: var(--bg-raised);
@@ -751,7 +752,6 @@ header .is-nav-active * {
   display: flex;
   align-items: flex-start;
   gap: 0.625rem;
-  border: 1px solid var(--surface-edge);
   border-radius: 12px;
   padding: 12px;
   background: var(--bg-raised);
