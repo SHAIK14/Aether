@@ -9,6 +9,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BurstMonitor } from "@/components/market/BurstMonitor";
 import { Shortlist } from "@/components/market/Shortlist";
+import { Announcements, LatestCalls } from "@/components/market/TodayNews";
+import { WatchlistsCard } from "@/components/market/WatchlistsCard";
 import { AppShell } from "@/components/shell/AppShell";
 import { StockLink } from "@/components/stock/StockLink";
 import { Card, Pill, SectionHead, Spark, StackedBar, StockListCard, signed, signTone } from "@/components/ui/kit";
@@ -119,7 +121,7 @@ export default function TodayPage() {
           <>
             <section className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
               <Brief t={today} />
-              <Flows t={today} />
+              <WatchlistsCard />
             </section>
 
             <section className="flex flex-col gap-4">
@@ -132,11 +134,12 @@ export default function TodayPage() {
             </section>
 
             <section className="flex flex-col gap-4">
-              <SectionHead title="Breadth" hint="How many stocks took part, in which size bracket, and whether institutions were selling." />
-              <div className="grid gap-6 lg:grid-cols-3">
+              <SectionHead title="Breadth and flows" hint="How many stocks took part, in which size bracket, whether institutions were selling, and who was buying." />
+              <div className="grid gap-6 md:grid-cols-2 2xl:grid-cols-4">
                 <AdvDec t={today} />
                 <BySize t={today} />
                 <Distribution t={today} />
+                <Flows t={today} />
               </div>
             </section>
 
@@ -167,6 +170,9 @@ export default function TodayPage() {
             </section>
           </>
         )}
+
+        <Announcements />
+        <LatestCalls />
 
         <section className="flex flex-col gap-4">
           <SectionHead title="Leaders to watch" hint="The tested shortlist, and where the 4% movers cluster by industry, with the story behind each move." />
