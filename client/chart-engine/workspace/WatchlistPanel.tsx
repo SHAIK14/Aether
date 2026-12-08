@@ -1,6 +1,6 @@
 "use client";
 
-/** Right-top panel, TradingView-style: click to open, Cmd/Ctrl-click and Shift-click to
+/** The list column, TradingView-style: click to open, Cmd/Ctrl-click and Shift-click to
  * select, right-click for actions, coloured flags, collapsible sections (entries
  * "###Name"), drag to reorder, choosable columns, ↑/↓ to step through symbols. */
 
@@ -42,6 +42,8 @@ export interface WatchlistPanelProps {
   onOpenSymbol(symbol: string): void;
   /** Notes per symbol from the host's NotesFeed (optional). */
   notes?: Record<string, SymbolNote>;
+  /** Open the "Add symbols" dialog (search or paste many). Replaces the inline paste box. */
+  onRequestAdd?(): void;
 }
 
 const NOTE_TONE: Record<string, string> = { up: "var(--ce-up)", down: "var(--ce-down)", warn: "#d97706", muted: "var(--ce-muted)" };
@@ -292,6 +294,12 @@ export function WatchlistPanel(p: WatchlistPanelProps) {
             <Icon name="save" size={14} /> Save
           </button>
         ) : current ? (
+          <>
+          {p.onRequestAdd && (
+            <button type="button" className={`${s.btn} ${s.iconBtn}`} onClick={p.onRequestAdd} title="Add symbols: search one, or paste many" aria-label="Add symbols">
+              <Icon name="plus" size={16} />
+            </button>
+          )}
           <Menu label={<Icon name="gear" size={15} />} title="List actions and columns" align="right" className={`${s.btn} ${s.iconBtn}`}>
             {(close) => (
               <>
@@ -314,6 +322,7 @@ export function WatchlistPanel(p: WatchlistPanelProps) {
               </>
             )}
           </Menu>
+          </>
         ) : null}
       </div>
 
@@ -334,7 +343,7 @@ export function WatchlistPanel(p: WatchlistPanelProps) {
         </form>
       )}
 
-      {!isTemp && current && (
+      {!isTemp && current && !p.onRequestAdd && (
         <div className={s.addRow}>
           <textarea
             className={s.input}
@@ -368,7 +377,7 @@ export function WatchlistPanel(p: WatchlistPanelProps) {
       </div>
       <div className={s.rows} ref={rowsRef}>
         {!current && <div className={s.empty}>Create a watchlist to start.</div>}
-        {current && rows.length === 0 && <div className={s.empty}>This list is empty. Paste tickers above to add them.</div>}
+        {current && rows.length === 0 && <div className={s.empty}>This list is empty. Use + to search or paste tickers.</div>}
         {rows.map((entry, rowIndex) => {
           if (isSection(entry)) {
             const isCollapsed = collapsed.has(entry);

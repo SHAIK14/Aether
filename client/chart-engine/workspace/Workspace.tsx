@@ -76,6 +76,8 @@ import { themeVars } from "./themeVars";
 import { CommandPalette, type Command } from "./CommandPalette";
 import { PaneBoundary } from "./PaneBoundary";
 import { WatchlistPanel } from "./WatchlistPanel";
+import { AddSymbolsDialog, type AddSource } from "./AddSymbolsDialog";
+import { StockDrawer, type DrawerTab } from "./StockDrawer";
 import s from "./workspace.module.css";
 
 export interface WorkspaceProps {
@@ -113,6 +115,11 @@ export interface WorkspaceProps {
     icon?: IconName;
     content: ReactNode | ((ctx: WorkspaceTabContext) => ReactNode);
   }[];
+  /** Tabs in the stock drawer, about the active symbol (story, triggers, news…). Shown
+   * before the built-in Numbers and Notes tabs. */
+  stockTabs?: { id: string; label: string; content(ctx: WorkspaceTabContext): ReactNode }[];
+  /** Quick sources in the "Add symbols" dialog (e.g. today's shortlist, an index). */
+  addSources?: AddSource[];
   className?: string;
   style?: CSSProperties;
 }
@@ -123,6 +130,8 @@ export interface WorkspaceTabContext {
   openSymbol(symbol: string): void;
   /** Show symbols as a temporary list in the watchlist tab (like a scan handoff). */
   showList(name: string, symbols: string[]): void;
+  /** Scroll the active chart to a time (unix seconds) and mark it: a fact links to its bar. */
+  goTo(time: number): void;
 }
 
 const CHART_TYPES: { value: ChartType; label: string }[] = [
@@ -217,6 +226,15 @@ export function Workspace(props: WorkspaceProps) {
   const [speed, setSpeed] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
+  // Left list column (watchlists, scans); remembered.
+  const [listOpen, setListOpen] = useState(true);
+  useEffect(() => setListOpen(localStorage.getItem("ce-list-open") !== "0"), []);
+  const toggleList = () =>
+    setListOpen((v) => {
+      localStorage.setItem("ce-list-open", v ? "0" : "1");
+      return !v;
+    });
+  const [adding, setAdding] = useState(false);
   const [layoutName, setLayoutName] = useState("");
   const [customInterval, setCustomInterval] = useState("");
   const [scripts, setScripts] = useState<SavedScript[]>([]);
@@ -1028,7 +1046,7 @@ export function Workspace(props: WorkspaceProps) {
   const activeAlerts = alerts.filter((a) => a.active).length;
   const tabs: { id: SideTab; label: string; icon: IconName; badge?: number }[] =
     [
-      { id: "list", label: "Watchlist and details", icon: "list" },
+      { id: "list", label: "This stock", icon: "info" },
       {
         id: "alerts",
         label: "Alerts",
@@ -1036,7 +1054,6 @@ export function Workspace(props: WorkspaceProps) {
         badge: activeAlerts || undefined,
       },
       { id: "objects", label: "Object tree", icon: "layers" },
-      { id: "notes", label: "Notes", icon: "edit" },
       ...(insightFeed
         ? [
             {
@@ -1056,6 +1073,18 @@ export function Workspace(props: WorkspaceProps) {
   const sideTab = tabs.some((t) => t.id === layout.sideTab)
     ? layout.sideTab
     : "list";
+
+  // What host tabs (drawer and side) can do here.
+  const tabCtx: WorkspaceTabContext = {
+    activeSymbol,
+    openSymbol,
+    showList: (name, symbols) => {
+      setShownList({ name, symbols });
+      patchLayout({ listId: TEMP_LIST_ID });
+      setListOpen(true);
+    },
+    goTo: (t) => engine?.goToTime(t),
+  };
 
   // ---- ⌘K palette actions -------------------------------------------------------
   const applyTemplate = (t: ChartTemplate) => {
@@ -1284,6 +1313,15 @@ export function Workspace(props: WorkspaceProps) {
     >
       {/* ---- toolbar ---- */}
       <div className={s.toolbar}>
+        <button
+          type="button"
+          className={`${s.btn} ${s.iconBtn} ${listOpen ? s.btnOn : ""}`}
+          onClick={toggleList}
+          title={listOpen ? "Hide the lists" : "Show the lists"}
+          aria-pressed={listOpen}
+        >
+          <Icon name="list" />
+        </button>
         <SymbolSearch
           dataFeed={dataFeed}
           value={activeSymbol ?? ""}
@@ -1785,6 +1823,75 @@ export function Workspace(props: WorkspaceProps) {
         {props.toolbarEnd}
       </div>
 
+      {/* ---- left: lists ---- */}
+      <div className={s.listWrap}>
+        {listOpen && (
+          <div className={s.listCol}>
+            <WatchlistPanel
+                    lists={lists}
+                    tempList={tempList}
+                    currentId={layout.listId}
+                    notes={notes}
+                    quotes={quotes}
+                    activeSymbol={activeSymbol}
+                    flags={flags}
+                    columns={layout.watchColumns}
+                    onColumns={(watchColumns) => patchLayout({ watchColumns })}
+                    onFlag={(syms, color) => {
+                      const next = { ...flags };
+                      for (const x of syms) {
+                        if (color) next[x] = color;
+                        else delete next[x];
+                      }
+                      saveFlags(next);
+                    }}
+                    onSelectList={(id) => patchLayout({ listId: id })}
+                    onCreateList={(name, entries) => {
+                      const w = { id: newId("w"), name, symbols: entries };
+                      saveLists([...lists, w]);
+                      patchLayout({ listId: w.id });
+                    }}
+                    onRenameList={(id, name) =>
+                      saveLists(
+                        lists.map((l) => (l.id === id ? { ...l, name } : l)),
+                      )
+                    }
+                    onDeleteList={(id) => {
+                      const rest = lists.filter((l) => l.id !== id);
+                      saveLists(rest);
+                      patchLayout({
+                        listId: rest[0]?.id ?? (tempList ? TEMP_LIST_ID : null),
+                      });
+                    }}
+                    onAddSymbols={addSymbols}
+                    onRemoveSymbols={(id, syms) =>
+                      saveLists(
+                        lists.map((l) =>
+                          l.id === id
+                            ? {
+                                ...l,
+                                symbols: l.symbols.filter(
+                                  (x) => !syms.includes(x),
+                                ),
+                              }
+                            : l,
+                        ),
+                      )
+                    }
+                    onSetEntries={(id, entries) =>
+                      saveLists(
+                        lists.map((l) =>
+                          l.id === id ? { ...l, symbols: entries } : l,
+                        ),
+                      )
+                    }
+                    onOpenSymbol={openSymbol}
+                onRequestAdd={() => setAdding(true)}
+              />
+          </div>
+        )}
+      </div>
+
       {/* ---- drawing rail ---- */}
       <DrawingRail
         activeTool={activeState?.activeTool ?? null}
@@ -2058,84 +2165,46 @@ export function Workspace(props: WorkspaceProps) {
       <div className={s.sideWrap}>
         {panelOpen && (
           <div className={s.side}>
-            <div className={s.sideTitle}>
-              {tabs.find((t) => t.id === sideTab)?.label}
-            </div>
+            {sideTab !== "list" && (
+              <div className={s.sideTitle}>
+                {tabs.find((t) => t.id === sideTab)?.label}
+              </div>
+            )}
             <div className={s.sideBody}>
               {sideTab === "list" && (
-                <>
-                  <WatchlistPanel
-                    lists={lists}
-                    tempList={tempList}
-                    currentId={layout.listId}
-                    notes={notes}
-                    quotes={quotes}
-                    activeSymbol={activeSymbol}
-                    flags={flags}
-                    columns={layout.watchColumns}
-                    onColumns={(watchColumns) => patchLayout({ watchColumns })}
-                    onFlag={(syms, color) => {
-                      const next = { ...flags };
-                      for (const x of syms) {
-                        if (color) next[x] = color;
-                        else delete next[x];
-                      }
-                      saveFlags(next);
-                    }}
-                    onSelectList={(id) => patchLayout({ listId: id })}
-                    onCreateList={(name, entries) => {
-                      const w = { id: newId("w"), name, symbols: entries };
-                      saveLists([...lists, w]);
-                      patchLayout({ listId: w.id });
-                    }}
-                    onRenameList={(id, name) =>
-                      saveLists(
-                        lists.map((l) => (l.id === id ? { ...l, name } : l)),
-                      )
-                    }
-                    onDeleteList={(id) => {
-                      const rest = lists.filter((l) => l.id !== id);
-                      saveLists(rest);
-                      patchLayout({
-                        listId: rest[0]?.id ?? (tempList ? TEMP_LIST_ID : null),
-                      });
-                    }}
-                    onAddSymbols={addSymbols}
-                    onRemoveSymbols={(id, syms) =>
-                      saveLists(
-                        lists.map((l) =>
-                          l.id === id
-                            ? {
-                                ...l,
-                                symbols: l.symbols.filter(
-                                  (x) => !syms.includes(x),
-                                ),
-                              }
-                            : l,
-                        ),
-                      )
-                    }
-                    onSetEntries={(id, entries) =>
-                      saveLists(
-                        lists.map((l) =>
-                          l.id === id ? { ...l, symbols: entries } : l,
-                        ),
-                      )
-                    }
-                    onOpenSymbol={openSymbol}
-                  />
-                  <div className={s.sideLower}>
-                    <DetailsPanel
-                      contextFeed={contextFeed}
-                      symbol={activeSymbol}
-                      prefs={panelPrefs}
-                      onPrefs={(p) => {
-                        setPanelPrefs(p);
-                        void storage.save(KEYS.dataPanel, p);
-                      }}
-                    />
-                  </div>
-                </>
+                <StockDrawer
+                  tabs={[
+                    ...(props.stockTabs ?? []).map(
+                      (t): DrawerTab => ({
+                        id: t.id,
+                        label: t.label,
+                        render: () => t.content(tabCtx),
+                      }),
+                    ),
+                    {
+                      id: "numbers",
+                      label: "Numbers",
+                      render: () => (
+                        <DetailsPanel
+                          contextFeed={contextFeed}
+                          symbol={activeSymbol}
+                          prefs={panelPrefs}
+                          onPrefs={(p) => {
+                            setPanelPrefs(p);
+                            void storage.save(KEYS.dataPanel, p);
+                          }}
+                        />
+                      ),
+                    },
+                    {
+                      id: "notes",
+                      label: "Notes",
+                      render: () => (
+                        <NotesPanel storage={storage} symbol={activeSymbol} />
+                      ),
+                    },
+                  ]}
+                />
               )}
               {sideTab === "alerts" && (
                 <AlertsPanel
@@ -2166,9 +2235,6 @@ export function Workspace(props: WorkspaceProps) {
                   />
                 </div>
               )}
-              {sideTab === "notes" && (
-                <NotesPanel storage={storage} symbol={activeSymbol} />
-              )}
               {sideTab === "insight" && (
                 <InsightPanel
                   state={activeState}
@@ -2192,17 +2258,7 @@ export function Workspace(props: WorkspaceProps) {
                     }}
                   >
                     {typeof t.content === "function"
-                      ? t.content({
-                          activeSymbol,
-                          openSymbol,
-                          showList: (name, symbols) => {
-                            setShownList({ name, symbols });
-                            patchLayout({
-                              listId: TEMP_LIST_ID,
-                              sideTab: "list",
-                            });
-                          },
-                        })
+                      ? t.content(tabCtx)
                       : t.content}
                   </div>
                 ) : null,
@@ -2291,6 +2347,16 @@ export function Workspace(props: WorkspaceProps) {
           y={ctx.y}
           items={chartMenu(ctx)}
           onClose={() => setCtx(null)}
+        />
+      )}
+      {adding && currentList && currentList.id !== TEMP_LIST_ID && (
+        <AddSymbolsDialog
+          listName={currentList.name}
+          inList={new Set(currentList.symbols)}
+          dataFeed={dataFeed}
+          sources={props.addSources}
+          onAdd={(syms) => addSymbols(currentList.id, syms)}
+          onClose={() => setAdding(false)}
         />
       )}
       {palette && (

@@ -11,6 +11,8 @@ import { DepthPanel } from "@/lib/chartEngine/DepthPanel";
 import { LiveHeatPanel } from "@/lib/chartEngine/LiveHeatPanel";
 import { OptionsPanel } from "@/lib/chartEngine/OptionsPanel";
 import { NewsTab } from "@/lib/newsEngine/NewsTab";
+import { StoryTab, TriggersTab } from "@/lib/chartEngine/StockTabs";
+import { api } from "@/lib/api";
 import { StatsTable } from "@/lib/chartEngine/StatsTable";
 import { createAetherNotesFeed } from "@/lib/newsEngine/aetherNewsFeed";
 import { ScriptAlertsCheck } from "@/lib/chartEngine/ScriptAlertsCheck";
@@ -58,11 +60,24 @@ export default function ChartPage() {
             <ScriptAlertsCheck />
           </>
         }
+        stockTabs={[
+          { id: "story", label: "Story", content: (ctx) => <StoryTab ctx={ctx} /> },
+          { id: "triggers", label: "Triggers", content: (ctx) => <TriggersTab ctx={ctx} /> },
+          { id: "news", label: "News", content: (ctx) => <NewsTab ctx={ctx} /> },
+        ]}
+        addSources={[
+          {
+            label: "Today's shortlist",
+            load: () => api.shortlist().then((r) => [...r.ready, ...r.moving, ...r.late].map((x) => x.symbol)),
+          },
+          { label: "Nifty 50", load: () => api.indexMembers("NIFTY50").then((r) => r.members.map((m) => m.symbol)) },
+          { label: "Nifty India Defence", load: () => api.indexMembers("NIFTYINDIADEFENCE").then((r) => r.members.map((m) => m.symbol)) },
+          { label: "Nifty IPO", load: () => api.indexMembers("NIFTYIPO").then((r) => r.members.map((m) => m.symbol)) },
+        ]}
         sideTabs={[
           { id: "screener", label: "Screener", icon: "search", content: (ctx) => <ScreenerPanel ctx={ctx} /> },
           { id: "rotation", label: "Sector rotation", icon: "compare", content: (ctx) => <RotationPanel ctx={ctx} /> },
           { id: "options", label: "Options", icon: "chart", content: (ctx) => <OptionsPanel ctx={ctx} /> },
-          { id: "news", label: "News engine", icon: "news", content: (ctx) => <NewsTab ctx={ctx} /> },
           ...(plugs.dataFeed.supportedIntervals.includes("1m") && isAdmin
             ? [
                 { id: "heat", label: "Live heat", content: <LiveHeatPanel /> },
